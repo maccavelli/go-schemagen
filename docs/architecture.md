@@ -2,7 +2,7 @@
 
 How this repository is put together, as it is now. This file carries no
 history and no rationale — when you want to know *why* something is this
-way, the decision records under `decisions/` hold the argument,
+way, the decision records under [decisions/](decisions/) hold the argument,
 and [README.md](README.md) points at the ones people ask for most.
 
 ## What it is
@@ -11,10 +11,11 @@ and [README.md](README.md) points at the ones people ask for most.
 Schema to Go types, `Validate` and decode code, and Go struct to JSON Schema at build time. It is to
 be built by splitting out the `cmd/generate` engine of `acp-go-sdk2` (load, model, emit, output),
 with protocol tables as plug-ins, and it replaces runtime schema reflection (`google/jsonschema-go`,
-`invopop/jsonschema`) repository by repository. The decision record is the coordinator repository's
-`0005-MADR-shared-go-stdlib-schema-generator.md` (status: proposed).
+`invopop/jsonschema`) repository by repository. The decision record is
+[0001-MADR-shared-go-stdlib-schema-generator.md](decisions/0001-MADR-shared-go-stdlib-schema-generator.md)
+(accepted).
 
-**Nothing is built yet.** There is no `go.mod` and no Go code; the first stack record adds them once that MADR is accepted and its PLAN approved.
+**Nothing is built yet.** There is no `go.mod` and no Go code; they arrive once that MADR's PLAN is approved.
 
 ## Tree
 
@@ -78,4 +79,4 @@ No gate checks links in `CLAUDE.md`, or in any `README.md` or `architecture.md` 
   - each agent's permission settings.
 
 - The generator code, its schema inputs and its tests: none exist yet.
-- The decision record: it lives in the coordinator repository as `0005-MADR-shared-go-stdlib-schema-generator.md`, and this repository holds no record until it needs one.
+- A PLAN for 0001: it is drafted next and needs the owner's approval before any code.

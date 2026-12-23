@@ -16,9 +16,9 @@ library only. It works in both directions: JSON Schema to Go types, `Validate` a
 Go struct to JSON Schema at build time. It is built by splitting out the generator engine of
 `acp-go-sdk2` (`cmd/generate`: load, model, emit, output), with protocol tables as plug-ins, and it
 replaces runtime schema reflection (`google/jsonschema-go`, `invopop/jsonschema`) repository by
-repository. The decision is the coordinator repository's
-`0005-MADR-shared-go-stdlib-schema-generator.md` (status: proposed); a relative link cannot reach
-it. What exists today is in [docs/architecture.md](docs/architecture.md); the records and the "I
+repository. The decision is
+[docs/decisions/0001-MADR-shared-go-stdlib-schema-generator.md](docs/decisions/0001-MADR-shared-go-stdlib-schema-generator.md)
+(accepted). What exists today is in [docs/architecture.md](docs/architecture.md); the records and the "I
 want to…" matrix are in [docs/README.md](docs/README.md). Nothing is built yet: no `go.mod` and no
 Go code until that MADR is accepted and its PLAN approved.
 

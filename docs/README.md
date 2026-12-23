@@ -8,14 +8,15 @@ This tree holds three kinds of document:
 
 - **[architecture.md](architecture.md)** — how the pieces fit together, as they are now. Nothing is built yet.
 - **[guides/](guides/)** — task-shaped walkthroughs: [skill-authoring.md](guides/skill-authoring.md).
-- **decisions/** — numbered MADR/PLAN pairs. None exists yet; the first record creates this directory. The founding decision is the coordinator repository's `0005-MADR-shared-go-stdlib-schema-generator.md`.
+- **[decisions/](decisions/)** — numbered MADR/PLAN pairs. The founding decision is
+  [0001-MADR-shared-go-stdlib-schema-generator.md](decisions/0001-MADR-shared-go-stdlib-schema-generator.md).
 - **reports/** — what was observed, deciding nothing. None exists yet; the first report creates this directory.
 
 ## Records
 
 | Number | Kind | Record | Status |
 | :--- | :--- | :--- | :--- |
-| none yet | | | |
+| 0001 | MADR | [Share one Go-stdlib schema generator across the fleet, split out of acp-go-sdk2's generator](decisions/0001-MADR-shared-go-stdlib-schema-generator.md) | accepted |
 
 ## I want to…
 
@@ -23,3 +24,4 @@ This tree holds three kinds of document:
 | :--- | :--- |
 | understand how this fits together | [architecture.md](architecture.md) |
 | know the rules agents follow in this repository | [CLAUDE.md](../CLAUDE.md) |
+| know why this module exists and what it decides | [0001-MADR-shared-go-stdlib-schema-generator.md](decisions/0001-MADR-shared-go-stdlib-schema-generator.md) |
