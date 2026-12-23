@@ -79,4 +79,5 @@ No gate checks links in `CLAUDE.md`, or in any `README.md` or `architecture.md` 
   - each agent's permission settings.
 
 - The generator code, its schema inputs and its tests: none exist yet.
-- A PLAN for 0001: it is drafted next and needs the owner's approval before any code.
+- An approved PLAN for 0001: [0001-PLAN-shared-go-stdlib-schema-generator.md](decisions/0001-PLAN-shared-go-stdlib-schema-generator.md)
+  is drafted (`proposed`) and needs the owner's rulings on its three questions and the owner's approval before any code.
