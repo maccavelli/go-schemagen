@@ -1,0 +1,20 @@
+# Python (scripts/check_records.py)
+__pycache__/
+*.py[cod]
+
+# Project-local Gobble settings and state
+.gobble/
+
+# Scratch and tool output
+coverage_*.out
+*.log
+*.tmp
+tmp/
+temp/
+.cache/
+.worktrees/
+
+# Agent memory (agent-harness notes). The coordinator and dotfiles admin
+# repositories track it: they keep this entry and add `!.claude/agent-memory/`
+# after it (dotfiles 0048-MADR-agent-record-lint-profile-and-agent-memory.md).
+.claude/agent-memory/
