@@ -1,6 +1,6 @@
 ---
 status: "in-progress"
-date: 2026-12-22
+date: 2026-12-23
 associated-madr: "0001-MADR-shared-go-stdlib-schema-generator.md"
 ---
 # Implement the shared Go-stdlib schema generator
@@ -1056,3 +1056,41 @@ through `run-on-host --host <mutation-host>`.
 
 **Not done, and why.** The mutation baseline, by instruction: a separate long run on `<mutation-host>` does it. P0 stays
 **open** until it lands and per-file survivors are recorded.
+
+### Phase P0, mutation baseline (2026-12-23)
+
+Records only. No code, no test, no plant. This is P0 step 7, run on `<mutation-host>` (the second Windows laptop, 8 CPUs)
+through `run-on-host`, in `cmd/generate` of the acp-go-sdk2 clone at `10a80569eb84ead53cb28224408709919131dde5`:
+`go run ./internal/mutate -seed 1 -j 8 -dir . -skip "^TestGeneratedFilesUpToDate$" -files
+"internal/load/*.go,internal/model/*.go,internal/emit/*.go,internal/output/*.go"`. The run began 2026-12-23 02:10 UTC and
+finished 05:37:48 UTC (wall time 12,472 s, 3 h 28 min). Exit status 0, all 2,879 of 2,879 sites run.
+
+**Baseline for G-mutate (row S43's mutation companion; P2 must not exceed it).**
+
+| Package | Killed | Survived | Invalid | Timeout | Sites |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| `internal/emit` | 468 | 0 | 3 | 0 | 471 |
+| `internal/load` | 378 | 0 | 1 | 0 | 379 |
+| `internal/model` | 1,882 | 0 | 27 | 0 | 1,909 |
+| `internal/output` | 120 | 0 | 0 | 0 | 120 |
+| Total | 2,848 | 0 | 31 | 0 | 2,879 |
+
+The PLAN asks for the surviving-mutant count per package, and G-mutate compares against it ("surviving mutants no more than
+P0's count for the same packages"). The baseline is therefore **0 survivors in every package**: the lifted packages at P2
+must also leave 0 survivors, and any survivor fails G-mutate. No per-file survivor list exists because nothing survived.
+The 31 invalid mutants (they do not compile) are recorded as the reference; invalid is not a survivor and does not count
+against G-mutate.
+
+**Verification of the totals.** The run log was re-counted by a Python script over its per-mutant lines, independent of the
+runner's summary: 2,848 killed, 0 survived, 31 invalid, 0 timeout, 2,879 distinct indices, and the per-package counts
+above, all matching the runner's report. The raw JSON report (`mutate-1516715706.json`, 889,420 bytes, keys `dir`, `pkgs`,
+`skip`, `sites`, `seed`, `mutants`, `counts`) was fetched from the host and its mutant statuses count to the same 2,848 and
+31. Neither the log nor the JSON is committed, because the PLAN names no committed baseline file; both stay in scratch.
+
+**P0 exit criterion.** Every cited line re-grounded (pass 1), both inventories and digests recorded (pass 1), generation
+baselines recorded on `<bench-host>` under the amended S43 rule (pass 3), the mutation baseline recorded (this entry), and
+no deviation open: the three pass-1 "pending" deviations were decided in pass 2 and pass 3, and none has been added since.
+**Phase P0 is complete.** P2's G-mutate gate is unblocked.
+
+**Not done, and why.** The `<mutation-host>` and `<bench-host>` aliases stay in scratch only, by the PLAN's identifier
+rule.
