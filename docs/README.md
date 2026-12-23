@@ -6,7 +6,8 @@ This tree holds three kinds of document:
 - the decisions behind the work;
 - guides you follow to do a thing.
 
-- **[architecture.md](architecture.md)** — how the pieces fit together, as they are now. Nothing is built yet.
+- **[architecture.md](architecture.md)** — how the pieces fit together, as they are now: the module, its
+  gates and CI. No engine code is built yet.
 - **[guides/](guides/)** — task-shaped walkthroughs: [skill-authoring.md](guides/skill-authoring.md).
 - **[decisions/](decisions/)** — numbered MADR/PLAN pairs. The founding decision is
   [0001-MADR-shared-go-stdlib-schema-generator.md](decisions/0001-MADR-shared-go-stdlib-schema-generator.md).
@@ -26,3 +27,9 @@ This tree holds three kinds of document:
 | understand how this fits together | [architecture.md](architecture.md) |
 | know the rules agents follow in this repository | [CLAUDE.md](../CLAUDE.md) |
 | know why this module exists and what it decides | [0001-MADR-shared-go-stdlib-schema-generator.md](decisions/0001-MADR-shared-go-stdlib-schema-generator.md) |
+| run every check CI runs, before a push | `make ci-local`; the list is in [architecture.md, Gates](architecture.md#gates) |
+| run the checks before staging | `make pre-add-check` |
+| check the module, the toolchain pin and the licence files | `make module-check` (`scripts/check_module.py`) |
+| see that every plant of a phase is caught | `make plants PHASE=P1` (`scripts/plants.py`, plants in `testdata/plants.json`) |
+| check the scratch source clones a phase reads | `python3 scripts/check_sources.py --root <dir>` |
+| check that CI and `make ci-local` run the same targets | `make ci-steps-check` (`scripts/check_ci_steps.py`) |

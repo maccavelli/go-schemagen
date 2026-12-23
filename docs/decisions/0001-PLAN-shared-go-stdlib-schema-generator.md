@@ -741,12 +741,58 @@ by its own fresh agent.
   (at most 10%) of the remaining 10. The MADR's row S43 carries the dated amendment. In this PLAN, G-bench, P0 step 6,
   P2 step 2 and P7 steps 0 and 1 now read `-count=11` with the first run discarded; `bench_gate.py` is written to that
   rule. The E-rows state no run count and are unchanged. Pass 2's 10-run figures stay as history.
-* **2026-12-22, owner ruling, decided: mutation host (P0 pass 3).** Answer "mac419-laptop (Recommended)". The host is
+* **2026-12-22, owner ruling, decided: mutation host (P0 pass 3).** Answer "`<mutation-host>` (Recommended)" *(alias redacted 2026-12-23, owner: "Replace it going forward
+  (Recommended)"; the quote is not verbatim, and commit `3d2cc46` keeps the original)*. The host is
   `<mutation-host>`, the second Windows host, kept off `<bench-host>` so the benchmarks are not loaded. Its real alias is
   kept in scratch only. The command was re-checked against acp-go-sdk2's `Makefile` `mutation-engine` target (`MUTATE :=
   go run ./internal/mutate -seed $(SEED) -j $(JOBS)`, `SEED ?= 1`, `JOBS ?= 1`, then `-dir . -skip
   "^TestGeneratedFilesUpToDate$" -files '<four globs>'`, run in `cmd/generate`) and matches except `-j`, which is 8
   here. P0 stays open until its result lands.
+* **2026-12-23, P1 pass 1: five build choices the steps did not fix; ratified 2026-12-23, owner: "Ratify all five
+  (Recommended)".** None changes
+  a MADR row or decision. (1) Step 3 says `plants.py` "clones HEAD". A pass does not commit, so a plant of HEAD alone
+  cannot reach the pass's own files. `plants.py` clones HEAD and lays the work tree's uncommitted changes over the
+  clone by default; `--head-only` plants HEAD alone. After the commit the two are the same. (2) Step 5's "toolchain
+  check" is `make module-check`, because `check_module.py` holds the S38 version gate; it runs on all three
+  operating systems. On Windows a step installs `make` when the runner has none, as gobble-cli's CI does. (3) CI and
+  `ci-local` run two targets step 5 does not list: `ci-steps-check` (G-ci) and `test-scripts` (the scripts' own
+  tests). G-ci requires the two lists to be equal, so G-race50, G-v1, G-fuzz and G-mutate, which are not CI steps,
+  are not in `ci-local`. (4) The `parity` and `bench-gate` targets exist and exit 2 until their scripts arrive in P2
+  and P7. Their phases replace them. (5) The source-commit table lives in `testdata/sources.json`, which step 4 did
+  not name. Its test checks it against the P0 table below.
+* **2026-12-23, P1 pass 2: two clarifications; no decision changes.** (a) *Citation of row S23.* The review asked
+  which MADR row decides the source-commit table. Row S23 ("An adopter's outputs before its own adoption": "Unchanged:
+  nothing in any repository moves under this record") is the row the table serves: "unchanged" is measured against
+  the six HEADs the table records, so G-sources checks that the clones read are clean and at those commits. No MADR
+  row says where the table lives or that a script checks it; that is build choice (5) above, ratified by the owner on
+  2026-12-23. The citation of S23 stands and is not a mis-mapping; the MADR's own test column for S23 says "None
+  needed", and G-sources is this PLAN's addition under that row. Nothing in the MADR changes. (b) *`make` pin on
+  Windows (tightens build choice (2)).* The CI step `choco install make` now reads `choco install make --version
+  4.4.1 --no-progress`, so a new Chocolatey release cannot change the runner's `make` unseen. Choice (2) as ratified
+  left the version open; this pin narrows it and changes no row. 4.4.1 is the newest version the Chocolatey
+  community feed lists for `make`.
+* **2026-12-23, P1 pass 3 opened (a third build pass on one phase is a deviation); owner ruling, decided.** Found:
+  on Windows `make test-scripts` fails 3 of 65 tests (`test_valid_module_passes`,
+  `test_s18_bench_module_as_ruled_passes`, `test_s38_version_gate_sets_gotoolchain_local`) because each builds a `#!`
+  script as its fake `go`, which Windows cannot run (`%1 is not a valid Win32 application`; recorded in "Phase P1,
+  pass 2"). Pass 1 ran only `make module-check` on Windows, so it was not seen; ~~CI runs the script tests on
+  `windows-2025`~~ *(corrected 2026-12-23, pass 4: that was untrue as written; the `test-scripts` step ran only on
+  Linux, `if: runner.os == 'Linux'`; from pass 4 it runs on all three operating systems)*. Owner answer, "Pass 3:
+  Go-built stub (Recommended)": the tests compile the fake `go` once as a tiny Go program, so one stub runs on every
+  OS. Scope added to P1: `testdata/stubgo/main.go` (test tooling under `testdata/`, in no package of the module),
+  `build_stub_go` and `make_stub_go` in `scripts/testsupport.py`, the two stub sites of
+  `scripts/test_check_module.py`, and plants P1-16 and P1-17. No MADR row changes: S38's version gate is unchanged.
+* **2026-12-23, P1 pass 4 opened (a fourth build pass on one phase is a deviation); owner ruling, decided.** Found by
+  the confirmation review of pass 3: (1) `test_s38_version_gate_sets_gotoolchain_local` passed with the gate's own
+  `GOTOOLCHAIN=local` override deleted, because the test inherits `GOTOOLCHAIN=local` from the Makefile
+  (`export GOTOOLCHAIN := local`) and from `ci.yml`; (2) the CI `test-scripts` step ran only on Linux, so the text
+  above that said CI runs the script tests on `windows-2025` was untrue; (3) `check_module.py`'s tokenizer read two
+  forms differently from Go (`v1.0.0//x`, and U+2028 in a comment, where only `\n` ends a line comment), which can
+  only cause a wrong FAIL, never a miss; (4) `plants.py` crashed with `AttributeError` on a plant entry that is not
+  an object. Owner answer, "Pass 4: fix all, run script tests on Windows CI (Recommended)". Scope added to P1: the
+  test's explicit `GOTOOLCHAIN=auto` env (`scripts/test_check_module.py`), plant P1-18, the tokenizer and three
+  oracle forms, the `plants.py` entry check and its test, and the `ci.yml` step split (the `if` guard on
+  `test-scripts` dropped; `check-records markdownlint ci-steps-check` stay Linux-only). No MADR row changes.
 
 ### Phase P0, pass 1 (2026-12-22)
 
@@ -1094,3 +1140,253 @@ no deviation open: the three pass-1 "pending" deviations were decided in pass 2 
 
 **Not done, and why.** The `<mutation-host>` and `<bench-host>` aliases stay in scratch only, by the PLAN's identifier
 rule.
+
+### Phase P1, pass 1 (2026-12-23)
+
+Module bootstrap, built on HEAD `3337d8d` with a clean tree. Nothing is staged or committed by this pass; the
+coordinator commits. Evidence (scripts, logs) stays in the session scratch, by the identifier rule.
+
+**Re-ground (first step).** 30 read-only checks, 30 passed. All six source clones are clean at the commits of the P0
+table. In acp-go-sdk2 at `10a80569eb84`: `LICENSE` is the Apache License 2.0 text, 201 lines; `.golangci.yml` line 1 is
+`version: "2"`; `ci.yml` has the matrix `[ubuntu-24.04, macos-15, windows-2025]` with Go `1.27.5`,
+`GOTOOLCHAIN: local`, `actions/checkout` and `actions/setup-go` pinned by commit, golangci-lint `v2.15.0`,
+govulncheck `v1.9.0` and `go mod tidy -diff`. go-mcp-lib has no root `LICENSE` at `df4858a3ebb9`.
+go-llmprovider-sdk's `LICENSE` is Apache 2.0. In this repository, P1's heading and rows line and MADR rows S10, S15,
+S18, S23, S38 and S42 sit where they are cited. There was no `go.mod` yet, and `.gitignore` already carried the
+Python ignore rules (`__pycache__/`, `*.py[cod]`). No drift.
+
+**Files.** `go.mod` (`module github.com/maccavelli/go-schemagen`, `go 1.27.5`, nothing else); `doc.go` (package
+`schemagen`, the module overview, no code); `LICENSE` (acp-go-sdk2's, byte-identical, `cmp` exit 0, including its
+appendix notice "Copyright 2025 Coder Technologies, Inc."); `NOTICE` (go-schemagen, then one entry each for
+acp-go-sdk2, go-mcp-lib and go-llmprovider-sdk, recording acp-go-sdk2's Coder notice); `.golangci.yml`
+(acp-go-sdk2's, verbatim under a two-line provenance header); `.github/workflows/ci.yml`; the `Makefile` targets
+the phase's **Files** list names, plus `test-scripts` and `ci-steps-check` (deviation entry of 2026-12-23); `scripts/check_module.py`,
+`scripts/plants.py`, `scripts/check_sources.py`, `scripts/check_ci_steps.py`, a `scripts/test_*.py` for each, and
+`scripts/testsupport.py` (their shared fixtures); `testdata/plants.json`; `testdata/sources.json`. No upstream Go
+file is copied in P1, and the P0 commits' Go files carry no copyright headers to keep.
+
+**Rows built red to green.** The tests were written first and run against stub scripts that exit 0 and print
+nothing, on a scratch copy of the work tree (`FAILED (failures=49, errors=2)`). Of 57 tests, 49 went red: 47 failed,
+one of them in 3 subtests, which unittest counts as 3 of its 49 failures, and 2 errored because `testdata/` did
+not exist yet. The 8 that passed are positive controls: the valid tree passes,
+the repository passes (two), the ruled bench module passes, the probe that `GOTOOLCHAIN=local` is set, clean clones
+pass, the phase filter, and an untouched work tree. With the real scripts the full set passed, exit 0, 57 tests,
+16.3 s under Python 3.14 and 13.6 s under Python 3.12, the floor.
+
+| Row | Tests (`scripts/`) | Red against the stub | Green |
+| :--- | :--- | :--- | :--- |
+| S15 | `test_check_module.py`: module path altered, `go.mod` missing | 2 of 2 failed | pass |
+| S10 (go line) | `test_check_module.py`: `go 1.27.4` | failed | pass |
+| S18 | `test_check_module.py`: root `require` line and block, root `replace`; `bench/go.mod` as ruled passes; a second requirement, another jsonschema-go version, `replace` elsewhere, no `replace` fail | 7 of 7 negative cases failed | pass |
+| S38 (version gate) | `test_check_module.py`: `toolchain` line in the root and in `bench/`; a stub `go` reporting `go1.27.4`; a missing `go`; `GOTOOLCHAIN=local` is set for the probe | 4 of 4 negative cases failed | pass |
+| S42 | `test_check_module.py`: `LICENSE` missing, `LICENSE` not Apache; `NOTICE` missing; each of the three `NOTICE` entries removed | 4 failed, the last in 3 subtests | pass |
+| S23 | `test_check_sources.py`: clean clones pass; a modified tracked file, an untracked file, another commit and a missing clone each fail; every failure reported; `--root` required; `testdata/sources.json` equals the P0 table | 6 failed, 1 error | pass |
+| G-ci | `test_check_ci_steps.py`: a CI target missing from `ci-local`, a `ci-local` target CI does not run, an order difference, an undefined target, no `ci-local`, no `ci.yml`; matching lists pass and print the targets | 7 failed | pass |
+| G-plants | `test_plants.py`: caught; a plant nothing catches and one caught with other output are FAIL; an anchor absent or twice, a create over a file and a failing baseline are FAIL; delete and create with `env`; uncommitted changes planted, `--head-only` leaves them out; the work tree untouched; every plant reported; phase filter; no plants for a phase, a malformed plant and a duplicate id are FAIL; the committed `plants.json` is well formed | 15 failed, 1 error | pass |
+
+`test_check_module.py` also checks that every failure is reported (one run with four breaks prints four FAIL lines)
+and that the repository itself passes under the real toolchain.
+
+**Plants: 10 of 10 caught.** `python3 scripts/plants.py --phase P1`, exit 0, on scratch copies (HEAD plus the work
+tree's changes). Each distinct command first passed on an unplanted copy. `git status --porcelain` was unchanged
+after the run.
+
+| Plant | Row | Break | Caught by |
+| :--- | :--- | :--- | :--- |
+| P1-01 | S18 | `require example.com/plant v1.0.0` in the root `go.mod` | G-mod: `FAIL go.mod require (S18)` |
+| P1-02 | S18 | `replace example.com/plant => ../plant` in the root `go.mod` | G-mod: `FAIL go.mod replace (S18)` |
+| P1-03 | S15 | module path `github.com/example/go-schemagen` | G-mod: `FAIL go.mod module path (S15)` |
+| P1-04 | S42 | the go-llmprovider-sdk `NOTICE` entry line deleted | G-mod: `FAIL NOTICE entry (S42)` naming it |
+| P1-05 | S42 | `LICENSE` deleted | G-mod: `FAIL LICENSE (S42): LICENSE is missing` |
+| P1-06 | S38 | a stub `go` first on `PATH` reporting `go1.27.4` | G-mod: `the running Go is go1.27.4` |
+| P1-07 | S38 | `toolchain go1.27.5` added | G-mod: `FAIL go.mod toolchain line (S38)` |
+| P1-08 | S18 | `bench/go.mod` with a third requirement | G-mod: `example.com/plant v1.0.0 is not one of the ruled requirements` |
+| P1-09 | G-ci | `test` dropped from `ci-local` | G-ci: ``FAIL ci.yml runs `make test`, which ci-local does not run`` |
+| P1-10 | S23 | `check_sources.py`'s dirty check disabled | `test_check_sources.py`: `FAIL: test_modified_tracked_file_fails` |
+
+Seven of these are the phase's **Plants** list; P1-02, P1-08 (the row map's second S18 plant) and P1-10 (S23) are added.
+`test_plants.py` holds the plant no test catches, and expects its FAIL line.
+
+**Other checks seen failing, on a scratch copy.** `make fmt-check` passed unplanted and, with an unformatted
+`bad.go` added, exited 2, listing `bad.go`. `make parity` and `make bench-gate` exit 2.
+
+**Gates.** Each CI step, through its make target, with the host it ran on. Every run used `GOTOOLCHAIN=local` and
+Go 1.27.5.
+
+| Gate | Command | Host | Exit |
+| :--- | :--- | :--- | :--- |
+| G-mod | `make module-check` | this macOS machine; `<mutation-host>` (Windows, `PYTHON=python`) | 0 (`check_module: 10 checks passed`); 0 |
+| G-test | `make test` | `<mutation-host>` (Windows, `run-on-host`); this macOS machine (`run-heavy`) | 0 (`[no test files]`); 0 (`[no test files]`) |
+| G-race | `make race` | `<mutation-host>` (Windows, `run-on-host --race`); this macOS machine (`run-heavy`) | 0; 0 |
+| G-vuln | `make vuln` | this macOS machine | 0 (`No vulnerabilities found.`) |
+| G-fmt | `make fmt-check` | this macOS machine | 0 |
+| G-vet | `make vet` | this macOS machine | 0 |
+| G-tidy | `make tidy-check` (`go mod tidy -diff`; no `bench/` yet) | this macOS machine | 0 |
+| G-lint | `make lint` (golangci-lint v2.15.0) | this macOS machine | 0 (`0 issues.`) |
+| G-records | `make check-records` | this macOS machine | 0 |
+| markdownlint | `make markdownlint` | this macOS machine | 0 (`Linting: 18 files`, `0 issues`) |
+| G-ci | `make ci-steps-check` | this macOS machine | 0 (12 targets, the same order) |
+| test-scripts | `make test-scripts` | this macOS machine | 0 (57 tests) |
+| G-plants | `python3 scripts/plants.py --phase P1` | this macOS machine | 0 (10 of 10) |
+| G-sources | `python3 scripts/check_sources.py --root <scratch>/src` | this macOS machine | 0 (6 clones clean) |
+| actionlint | `go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12` (a check of `ci.yml`, not a gate) | this macOS machine | 0 |
+| G-ident | `scan_identifiers.py`, and a scan for host aliases, home and scratch paths | this macOS machine | 0 (22 files clean); first 1, one hit in an existing line (below), then 0 after the redaction |
+
+**Not done, and why.** (1) The Linux run (`make module-check test race test-scripts` through `run-on-host --no-wsl
+--race` on the Linux host) did not run. `run-heavy` refused it with exit 75: the volume holding that host's Go
+build cache had 9.8 GiB free against its 10 GiB floor, and the cache trim freed 0 bytes. It was not retried. By the
+2026-12-20 host ruling a phase gates on one host, and the Linux leg belongs to the pre-push run. (2) G-race50: P1
+adds no goroutine or timer test. (3) G-v1, G-fuzz, G-mutate and G-parity: their code arrives in P2 and P3. (4) CI
+itself: it runs only when the owner pushes. (5) The identifier finding: the second scan, for the fleet's host
+aliases, finds one in an existing line of this PLAN, the owner's quoted answer in the mutation-host deviation
+entry of 2026-12-22. It came in with commit `3d2cc46`, which is already pushed. This pass did not write that line. On the
+owner's ruling the quote is redacted in place, marked as not verbatim, and history is left alone. The scanner was first shown failing on planted lines of each kind.
+
+**Exit.** No blocker. S15, S18, S38's version gate and S42 are tested, as are S10's go line and S23. Every P1 plant is
+caught. The owner ratified the five build choices in the deviation entry of 2026-12-23 ("Ratify all five
+(Recommended)"). The host alias in the 2026-12-22 mutation-host entry is redacted going forward ("Replace it going
+forward (Recommended)"); a re-scan shows 0 hits.
+
+### Phase P1, pass 2 (2026-12-23)
+
+Fixes for the review of pass 1, built on the uncommitted pass-1 tree (HEAD `3337d8d`). Nothing staged or committed.
+
+**1. go.mod parser (Important).** `check_module.py` split lines with `partition(" ")`, so `toolchain<TAB>go1.28.0`,
+`replace<TAB>...` and `require(` were skipped. It now tokenizes each line on any white space with `(` and `)` as
+tokens of their own and `//` starting a comment, for the root `go.mod` and `bench/go.mod`. Chosen over calling
+`go mod edit -json` because the gate must still print every FAIL line when the `go` it checks is the wrong version,
+missing or a test stub (the version-gate tests inject stubs), and must not depend on the tool it is gating. The
+toolchain's reading is kept as the oracle instead: `test_parser_agrees_with_go_mod_edit` compares the parser with
+`go mod edit -json` (`GOTOOLCHAIN=local`) on seven forms (tab toolchain, `require(`, `require<TAB>(`, tab replace,
+replace block with versions, quoted module path, single-line require), and skips only when no `go` is on `PATH`.
+Red to green, against the pass-1 parser on a scratch copy: 8 tests failed (four oracle subtests, tab toolchain,
+`require(`, tab replace, the bench tab forms), 28 pass now. Plants P1-11 (`toolchain<TAB>go1.28.0`), P1-12
+(`require(` block) and P1-13 (`replace<TAB>`) are added: against the pass-1 parser all three print `not caught: the
+command passed`, against the new one all three are caught.
+
+**2. Silent stops (Minor).** `plants.py`: a failed scratch copy (clone failure, or a copy-over error) is now a FAIL
+line naming the plant, and the run goes on; before, a `RuntimeError` ended the run. `check_sources.py`: a manifest
+entry that is not an object with a non-empty `name` and `commit` is a FAIL line `manifest entry <n>`, and the
+other clones are still checked; before, a `KeyError`. Tests: `test_unclonable_repo_is_a_fail_line_per_plant`,
+`test_scratch_copy_failure_does_not_stop_the_run` (ids `x/1` and `x_1` name one scratch directory), and
+`test_manifest_entry_missing_name_or_commit_is_a_fail_line`. All three failed against the pass-1 scripts. Plants
+P1-14 and P1-15 revert each fix and are caught by those tests.
+
+**3. `make` pin (Minor).** `ci.yml`'s Windows step reads `choco install make --version 4.4.1 --no-progress`;
+recorded in the deviation entry of 2026-12-23 (pass 2) as a tightening of build choice (2).
+
+**4. Row S23.** The citation stands; see the same deviation entry. No MADR row is changed.
+
+**Plants: 15 of 15 caught** (`python3 scripts/plants.py --phase P1`, exit 0, this macOS machine); 12 of 15 against the
+pass-1 parser and scripts (P1-11 to P1-13 not caught, as intended).
+
+**Gates.**
+
+| Gate | Command | Host | Exit |
+| :--- | :--- | :--- | :--- |
+| G-mod, G-fmt, G-vet, G-lint, G-tidy, G-vuln, G-ci, G-records, markdownlint, G-sources, actionlint | as in pass 1 | this macOS machine | 0 each |
+| test-scripts | `make test-scripts` | this macOS machine, Python 3.14 and 3.12 | 0 (65 tests) |
+| G-mod, G-test, G-race, test-scripts, G-ci | `make module-check test race test-scripts ci-steps-check` | Linux machine (`run-on-host --host`, cold build cache) | 0 (65 tests) |
+| G-mod | `make PYTHON=python module-check` | Windows laptop | 0 (10 checks) |
+| test-scripts | `make PYTHON=python test-scripts` | Windows laptop | 2: 3 failures, see below |
+| G-ident | identifier scan | this macOS machine | 0 (22 files, 0 hits; the scanner's self-test also 0) |
+
+**Open, not fixed (stop rule).** On Windows, `make test-scripts` fails 3 of 65 tests, all of pass 1:
+`test_valid_module_passes`, `test_s18_bench_module_as_ruled_passes` and `test_s38_version_gate_sets_gotoolchain_local`.
+Each builds a stub `go` as a `#!` script, which Windows cannot execute (`%1 is not a valid Win32 application`).
+Pass 1 ran only `make module-check` on Windows, so the defect was not seen. Every pass-2 test passes there. The
+fix (a stub that Windows can run) is outside this pass's brief, so it is left for the owner to rule.
+*Closed by pass 3 below.*
+
+### Phase P1, pass 3 (2026-12-23)
+
+Opened by the deviation entry of 2026-12-23 (P1 pass 3), owner: "Pass 3: Go-built stub (Recommended)". Built on the
+uncommitted pass-1 and pass-2 tree (HEAD `3337d8d`), which is kept. Nothing staged or committed.
+
+**Stub design.** `testdata/stubgo/main.go` is a stdlib-only Go program. It is test tooling: `testdata/` is ignored by
+the go tool, so it is in no package of the module (`go vet ./...` and `gofmt -l .` stay clean). It answers only
+`go env GOVERSION`; any other arguments exit 2. Its behaviour comes from a file the test writes beside the copy
+(`<binary>.cfg`): line 1 is the version to report, an optional line 2 `need-gotoolchain-local` makes it report
+`go0.0.0` unless `GOTOOLCHAIN` is `local`. The one environment variable it reads is `GOTOOLCHAIN`, and only on that
+request. `scripts/testsupport.py` gains `build_stub_go()` (one real `go build` per test run into a temporary
+directory, `.exe` on Windows, removed at exit) and `make_stub_go(version, need_gotoolchain_local=False)` (a copy of
+the binary plus its `.cfg`). `scripts/test_check_module.py` uses it at both stub sites (`stub_go` and
+`test_s38_version_gate_sets_gotoolchain_local`) and no longer writes a `#!` script; a search of `scripts/` finds no
+other `#!` stub, so no OS-specific stub remains.
+
+**Red then green.** Red: Windows, pass 2's run of `make PYTHON=python test-scripts`, exit 2, 3 of 65 failing
+(the three tests above, `%1 is not a valid Win32 application`). Green: the same command with the new stub, exit 0,
+65 tests, on the Windows laptop. macOS and Linux were green before (65) and are green after (65).
+
+**Plants: 17 of 17 caught** (`python3 scripts/plants.py --phase P1`, exit 0, this macOS machine): the 15 of pass 2
+plus P1-16 (the stub always reports `go0.0.0`; caught by `test_valid_module_passes`) and P1-17 (the stub's
+GOTOOLCHAIN condition inverted; caught by `test_s38_version_gate_sets_gotoolchain_local`).
+
+**Gates.**
+
+| Gate | Command | Host | Exit |
+| :--- | :--- | :--- | :--- |
+| test-scripts | `make PYTHON=python test-scripts` | Windows laptop | 0 (65 tests) |
+| ci-local (all 12 CI targets) | `make PYTHON=python ci-local` | the other Windows laptop | 0 (65 tests) |
+| ci-local | `make ci-local` (`run-on-host --no-wsl --race`) | Linux machine | 0 (65 tests) |
+| ci-local | `make ci-local` (`run-heavy`) | this macOS machine | 0 (65 tests) |
+| plants | `python3 scripts/plants.py --phase P1` | this macOS machine | 0 (17 of 17) |
+| G-fmt, G-vet | `gofmt -l .`, `go vet ./...` | this macOS machine | 0, no output |
+| G-records, markdownlint, G-ident | see the closing run below | this macOS machine | 0 each |
+
+### Phase P1, pass 4 (2026-12-23)
+
+Opened by the deviation entry of 2026-12-23 (P1 pass 4), owner: "Pass 4: fix all, run script tests on Windows CI
+(Recommended)". Built on the uncommitted pass-1 to pass-3 tree (HEAD `3337d8d`), which is kept. Nothing staged or
+committed.
+
+**1. A test that passed without the code it tests (Important).** `test_s38_version_gate_sets_gotoolchain_local` now
+runs the gate with `GOTOOLCHAIN=auto` in its environment (`CheckModuleTest.gate` takes an `env`), so only the gate's
+own override (`running_go`'s `GOTOOLCHAIN=local`) lets the stub report the right version. Red then green, on a scratch
+copy with the override deleted and `GOTOOLCHAIN=local` exported as the Makefile does: the pass-3 test exit 0 (vacuous),
+the pass-4 test exit 1; with the override in place the pass-4 test passes. Plant P1-18 deletes the override and runs
+`make test-scripts`, where the Makefile exports `GOTOOLCHAIN=local`: caught (`FAIL:
+test_s38_version_gate_sets_gotoolchain_local`, exit 2). Other tests built on `testsupport.py` were checked for the same
+trap: the other stub-`go` tests do not read `GOTOOLCHAIN` (the stub reads it only when its config asks);
+`test_repository_passes` runs the real `go`, which no environment value changes for a `go 1.27.5` module on a
+go1.27.5 toolchain; the oracle test sets its own `GOTOOLCHAIN`; the sources, CI-steps and plants tests read no
+environment variable the Makefile sets. No other test needed a change.
+
+**2. Script tests on every OS (Minor).** `ci.yml`'s last step is split: `check-records markdownlint ci-steps-check`
+stays Linux-only, and a new `script tests` step, `shell: bash`, runs `make test-scripts PYTHON="$PYTHON"` with no `if`
+on all three operating systems, using the same `PYTHON` the module-check step uses (`python` on `windows-2025`).
+`check_ci_steps.py` still reports the same 12 targets in the same order. The PLAN's earlier sentence that CI runs the
+script tests on `windows-2025` is struck through and corrected in the deviation entry of pass 3. **Not proved on a
+Windows host:** see "Open" below.
+
+**3. Tokenizer comment rules (Minor).** `check_module.py` now splits only on space, tab and carriage return (not other
+Unicode white space), starts a `//` comment even in the middle of a word, and splits the file on `\n` alone
+(`str.splitlines()` also splits on U+2028). Three forms are added to `test_parser_agrees_with_go_mod_edit`, each
+compared with `go mod edit -json`: `require a.example/p v1.0.0//x`, a comment line holding U+2028 before `toolchain
+go1.28.0`, and the same inside a trailing comment. Red then green: against the pass-3 parser all three subtests fail
+(`'v1.0.0//x' != 'v1.0.0'`; `['go1.28.0'] != []` twice); against the new one they pass.
+
+**4. Malformed plant entry (Minor).** `plants.py` prints `FAIL plant entry <index> (?): malformed: not an object, it is
+<type>` for an entry that is not an object, under `--all` and `--phase`, and goes on to the next; a `"plants"` value
+that is not a list exits 2 with a message. Tests: `test_non_object_plant_entry_is_a_fail_line_naming_its_index` (four
+entry types, both modes) and `test_plants_value_that_is_not_a_list_is_fail`. Red: five failures with `AttributeError:
+'str' object has no attribute 'get'` on the pass-3 script; green after.
+
+**Plants: 18 of 18 caught** (`python3 scripts/plants.py --phase P1`, exit 0, this macOS machine): the 17 of pass 3 plus
+P1-18.
+
+**Gates.**
+
+| Gate | Command | Host | Exit |
+| :--- | :--- | :--- | :--- |
+| plants | `python3 scripts/plants.py --phase P1` (`run-heavy`) | this macOS machine | 0 (18 of 18) |
+| ci-local (12 CI targets) | `make ci-local` (`run-heavy`) | this macOS machine | 0 (67 tests) |
+| ci-local | `make ci-local` (`run-on-host --host <linux> --no-wsl --race`) | Linux machine | 0 (67 tests) |
+| test-scripts | `make PYTHON=python test-scripts` (`run-on-host --host <windows>`) | Windows laptop | 0 (67 tests) |
+| ci-local (12 CI targets) | `make PYTHON=python ci-local` (`run-on-host --host <windows>`) | Windows laptop | 0 (67 tests) |
+| G-records, markdownlint, G-ident | `check_records.py --check-all`, `markdownlint-cli2`, the identifier scan (its self-test also 0) | this macOS machine | 0 each (23 files, 0 hits) |
+
+**Open: none.** The Windows legs first could not run (both laptops timed out on ssh, exit 75, nothing run). Once a
+laptop answered they ran and passed: `make test-scripts` and `make ci-local` each exit 0 with 67 tests. This proves
+the script tests run on Windows with the same `make` invocation the new `ci.yml` step uses; the step itself runs on
+CI.

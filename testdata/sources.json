@@ -1,0 +1,11 @@
+{
+  "comment": "The source clones and the commits the PLAN's P0 execution record names (row S23). scripts/check_sources.py reads this; scripts/test_check_sources.py checks it against the record.",
+  "sources": [
+    {"name": "acp-go-sdk2", "commit": "10a80569eb84ead53cb28224408709919131dde5"},
+    {"name": "go-mcp-lib", "commit": "df4858a3ebb93255f9662ea3768df6f03934c011"},
+    {"name": "go-llmprovider-sdk", "commit": "1798f870a69d445947cd997b50af6cb5ea0edad8"},
+    {"name": "gobble-cli", "commit": "2851de84e6eca7cdd328d24b063a1ee5a8804875"},
+    {"name": "mcp-server-magictools", "commit": "fb8a3a2b3e84e51ff7878275a818ffc4e91349c4"},
+    {"name": "mcp-server-duckduckgo", "commit": "e994bdf8cae8c8d76e095e2bda342898d7b50f32"}
+  ]
+}

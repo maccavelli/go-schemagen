@@ -1,0 +1,21 @@
+go-schemagen
+Copyright 2026 The go-schemagen authors.
+
+This product is licensed under the Apache License, Version 2.0; see LICENSE.
+
+go-schemagen is built from code lifted from the repositories below, or uses
+them as a reference. Each entry names the repository, its licence and what is
+taken from it. A lifted file keeps its upstream copyright header where it has
+one.
+
+- acp-go-sdk2 (github.com/maccavelli/acp-go-sdk2), Apache License, Version 2.0.
+  Its LICENSE carries the notice "Copyright 2025 Coder Technologies, Inc.".
+  Source of the generator engine of its cmd/generate module: schema loading,
+  the intermediate model, Go emission, the output check, the engine test
+  support and the mutation tester.
+- go-mcp-lib (github.com/maccavelli/go-mcp-lib). Source of mcpgen's journaled
+  publish, check and recover layers (cmd/mcpgen). No code is taken from it
+  before it carries an Apache License, Version 2.0 LICENSE of its own.
+- go-llmprovider-sdk (github.com/maccavelli/go-llmprovider-sdk), Apache
+  License, Version 2.0. Reference for the Go-type-to-schema reflector
+  (authcontract/internal/schemagen).

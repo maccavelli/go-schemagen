@@ -11,10 +11,76 @@ else
 endif
 .SHELLFLAGS := -eu -o pipefail -c
 
-.PHONY: check-records markdownlint
+# Each run uses the Go it finds, never one go.mod selects; scripts/check_module.py
+# fails unless that Go is go1.27.5 (row S38 of the 0001 MADR, as amended).
+export GOTOOLCHAIN := local
+
+GO ?= go
+# The Windows runner names Python `python`; CI passes PYTHON there.
+PYTHON ?= python3
+GOLANGCI_LINT ?= golangci-lint
+GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.9.0
+# The phase whose plants `make plants` runs; empty runs every plant.
+PHASE ?=
+
+.PHONY: check-records markdownlint test race vet fmt-check tidy-check lint module-check vuln \
+	test-scripts ci-steps-check plants parity bench-gate ci-local pre-add-check
 
 check-records:
-	python3 scripts/check_records.py --check-all
+	$(PYTHON) scripts/check_records.py --check-all
 
 markdownlint:
 	npx --yes markdownlint-cli2@0.23.2
+
+test:
+	$(GO) test -shuffle=on ./...
+
+race:
+	$(GO) test -race -shuffle=on ./...
+
+vet:
+	$(GO) vet ./...
+
+fmt-check:
+	@test -z "$$(gofmt -l .)" || { echo "gofmt -l lists:"; gofmt -l .; exit 1; }
+
+# The nested bench/ module (P5) has its own tidy gate.
+tidy-check:
+	$(GO) mod tidy -diff
+	$(if $(wildcard bench/go.mod),$(GO) -C bench mod tidy -diff)
+
+lint:
+	$(GOLANGCI_LINT) run ./...
+
+module-check:
+	$(PYTHON) scripts/check_module.py
+
+vuln:
+	$(GO) run $(GOVULNCHECK) ./...
+
+test-scripts:
+	$(PYTHON) -m unittest discover -s scripts -p "test_*.py"
+
+ci-steps-check:
+	$(PYTHON) scripts/check_ci_steps.py
+
+plants:
+	$(PYTHON) scripts/plants.py $(if $(PHASE),--phase $(PHASE),--all)
+
+# scripts/parity.py arrives in phase P2 and scripts/bench_gate.py in phase P7
+# (docs/decisions/0001-PLAN-shared-go-stdlib-schema-generator.md). Until then
+# these targets refuse rather than pass.
+parity:
+	@echo "parity: scripts/parity.py is not built yet (0001-PLAN phase P2)" >&2; exit 2
+
+bench-gate:
+	@echo "bench-gate: scripts/bench_gate.py is not built yet (0001-PLAN phase P7)" >&2; exit 2
+
+# Every make target .github/workflows/ci.yml runs, in the order it runs them
+# (scripts/check_ci_steps.py keeps the two lists equal).
+ci-local: module-check test race vuln fmt-check vet tidy-check lint check-records markdownlint \
+	ci-steps-check test-scripts
+
+# The checks to run before staging: formatting, vet, lint, tidiness, the module
+# gate, the scripts' tests and the record checks.
+pre-add-check: fmt-check vet lint tidy-check module-check test-scripts ci-steps-check check-records markdownlint

@@ -1,0 +1,186 @@
+{
+  "comment": "Deliberate breaks each phase's gates and tests must catch. scripts/plants.py applies each to a scratch copy, never the work tree; see its docstring for the fields. docs/decisions/0001-PLAN-shared-go-stdlib-schema-generator.md maps each row to its plants.",
+  "plants": [
+    {
+      "id": "P1-01-root-require",
+      "phase": "P1",
+      "row": "S18",
+      "file": "go.mod",
+      "anchor": "go 1.27.5\n",
+      "replacement": "go 1.27.5\n\nrequire example.com/plant v1.0.0\n",
+      "command": ["{python}", "scripts/check_module.py"],
+      "expect": "FAIL go.mod require (S18)"
+    },
+    {
+      "id": "P1-02-root-replace",
+      "phase": "P1",
+      "row": "S18",
+      "file": "go.mod",
+      "anchor": "go 1.27.5\n",
+      "replacement": "go 1.27.5\n\nreplace example.com/plant => ../plant\n",
+      "command": ["{python}", "scripts/check_module.py"],
+      "expect": "FAIL go.mod replace (S18)"
+    },
+    {
+      "id": "P1-03-module-path",
+      "phase": "P1",
+      "row": "S15",
+      "file": "go.mod",
+      "anchor": "module github.com/maccavelli/go-schemagen\n",
+      "replacement": "module github.com/example/go-schemagen\n",
+      "command": ["{python}", "scripts/check_module.py"],
+      "expect": "FAIL go.mod module path (S15)"
+    },
+    {
+      "id": "P1-04-notice-entry",
+      "phase": "P1",
+      "row": "S42",
+      "file": "NOTICE",
+      "anchor": "- go-llmprovider-sdk (github.com/maccavelli/go-llmprovider-sdk), Apache\n",
+      "replacement": "",
+      "command": ["{python}", "scripts/check_module.py"],
+      "expect": "FAIL NOTICE entry (S42): NOTICE has no entry line starting `- go-llmprovider-sdk (`"
+    },
+    {
+      "id": "P1-05-license-missing",
+      "phase": "P1",
+      "row": "S42",
+      "file": "LICENSE",
+      "action": "delete",
+      "command": ["{python}", "scripts/check_module.py"],
+      "expect": "FAIL LICENSE (S42): LICENSE is missing"
+    },
+    {
+      "id": "P1-06-version-gate",
+      "phase": "P1",
+      "row": "S38",
+      "file": "plantbin/go",
+      "action": "create",
+      "content": "#!/usr/bin/env python3\nprint(\"go1.27.4\")\n",
+      "executable": true,
+      "command": ["{python}", "scripts/check_module.py"],
+      "env": {"PATH": "{root}/plantbin{pathsep}{env:PATH}"},
+      "expect": "the running Go is go1.27.4"
+    },
+    {
+      "id": "P1-07-toolchain-line",
+      "phase": "P1",
+      "row": "S38",
+      "file": "go.mod",
+      "anchor": "go 1.27.5\n",
+      "replacement": "go 1.27.5\n\ntoolchain go1.27.5\n",
+      "command": ["{python}", "scripts/check_module.py"],
+      "expect": "FAIL go.mod toolchain line (S38)"
+    },
+    {
+      "id": "P1-08-bench-second-require",
+      "phase": "P1",
+      "row": "S18",
+      "file": "bench/go.mod",
+      "action": "create",
+      "content": "module github.com/maccavelli/go-schemagen/bench\n\ngo 1.27.5\n\nrequire (\n\tgithub.com/google/jsonschema-go v0.4.3\n\tgithub.com/maccavelli/go-schemagen v0.0.0-00010101000000-000000000000\n\texample.com/plant v1.0.0\n)\n\nreplace github.com/maccavelli/go-schemagen => ..\n",
+      "command": ["{python}", "scripts/check_module.py"],
+      "expect": "FAIL bench/go.mod require (S18): example.com/plant v1.0.0 is not one of the ruled requirements"
+    },
+    {
+      "id": "P1-09-ci-local-missing-target",
+      "phase": "P1",
+      "row": "G-ci",
+      "file": "Makefile",
+      "anchor": "ci-local: module-check test race",
+      "replacement": "ci-local: module-check race",
+      "command": ["{python}", "scripts/check_ci_steps.py"],
+      "expect": "FAIL ci.yml runs `make test`, which ci-local does not run"
+    },
+    {
+      "id": "P1-10-dirty-clone-unseen",
+      "phase": "P1",
+      "row": "S23",
+      "file": "scripts/check_sources.py",
+      "anchor": "    elif status.stdout.strip():\n",
+      "replacement": "    elif False:\n",
+      "command": ["{python}", "scripts/test_check_sources.py"],
+      "expect": "FAIL: test_modified_tracked_file_fails"
+    },
+    {
+      "id": "P1-11-tab-toolchain-line",
+      "phase": "P1",
+      "row": "S38",
+      "file": "go.mod",
+      "anchor": "go 1.27.5\n",
+      "replacement": "go 1.27.5\n\ntoolchain\tgo1.28.0\n",
+      "command": ["{python}", "scripts/check_module.py"],
+      "expect": "FAIL go.mod toolchain line (S38)"
+    },
+    {
+      "id": "P1-12-require-block-no-space",
+      "phase": "P1",
+      "row": "S18",
+      "file": "go.mod",
+      "anchor": "go 1.27.5\n",
+      "replacement": "go 1.27.5\n\nrequire(\n\texample.com/plant v1.0.0\n)\n",
+      "command": ["{python}", "scripts/check_module.py"],
+      "expect": "FAIL go.mod require (S18)"
+    },
+    {
+      "id": "P1-13-tab-replace",
+      "phase": "P1",
+      "row": "S18",
+      "file": "go.mod",
+      "anchor": "go 1.27.5\n",
+      "replacement": "go 1.27.5\n\nreplace\texample.com/plant => ../plant\n",
+      "command": ["{python}", "scripts/check_module.py"],
+      "expect": "FAIL go.mod replace (S18)"
+    },
+    {
+      "id": "P1-14-malformed-manifest-entry",
+      "phase": "P1",
+      "row": "S23",
+      "file": "scripts/check_sources.py",
+      "anchor": "        if not isinstance(name, str) or not name or not isinstance(commit, str) or not commit:\n",
+      "replacement": "        if False:\n",
+      "command": ["{python}", "scripts/test_check_sources.py"],
+      "expect": "FAIL: test_manifest_entry_missing_name_or_commit_is_a_fail_line"
+    },
+    {
+      "id": "P1-15-scratch-copy-failure-uncaught",
+      "phase": "P1",
+      "row": "G-plants",
+      "file": "scripts/plants.py",
+      "anchor": "            cache[key] = f\"cannot make a scratch copy: {exc}\"\n",
+      "replacement": "            raise\n",
+      "command": ["{python}", "scripts/test_plants.py"],
+      "expect": "FAIL: test_unclonable_repo_is_a_fail_line_per_plant"
+    },
+    {
+      "id": "P1-16-stub-go-wrong-version",
+      "phase": "P1",
+      "row": "S38",
+      "file": "testdata/stubgo/main.go",
+      "anchor": "\tversion := lines[0]\n",
+      "replacement": "\tversion := \"go0.0.0\"\n",
+      "command": ["{python}", "scripts/test_check_module.py"],
+      "expect": "FAIL: test_valid_module_passes"
+    },
+    {
+      "id": "P1-17-stub-go-ignores-gotoolchain",
+      "phase": "P1",
+      "row": "S38",
+      "file": "testdata/stubgo/main.go",
+      "anchor": "os.Getenv(\"GOTOOLCHAIN\") != \"local\"",
+      "replacement": "os.Getenv(\"GOTOOLCHAIN\") == \"local\"",
+      "command": ["{python}", "scripts/test_check_module.py"],
+      "expect": "FAIL: test_s38_version_gate_sets_gotoolchain_local"
+    },
+    {
+      "id": "P1-18-gate-drops-gotoolchain-override",
+      "phase": "P1",
+      "row": "S38",
+      "file": "scripts/check_module.py",
+      "anchor": "env = {**os.environ, \"GOTOOLCHAIN\": \"local\"}",
+      "replacement": "env = {**os.environ}",
+      "command": ["make", "test-scripts", "PYTHON={python}"],
+      "expect": "FAIL: test_s38_version_gate_sets_gotoolchain_local"
+    }
+  ]
+}
