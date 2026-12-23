@@ -61,7 +61,7 @@ Three facts follow from the table:
   `internal/model/keywords.go`, and `TestKeywordRegistryMatchesLoader` keeps the two in step. The policy is
   acp-go-sdk2's `docs/decisions/0012-MADR-schema-fidelity-framework.md`.
 * **It emits what adopters need.** Structs, unions, `Validate()`, strict decode and defaults: the same
-  outputs mcp-server-duckduckgo's draft `docs/decisions/0020-MADR-replace-google-news-with-gdelt-and-drive-news-input-from-a-schema.md`
+  outputs mcp-server-duckduckgo's draft `docs/decisions/0020-MADR-replace-google-news-with-bing-news-rss-and-generate-every-tool-schema.md`
   asks a schema to produce.
 * **Its output is checked before it is written.** `internal/output/check.go` type-checks the generated
   files with the hand-written package, at the language version of the target `go.mod`, before any file
@@ -462,10 +462,12 @@ Benchmarks the shared module carries, each with a baseline recorded before engin
 
 **Corpus, runs and noise (row S43).** The corpus for E1 to E8 is committed in the shared module under
 `testdata/bench/`, with a manifest of file names and SHA-256 digests that the benchmark gate checks first. Each
-benchmark runs 10 times with `-count=10` on one host, one run at a time (`run-on-host`). The result is the median.
+benchmark ~~runs 10 times with `-count=10`~~ runs 11 times with `-count=11` and the first run is discarded as a
+warm-up (amendment of 2026-12-22 below), on one host, one run at a time (`run-on-host`). The result is the median
+of the remaining 10.
 A gate compares medians with the committed baseline recorded on the same host: a median more than 10% above the
-baseline fails. If a run set's spread, (maximum minus minimum) over the median, exceeds 10%, the set is rerun once;
-a second noisy set fails the gate as unmeasurable, never as a pass. A target marked *recorded* still has a committed
+baseline fails. If the spread of the remaining 10, (maximum minus minimum) over the median, exceeds 10%, the set is
+rerun once; a second noisy set fails the gate as unmeasurable, never as a pass. A target marked *recorded* still has a committed
 baseline entry, and the gate fails when the entry is missing.
 
 The comparison tooling stays inside the standard-library rule. The PLAN names it.
@@ -592,6 +594,12 @@ record decides only the order and the parity rule.
 * **2026-12-22, row S38 (toolchain pin).** `go mod tidy` deletes a `toolchain go1.27.5` line that equals the `go 1.27.5` line (probe in a scratch module, Go 1.27.5), so S38's original wording and the tidy gate cannot both hold. Owner ruling: "Version gate (Recommended)". The pin is a gate that fails unless the running Go is `go1.27.5`, as acp-go-sdk2's `docs/decisions/0063-MADR-pin-go-1-27-5-and-floor-1-26-12.md` G6 does; `go.mod` keeps `go 1.27.5` with no `toolchain` line.
 * **2026-12-22, row S44 (tool names).** The limits table lists each provider's tool-name rule but no row decided one. Owner ruling: "Refuse outside ^[A-Za-z0-9_-]{1,64}$ (Recommended)". Row S44 is added.
 * **2026-12-22, row S18 and benchmark E6 (benchmark-only module).** E6 compares the run-time reflector with google/jsonschema-go, which the stdlib-only root module cannot require. Owner ruling: "Nested benchmark-only module (Recommended)". A nested module in `bench/` has its own `go.mod`, which requires `github.com/google/jsonschema-go` v0.4.3 (the version go-mcp-lib's `go.mod` pins) for benchmark E6 only, and reaches this module through a local `replace` in that nested `go.mod`. The root module stays standard-library only: its `go.mod` has no `require`, and the nested module is outside its package graph. The `bench/` module has its own tidy gate. This amendment names no other dependency.
+* **2026-12-22, row S43 (warm-up run).** On `<bench-host>`, go-mcp-lib's `mcpgen generate` showed run 1 at 64.65 s and
+  runs 2 to 10 within 1.9%, a cold-cache first run that put the 10-run spread at 24.0%, over the 10% noise rule.
+  Owner ruling: "Amend S43: drop one warm-up run (Recommended)". Every benchmark set runs 11 times, discards the first
+  as a warm-up, and gates on the median and the spread (at most 10%) of the remaining 10. The 10-run figures recorded
+  before this amendment stay in the PLAN as history. Where the PLAN says `-count=10`, it now reads `-count=11` with the
+  first run discarded.
 
 ### Options put to the owner on 2026-12-22
 
@@ -656,8 +664,12 @@ Each question below was ruled on 2026-12-22. The option marked *chosen* is the r
   was re-read at the cited path on that date.
 * acp-go-sdk2 records cited by repository and filename: `docs/decisions/0006-MADR-emit-go-with-go-ast.md`,
   `docs/decisions/0012-MADR-schema-fidelity-framework.md`, `docs/decisions/0049-MADR-remediate-the-2026-11-01-debugging-pass.md`.
-* mcp-server-duckduckgo record: `docs/decisions/0020-MADR-replace-google-news-with-gdelt-and-drive-news-input-from-a-schema.md`,
+* mcp-server-duckduckgo record: `docs/decisions/0020-MADR-replace-google-news-with-bing-news-rss-and-generate-every-tool-schema.md`,
   status proposed, being widened to every search tool.
+* **Amendment 2026-12-22 (citation only).** The two citations of that record (Context, and this section) named
+  ~~`0020-MADR-replace-google-news-with-gdelt-and-drive-news-input-from-a-schema.md`~~; at mcp-server-duckduckgo
+  `e994bdf` the file is `0020-MADR-replace-google-news-with-bing-news-rss-and-generate-every-tool-schema.md`. No row,
+  test or phase depends on the name. See the PLAN's Deviations entry "P0 pass 2: citation drift corrected".
 * go-mcp-lib keeps modelcontextprotocol/go-sdk by standing ruling (the fleet's standing rulings, `fleet/rulings.md` in the coordinator repository).
 * The owner ruled the twelve missing-case questions (rows S32 to S43) and the open tool-profile rows (S25 to S29
   and S31) on 2026-12-22. A future go-llmprovider-sdk record, not yet written, carries the Gemini generateContent lowering (row S31).

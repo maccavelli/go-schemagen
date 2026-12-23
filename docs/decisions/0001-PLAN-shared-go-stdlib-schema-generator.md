@@ -1,5 +1,5 @@
 ---
-status: "proposed"
+status: "in-progress"
 date: 2026-12-22
 associated-madr: "0001-MADR-shared-go-stdlib-schema-generator.md"
 ---
@@ -172,7 +172,7 @@ another heavy run. A gate script reports every failure as a FAIL line naming its
 | G-records | `make check-records`, `make markdownlint` | exit 0 |
 | G-ident | `python3 ~/.claude/skills/workspace-scaffolding/scripts/scan_identifiers.py .` | clean |
 | G-3os | G-test and G-parity with `--need darwin`, `--need linux --no-wsl`, `--need windows --no-wsl`, one at a time | before any push and before the tag |
-| G-bench | `python3 scripts/bench_gate.py` over a `-count=10` set from `--host <bench-host>` | row S43 |
+| G-bench | `python3 scripts/bench_gate.py` over a `-count=11` set from `--host <bench-host>`, the first run discarded as a warm-up; median and spread (at most 10%) of the remaining 10 | row S43 (amendment of 2026-12-22) |
 
 From P1, `make ci-local` runs G-fmt to G-vuln, G-mod, G-ci and G-records in the order `ci.yml` runs them. That
 gives "every CI step" one name.
@@ -383,11 +383,15 @@ Read-only. Nothing is committed except this PLAN's execution record.
 5. Compute SHA-256 digests of the corpus candidates: acp-go-sdk2's five schema files, go-mcp-lib's
    `protocol/schema.json`, HFSC's 23 `schema/*.json`, gobble's `settings.schema.json`, go-llmprovider-sdk's
    `authcontract.schema.json`, and the E3 value sets. They become `testdata/bench/manifest.json` in P2.
-6. Baseline: in the acp-go-sdk2 clone, build the generator and run `generate -schema schema -out .` 10 times on
-   `--host <bench-host>` through `run-on-host`. Record the median wall time, the spread, peak memory and
+6. Baseline: in the acp-go-sdk2 clone, build the generator and run `generate -schema schema -out .` ~~10 times~~ 11 times
+   (the first discarded as a warm-up) on `--host <bench-host>` through `run-on-host`. Record the median wall time and
+   the spread of the remaining 10, peak memory and
    `git status --porcelain` after each run. Do the same for `mcpgen generate` in the go-mcp-lib clone.
-7. Run acp-go-sdk2's mutation tester over the packages P2 lifts, through `run-on-host` in the clone, and record the
-   surviving-mutant count per package. G-mutate compares with it.
+7. Run acp-go-sdk2's mutation tester over the packages P2 lifts, through `run-on-host --host <mutation-host>` in the
+   clone's `cmd/generate`, and record the surviving-mutant count per package. G-mutate compares with it. The command is
+   `go run ./internal/mutate -seed 1 -j 8 -dir . -skip "^TestGeneratedFilesUpToDate$" -files
+   "internal/load/*.go,internal/model/*.go,internal/emit/*.go,internal/output/*.go"` (the Makefile's `mutation-engine`
+   target with `-j 8`).
 
 **Tests and plants:** none; P0 writes no code.
 **Gates:** G-records and G-ident on the execution-record edit; `git status --porcelain` empty in every clone.
@@ -443,7 +447,7 @@ added; a `ci.yml` target missing from `ci-local`. Each must fail its gate.
 1. Copy `cmd/generate` at the P0 commit into `internal/parity/acpgen/`, verbatim except import paths. Keep every
    upstream copyright header. Commit it, and show that it regenerates acp-go-sdk2 byte-identically (G-parity).
 2. Add `BenchmarkRegenerateACP` and `BenchmarkGeneratePerDefinition` against that verbatim copy. Record their
-   baselines on `--host <bench-host>` (10 runs, median, spread) before any engine change.
+   baselines on `--host <bench-host>` (11 runs, the first discarded; median and spread of the remaining 10) before any engine change.
 3. Split: engine files move to the public packages, and the ACP-subject files (Grounding Reference) move to
    `internal/parity/acp`. `model.Protocol` becomes `model.Plugin`: the rule tables (`PatchFields`,
    `NullRetained`, `KeyLessFallbacks`, open-enum rules, registered `x-*`), plus hooks for extra load passes
@@ -596,10 +600,11 @@ and `GOOS`/`GOARCH`, never a host name); `scripts/check_tag.py`, `scripts/check_
 
 **Rows:** S40, S43 (benchmark rule), S11 and S38 on three operating systems; E1–E4 and E6–E8 gated.
 
-0. E6 is gated through the nested `bench/` module: `bench_gate.py` reads its `-count=10` set from
+0. E6 is gated through the nested `bench/` module: `bench_gate.py` reads its `-count=11` set (the first run discarded) from
    `go test -bench` run inside `bench/`, and G-tidy and G-mod have passed there first.
-1. Write `bench_gate.py`. It first checks the manifest digests, then reads a `-count=10` set and takes the median
-   per benchmark. When the spread, (maximum minus minimum) over the median, is above 10%, it reruns once; a second
+1. Write `bench_gate.py`. It first checks the manifest digests, then reads a `-count=11` set, discards the first
+   run of each benchmark as a warm-up, and takes the median of the remaining 10. When their spread, (maximum minus
+   minimum) over the median, is above 10%, it reruns once; a second
    noisy set fails as unmeasurable. It fails on a median more than 10% over the baseline, and on a missing
    baseline entry for any target, including *recorded* targets.
 2. Commit the baselines measured on `--host <bench-host>`. Run the gate once with nothing else queued on that host.
@@ -644,7 +649,7 @@ its number taken from that repository's tooling when it is written.
 | none | acp-go-sdk2 | no seam record: the lift copies code at a pinned commit and needs no change there | none | none |
 | 1 | acp-go-sdk2 | adopt go-schemagen: ACP plug-in moves from `internal/parity/acp`, engine packages and `internal/mutate` deleted, `require` added | `v0.1.0` tagged; this PLAN's P7 exit | S22, S38, S40 pin, S41; no toolchain line, per the S38 amendment (its 0063-MADR G6 forbids one) |
 | 2 | go-mcp-lib | adopt go-schemagen in mcpgen; `AddTool[In, Out]` on the run-time reflector | adoption 1's parity holds; the `LICENSE` seam landed | S22, S33 (validator kept), S34 corpus differences, S38, S40 pin |
-| 3 | mcp-server-duckduckgo | widen `0020-MADR-replace-google-news-with-gdelt-and-drive-news-input-from-a-schema.md` to every search tool's embedded schema | adoption 2 complete | S17, S24 to S30 for its tools, S40 pin, E5 |
+| 3 | mcp-server-duckduckgo | widen `0020-MADR-replace-google-news-with-bing-news-rss-and-generate-every-tool-schema.md` to every search tool's embedded schema | adoption 2 complete | S17, S24 to S30 for its tools, S40 pin, E5 |
 | 4 | gobble-cli | `genschema`, then `tool/tool.go` and `tool/builtin`, then `subagent` and `acpserver` | adoption 3 complete | S17, S33 (`mcpclient`, report schemas), S34 per tool, S37 gobble profile, S40 pin |
 | 5 | go-llmprovider-sdk | `authcontract/internal/schemagen` to the reflector | adoption 4 complete | S4 `x-nullable`, S16 (wiregen's input byte-identical), S37 schemagen profile, S40 pin |
 | 6 | mcp-server-magictools | HFSC `schema_test.go` to the reflector | adoption 5 complete | S12–S14, S32, S37 HFSC profile, S39, S40 pin |
@@ -691,8 +696,12 @@ adopter until that adopter's own record pins the tag. Adoptions follow the order
 
 ## Execution Record
 
-No phase has run. Each pass is entered as `P<n> pass <k>`, with date, commits, the gate commands with their exit
+Each pass is entered as `P<n> pass <k>`, with date, commits, the gate commands with their exit
 codes and output paths, the plants run and caught, and what was not done and why.
+
+**Approval (2026-12-22).** The owner approved this PLAN and started P0 to P2, quoted: "Approve; run P0-P2". This
+file's status moved from `proposed` to `in-progress` at the first P0 edit. P0, P1 and P2 are separate passes, each
+by its own fresh agent.
 
 ### Deviations
 
@@ -701,3 +710,349 @@ codes and output paths, the plants run and caught, and what was not done and why
   (Recommended)": row S44 added and mapped in P6. Q3 "Nested benchmark-only module (Recommended)": MADR amended; the
   module is `bench/` (replacing the earlier working name `internal/benchcmp/`), and E6 is mapped to it in P5 and P7.
   Where the rulings changed an earlier step, the step is rewritten in place because no phase has run.
+
+* **2026-12-22, P0 pass 1: citation drift, mcp-server-duckduckgo 0020.** Found: the MADR and this PLAN cite
+  `0020-MADR-replace-google-news-with-gdelt-and-drive-news-input-from-a-schema.md`; at mcp-server-duckduckgo `e994bdf` the file is
+  `0020-MADR-replace-google-news-with-bing-news-rss-and-generate-every-tool-schema.md`. No decided row changes. Decision: pending
+  the owner. Proposed resolution: amend the MADR's two citations (lines 64 and 659) and this PLAN's adoption-3 row to the new
+  filename, as a dated amendment, before P3.
+* **2026-12-22, P0 pass 1: benchmark host not named.** The PLAN says the `<bench-host>` alias is kept in the coordinator's
+  ledger. No such entry exists in the coordinator's `ledger/` or `fleet/`. P0 used one idle Linux host and recorded the
+  numbers as that host's. Decision: pending the owner. P2's step 2 and P7 need the alias named.
+* **2026-12-22, P0 pass 1: step 7 blocked.** The full mutation run is about 2,879 mutants at 34 s to 98 s each, 7 to 10
+  hours at `-j 4`. Decision: pending the owner, see the hand-back options. Until then G-mutate has no baseline.
+  The three "pending" entries above are decided by the three entries below (dated 2026-12-22, P0 pass 2).
+* **2026-12-22, owner ruling, decided: mutation baseline.** Answer "Full run once, dedicated host (Recommended)".
+  All 2,879 acp-go-sdk2 mutants run once, with `-j 8` and no timeout (about 5 hours), on one host nothing else needs
+  and after the pre-push runs finish. The host is `<mutation-host>`. The run records per-file survivors. P1 may
+  proceed meanwhile. P2's G-mutate gate waits for this baseline (P2 must not have more surviving mutants than it).
+  P0 stays open until the baseline lands.
+* **2026-12-22, owner ruling, decided: benchmark host.** The owner chose the 32-core Windows laptop over the
+  recommended Linux host. `<bench-host>` is that Windows host (OS: Windows, amd64, 32 CPUs). Pass 1's generation
+  baselines (2.81 s acp-go-sdk2, 72.4 s mcpgen, on a Linux host) are superseded for gating and kept as recorded
+  history. P0 pass 2 re-takes both on `<bench-host>`. The gating consequence of S43's noise rule for mcpgen is open,
+  see "Phase P0, pass 2".
+* **2026-12-22, P0 pass 2: citation drift corrected (mechanical).** The owner ruled the correction. The MADR's two
+  citations (Context, and More Information) and this PLAN's adoption-3 row now name
+  `0020-MADR-replace-google-news-with-bing-news-rss-and-generate-every-tool-schema.md`. The old name remains, struck
+  through, in the MADR's amendment note, and in the pass-1 entries above as history. No row changes.
+* **2026-12-22, owner ruling, decided: S43 warm-up run (P0 pass 3).** Answer "Amend S43: drop one warm-up run
+  (Recommended)". Every benchmark set runs 11 times, discards the first as a warm-up, and gates on the median and spread
+  (at most 10%) of the remaining 10. The MADR's row S43 carries the dated amendment. In this PLAN, G-bench, P0 step 6,
+  P2 step 2 and P7 steps 0 and 1 now read `-count=11` with the first run discarded; `bench_gate.py` is written to that
+  rule. The E-rows state no run count and are unchanged. Pass 2's 10-run figures stay as history.
+* **2026-12-22, owner ruling, decided: mutation host (P0 pass 3).** Answer "mac419-laptop (Recommended)". The host is
+  `<mutation-host>`, the second Windows host, kept off `<bench-host>` so the benchmarks are not loaded. Its real alias is
+  kept in scratch only. The command was re-checked against acp-go-sdk2's `Makefile` `mutation-engine` target (`MUTATE :=
+  go run ./internal/mutate -seed $(SEED) -j $(JOBS)`, `SEED ?= 1`, `JOBS ?= 1`, then `-dir . -skip
+  "^TestGeneratedFilesUpToDate$" -files '<four globs>'`, run in `cmd/generate`) and matches except `-j`, which is 8
+  here. P0 stays open until its result lands.
+
+### Phase P0, pass 1 (2026-12-22)
+
+Read-only. Nothing in this repository changed except this record, the PLAN's status and the `docs/README.md` row.
+Sources: scratch clones under `<scratch>/src/` of the six repositories, each cloned from its local HEAD and clean
+(`git status --porcelain` empty) after every run. Scripts and raw outputs are in `<scratch>` and are not committed
+(P1's `scripts/check_sources.py` reads the commit table below).
+
+**Source commits (row S23).**
+
+| Repository | HEAD | Matches the MADR or PLAN |
+| :--- | :--- | :--- |
+| acp-go-sdk2 | `10a80569eb84ead53cb28224408709919131dde5` | yes, the Grounding Reference's commit |
+| go-mcp-lib | `df4858a3ebb93255f9662ea3768df6f03934c011` | yes; an uncommitted 0028 record in the working tree belongs to another stream and is not in the clone |
+| go-llmprovider-sdk | `1798f870a69d445947cd997b50af6cb5ea0edad8` | yes, the MADR's `1798f87` |
+| gobble-cli | `2851de84e6eca7cdd328d24b063a1ee5a8804875` | no commit is cited; recorded |
+| mcp-server-magictools | `fb8a3a2b3e84e51ff7878275a818ffc4e91349c4` | no commit is cited; recorded |
+| mcp-server-duckduckgo | `e994bdf8cae8c8d76e095e2bda342898d7b50f32` | no commit is cited; recorded |
+
+**Step 2, re-ground.** Every line the Grounding Reference lists, and every other path, line and count the MADR
+cites, was re-read at those commits. Result: holds, with one citation drift (below) that changes no decided row.
+
+* acp-go-sdk2 `cmd/generate`: 17,152 non-test and 11,362 test Go lines, `testdata/` excluded. The twelve per-file
+  counts are exact: `protocol.go` 1,208, `acp.go` 421, `methods.go` 283, `model/gates.go` 738, `emit/gates.go` 341,
+  `dispatch.go` 998, `dispatch_helpers.go` 132, `load/unstable.go` 175, `manifest.go` 504, `promote.go` 275,
+  `emit/unstable.go` 205, `output/check.go` 550.
+* `main.go:39` is `func runWith(args []string, p *model.Protocol) error {`. `cmd/generate/go.mod` is
+  `module github.com/maccavelli/acp-go-sdk2/cmd/generate`, `go 1.27.5`, no `require`, no `toolchain`. `output.Check`
+  is at `check.go:70`, `output.Write` at `write.go:40`. The tests sit at `model/keywords_test.go:18`
+  (`TestKeywordRegistryMatchesLoader`), `fuzz_test.go:24` (`FuzzBuild`), `model/model_test.go:189`
+  (`FuzzExportedName`) and `main_test.go:46` (`TestGeneratedFilesUpToDate`). `model/keywords.go:93` and `:97` are
+  `integerFormats` and `numberFormats`. `model/acp.go:111`, `:133` and `:140` are `PatchFields`, `NullRetained` and
+  `KeyLessFallbacks`. `load/load.go:48` is `type Definition struct` and `:123` is `UnmarshalJSON`.
+  `emit/types.go:1464` calls `utf8.RuneCountInString`. No `func Benchmark` in the generator. Root `LICENSE` is
+  Apache 2.0, `.gitattributes` is `* text=auto eol=lf`, and `ci.yml` asserts both modules carry no `toolchain` line
+  (`GOTOOLCHAIN: local`); `0063-MADR-pin-go-1-27-5-and-floor-1-26-12.md` is present.
+* mcpgen: 6,623 non-test and 6,652 test Go lines. `internal/publish/engine.go` 551 lines, `journal.go` 321, `io.go`
+  beside them. `internal/model/model.go` lines 35 to 57 are the 17 pinned keywords, 165 to 180 the assertion-shaped
+  list, 216 to 222 the unknown-kept-as-annotation branch. `check.go:34` to `:39` refuses after an interrupted
+  publication. `cli.go:134` onward lists the commands, `recovery.go:18` and `:25` name the `inspect`, `complete` and
+  `restore` actions, and `publish/engine.go:417` checks the action. No `func Benchmark`.
+* go-mcp-lib: `mcp/schema.go:50` calls `jsonschema.ForType`; `internal/validation/validation.go:13` imports
+  santhosh-tekuri/jsonschema/v6; `go.mod` has google/jsonschema-go v0.4.3, go-sdk v1.8.0 and santhosh-tekuri v6.0.3, `go 1.27.5`.
+  There is no root `LICENSE`; `.gitattributes` is `* text=auto eol=lf`.
+* go-llmprovider-sdk: root `LICENSE` Apache 2.0. `wire/tools.go` lines 23 to 28 (`ToolSchema`), 54, 58 to 60, 116 and
+  119 to 121 match; `responses/responses.go:337`, `chatcompletions/chatcompletions.go:396`, `providers/gemini/gemini.go:384`
+  and `providers/opencode/opencode.go:941` call `wire.ToolSchema`. `messages/structured.go` has `closedSchema` at
+  26 to 37 and `closeObjects` at 48 to 73; `messages/toolchoice.go:80` uses `closedSchema`. `authcontract/internal/schemagen`
+  is 425 non-test and 472 test lines. `0084-MADR-typed-error-for-a-refused-tool-schema.md` is present.
+* gobble-cli: `internal/config/genschema/main.go` 29 lines and `internal/config/schema.go` 104. `tool/tool.go:561`
+  (`jsonschema.For[In]`), `:577` (`Resolve`), `:512` (`Validate`); `subagent/tool.go:75` to `:82` carry the
+  `jsonschema:` tags; `mcpclient/schema_test.go:418` is the test helper.
+* mcp-server-magictools `fleet/hfsc/wire`: `schema_test.go` is 548 lines; `:159` is `MaxProperties`, `:263` and
+  `:264` are the `MinProperties` rule. The `schema/` directory has 23 files. `"not"` occurs in 7 files
+  (`StatResult.json:26`), `"propertyNames"` in 6 (`StatusResult.json:136`), `"contentEncoding"` in 2
+  (`WriteParams.json:29`, `ReadResult.json`), `"if"` in 1 (`ReadResult.json`), `"$id"` in all 23.
+* mcp-server-duckduckgo: `internal/util/schema.go` patches `minLength`, `minimum`, `maximum`, `default` and `enum`
+  after `jsonschema.For`; `internal/handler/search/tools.go:48` to `:51` are the `jsonschema:` description tags.
+* **Drift (citation only).** The MADR (lines 64 and 659) and this PLAN (Follow-on records, adoption 3) cite
+  `0020-MADR-replace-google-news-with-gdelt-and-drive-news-input-from-a-schema.md`. At `e994bdf` the record is
+  `0020-MADR-replace-google-news-with-bing-news-rss-and-generate-every-tool-schema.md`. No row, test or phase depends on its
+  name or on GDELT; the adoption-3 content (every search tool's schema generated and embedded) is what the MADR says.
+  See the deviation entry below.
+
+**Step 3, keyword inventory.** Every key at a schema position in acp-go-sdk2's five `schema/*.json` files and in
+go-mcp-lib's `protocol/schema.json` was counted against the KP table. Output for both: every schema keyword is listed
+in the policy; none is unlisted. acp-go-sdk2 uses `$defs`, `$ref`, `$schema`, `additionalProperties`, `allOf`,
+`anyOf`, `const`, `default`, `description`, `discriminator`, `enum`, `format`, `if` (1), `items`, `maximum`, `minItems`,
+`minLength`, `minimum`, `not` (16), `oneOf`, `properties`, `required`, `then` (1), `title`, `type`,
+`unevaluatedProperties` (2), and six `x-*` keys: `x-deserialize-default-on-error`, `x-deserialize-default-on-null`,
+`x-deserialize-skip-invalid-items`, `x-docs-ignore`, `x-method`, `x-side`. go-mcp-lib's `protocol/schema.json` uses
+`$defs`, `$ref`, `$schema`, `additionalProperties`, `allOf`, `anyOf`, `const`, `description`, `enum`, `format`, `items`,
+`maxItems`, `maximum`, `minimum`, `properties`, `required`, `type`. No refused keyword occurs. (The extra keys the
+script printed, `definitions`, `version`, `schema`, `agentMethods` and the method names, come from `meta.json` and
+`unstable-v1.json`, which are manifests, not schemas; `unstable-v1.json:26` `definitions` is read by `load/manifest.go`,
+which is ACP-subject and stays in the plug-in.) No deviation for P3.
+
+**Step 4, files each parity run must reproduce.**
+
+* acp-go-sdk2, six files, all `i/lf w/lf attr/text=auto eol=lf` in `git ls-files --eol`: `agent_gen.go`, `client_gen.go`,
+  `constants_gen.go`, `helpers_gen.go`, `types_gen.go`, `unstable/unstable_gen.go`.
+* go-mcp-lib `protocol/`, ten files, all `i/lf w/lf attr/text=auto eol=lf`: `aliases.go` 3,081 bytes, `api.json`
+  372,607, `bindings.json` 24,637, `codecs.go` 7,631, `constants.go` 824, `coverage.json` 203,739, `doc.go` 161,
+  `generated-manifest.json` 922, `owned.go` 240,137, `schema.json` 181,976. P3 decides, from mcpgen's
+  `generated-manifest.json`, which of these are generated and which are hand-written inputs.
+* Both repositories' `.gitattributes` keep text LF (`* text=auto eol=lf`), as row S38 needs.
+
+**Step 5, corpus digests (row S43).** SHA-256 of each corpus candidate at the commits above. All have zero carriage
+returns. They become `testdata/bench/manifest.json` in P2. Aggregate over the 31 corpus files, as SHA-256 of
+`<digest>  <repo>/<path>` lines in the order below: `066c9f6e3c4d9df7acc9112383fe71c91c2ace0119eb2c69ca995451b1de8ff4`.
+
+| Repository | File | Bytes | SHA-256 |
+| :--- | :--- | :--- | :--- |
+| acp-go-sdk2 | `schema/meta.json` | 1159 | `061edb6efa8fb2aa2792459a86ec7268de5fe665bba48b2ffe7939df01481f88` |
+| acp-go-sdk2 | `schema/meta.unstable.json` | 1795 | `99f1b10aca5c1cf516bc1eb330e980e2fafd4029249bbe4c8557119ae1800ffc` |
+| acp-go-sdk2 | `schema/schema.json` | 301771 | `d3ddaefbee593abf74beeda91bdf57b58ef99bf90219dc1cb4ae90be3ba18518` |
+| acp-go-sdk2 | `schema/schema.unstable.json` | 428329 | `81846e35ea03368ab78d7f5eebaa2f6638329ac98fa10b216de2e881ee5429ed` |
+| acp-go-sdk2 | `schema/unstable-v1.json` | 120673 | `bdfd9a52165272d11849653f6670519c3f5ece23dbe40cf2dfe73329298edffb` |
+| go-mcp-lib | `protocol/schema.json` | 181976 | `907dcebce6aaeb16c21421ffef8c207093d88b9442fee340658a99cacb06b551` |
+| mcp-server-magictools | `fleet/hfsc/wire/schema/AbortParams.json` | 664 | `1e227d48213f4785974579946dec02ba7b833dbb8fcce9c83426846a81598c91` |
+| mcp-server-magictools | `fleet/hfsc/wire/schema/AbortResult.json` | 4970 | `68bd41819a7c128b358f3016fac92b730d2e4bdf001aa7c3946620b7b552a34c` |
+| mcp-server-magictools | `fleet/hfsc/wire/schema/AuthParams.json` | 364 | `215152ee4c866051c5fbac28de082901d7d96a38fad0ffabacaf6119a0b7ea5b` |
+| mcp-server-magictools | `fleet/hfsc/wire/schema/AuthResult.json` | 1746 | `56201c759ddf7d43d91a62ca7cba3200933d9b5d81c67ba494bd03394b4ce58b` |
+| mcp-server-magictools | `fleet/hfsc/wire/schema/BeginParams.json` | 1402 | `c813aacc5edcc2f754a578d3a7d239f2630ab9f18b74d2a9a8470b06f2387476` |
+| mcp-server-magictools | `fleet/hfsc/wire/schema/BeginResult.json` | 1013 | `827323940bbb62ff681f59691c424130da54e209dcefea84583f56961fa3ca51` |
+| mcp-server-magictools | `fleet/hfsc/wire/schema/CommitParams.json` | 667 | `31e8a8a1d933c9ad52a37055d77184a537cdc9c002d136e26f529ed317149c37` |
+| mcp-server-magictools | `fleet/hfsc/wire/schema/CommitResult.json` | 4766 | `e5da418165aca3ba91684bc2de0a65b0135fbcfc8f0a7583cdc4d5846169025c` |
+| mcp-server-magictools | `fleet/hfsc/wire/schema/HelloParams.json` | 1100 | `ec1320e6c5f421e68bb2508b7c8efaa2b739aef2ccc24f818efbf726bc6d92f1` |
+| mcp-server-magictools | `fleet/hfsc/wire/schema/HelloResult.json` | 1010 | `4ae4279f37548ed9667a028395770a2eebfd2a3a3cb7a58f6d408b78e631b3e6` |
+| mcp-server-magictools | `fleet/hfsc/wire/schema/Limits.json` | 1282 | `08ef27ac9660d09903ad211b108b9261cc56c50274ea6eaddefbd8c54ff6d4b2` |
+| mcp-server-magictools | `fleet/hfsc/wire/schema/ReadParams.json` | 596 | `46398387fcfb7148c932a7dec2c72250ab1fe798c09b07e74637ec45b444d7d1` |
+| mcp-server-magictools | `fleet/hfsc/wire/schema/ReadResult.json` | 932 | `e0bd417ae1cac443c856c5cb3f8eba1294de1d4995e375a3329eb6f1c4a4bbe6` |
+| mcp-server-magictools | `fleet/hfsc/wire/schema/ReleaseParams.json` | 367 | `52daa6f3b0b7c358350503a91e71658342afeed5feaad38a5c024b9fbefbbc27` |
+| mcp-server-magictools | `fleet/hfsc/wire/schema/ReleaseResult.json` | 220 | `859f11bd49beb85e33bf076d07f2b299ab00dc42d56416f98e2d8538dcc40179` |
+| mcp-server-magictools | `fleet/hfsc/wire/schema/StatParams.json` | 364 | `e4a11bcbb1fd6ef116feabec0ccde5da8232db0a544080b3aba582affb473842` |
+| mcp-server-magictools | `fleet/hfsc/wire/schema/StatResult.json` | 3119 | `df3882cc41bbc04fb46a830b6252a5d086671edf19fb54f0a2a0f939cd762103` |
+| mcp-server-magictools | `fleet/hfsc/wire/schema/StatusParams.json` | 368 | `a79c0e42c462b1abcabf522610a0151da8cdcda24bdaf6edbf10f086a3bda537` |
+| mcp-server-magictools | `fleet/hfsc/wire/schema/StatusResult.json` | 5331 | `366b9df4ff3ffa089bea9f71170d01461e79a02949ad3abc0824796bd90c48c0` |
+| mcp-server-magictools | `fleet/hfsc/wire/schema/WireDescriptor.json` | 2524 | `0181260812df4c8f9cec60e1a792e17cfbed07f997f2dcbdd20e912ce50194e6` |
+| mcp-server-magictools | `fleet/hfsc/wire/schema/WireReceipt.json` | 3964 | `35da9c553198724d9c822066c59d67f1f34e22c347a0ef9194dde237beb928a2` |
+| mcp-server-magictools | `fleet/hfsc/wire/schema/WriteParams.json` | 921 | `0aa9f0f1d28db41fb61e30b9422595a14980d11246d3d71ddcf6115a5231dea0` |
+| mcp-server-magictools | `fleet/hfsc/wire/schema/WriteResult.json` | 384 | `9f82456990bc099034b405ec074596e867d9bc65d070fdaefa1ff1564918a467` |
+| gobble-cli | `internal/config/testdata/settings.schema.json` | 16491 | `5be6baa8089a68c679178d7feece98f0bb066f9e21df4a72d1b3d994e1aafddb` |
+| go-llmprovider-sdk | `authcontract/authcontract.schema.json` | 8492 | `32884c57e3a18e9be5a9419a3f9b3a965aa0f63f6786c073db8e52a0f84dccd4` |
+
+E3 value sets: no adopter's inputs exist yet (the first adopter's are the follow-on record's), so the candidates are
+acp-go-sdk2's tracked `testdata/` files, 56 files, 122,643 bytes, no carriage return: 41 under `json_golden/`, 9 under
+`elicitation/check/`, 2 each under `compaction/` and `fuzz/FuzzRoundTrip/`, and 1 each at `encodings.golden` and
+`toolcalls/lifecycle.jsonl`. Aggregate SHA-256 of `<digest>  <path>` lines in path order:
+`ac27a925fc9ec1699510d107e340f565162b47b0273ac10a74c8b81677cdd357`. Per file:
+
+| File | Bytes | SHA-256 |
+| :--- | :--- | :--- |
+| `testdata/compaction/clear-and-unknown.jsonl` | 699 | `7a8bba676147a5bed098595b57b5feeac8c1164059127772b1156c9edc12838d` |
+| `testdata/compaction/lifecycle.jsonl` | 907 | `f7e6b7cddccf818f21dd68843b954f7cc555a9f130f3a3dfffca8db6aaa3f8d3` |
+| `testdata/elicitation/check/bounds.json` | 1556 | `bad77853490bc3a17079458ef3e941105b03f91b00fd9149f978825e458ac200` |
+| `testdata/elicitation/check/catchall.json` | 562 | `26e13b89d58ef01a2437599f3124b9225beb29c772454d75367e35442eab36a2` |
+| `testdata/elicitation/check/choices.json` | 1327 | `c9abdefbdd3e2d1215bf82e65baa373e9128e450410ab55111d96224fe355b93` |
+| `testdata/elicitation/check/formats.json` | 1633 | `cf9994517b6ad4e5a5f329d19e19a49d014734ebb5cc3e13d82377328c0ef30b` |
+| `testdata/elicitation/check/lengths.json` | 909 | `595a5f3044dad877a472c727b660b7f67d4f62b94789bd08f1009b5a3c639467` |
+| `testdata/elicitation/check/patterns.json` | 952 | `ae50630b1821d36476a5494914136550a671159b3c230ce81fc35beb7c886724` |
+| `testdata/elicitation/check/presence.json` | 1108 | `be5fd7afe0e4add6881628562f0f261f008d458cf9c6d2271190beb9c8ba78a1` |
+| `testdata/elicitation/check/types.json` | 1400 | `5e1cc0eecb6ccff7808456fc9e47e7a90dea690f803cea1d14d6f669c8e4e6f1` |
+| `testdata/elicitation/check/undeclared.json` | 504 | `598b43636f0ca99caa08cfd92bb1fdeef607ece98d2870e359fd8a6b6da26ce3` |
+| `testdata/encodings.golden` | 102973 | `ced56246942e3cbbc9f66d9f7575adfdaaadabea4bd0f4faf6887314fca46216` |
+| `testdata/fuzz/FuzzRoundTrip/0b27a31d61b773cb` | 42 | `0b27a31d61b773cb108b3b626acbaaf90bf4a106b066e20e27c1d63469defe76` |
+| `testdata/fuzz/FuzzRoundTrip/6abafd94758f7256` | 67 | `6abafd94758f72567603173313f59285fa410d5ea03cf2214994a75316889d6d` |
+| `testdata/json_golden/cancel_notification.json` | 39 | `5514421c0f6225b34db45f954bad5d732634809df8c9f51fdffbe4bde8b17abe` |
+| `testdata/json_golden/content_audio.json` | 105 | `2bc7f72011841608c3813763ea1b0e822dca09cae842340a7b89a20862158516` |
+| `testdata/json_golden/content_image.json` | 98 | `8146412a048728e790611093d60bee64fb42b31e88d11c8b42c310c71ed9b6a4` |
+| `testdata/json_golden/content_resource_blob.json` | 146 | `ebc3d5b9568383967ab8df5214de8309192ab24f7aa7ef5b8454a3cd7715b215` |
+| `testdata/json_golden/content_resource_link.json` | 151 | `83ef94a87c27bafa0a9338702ddcdd428fd99c7e713e08000fe63378bf14ae5a` |
+| `testdata/json_golden/content_resource_text.json` | 176 | `e233706405c5f287bdf4909a8c2ad26c40958f24c54291c9cba3051e1859c4ec` |
+| `testdata/json_golden/content_text.json` | 65 | `c02143fab838dfaf5cb28a6cb1c43eb95439d70283e1f05f96cccb8607dce849` |
+| `testdata/json_golden/fs_read_text_file_request.json` | 112 | `1b1dd39577443c087e163b7edc52eb859d1fe94f9fbba8b80533f7df97a4ddda` |
+| `testdata/json_golden/fs_read_text_file_response.json` | 68 | `5864ef7e6afa5952a68c0d7de99b545f8bbbbad7883b8c037cd63720479f1e2c` |
+| `testdata/json_golden/fs_write_text_file_request.json` | 150 | `1d8aa3d6004a39084cd32c93d5e1543c26ae502a7e62b1395997fd36cacb78a4` |
+| `testdata/json_golden/initialize_request.json` | 148 | `e40990ddb228cbbf2f2b2585dab9e7a3bef7b9d95fd5882b9828b80e514f690f` |
+| `testdata/json_golden/initialize_response.json` | 283 | `c3446a6a0a1731ad5a1988bd0cab7302728b0aafb40f69f88bc7e5c452a51bbe` |
+| `testdata/json_golden/new_session_request.json` | 180 | `25f144d9a676036db6a88447f9dce76653639db57e91d9182d2bcf52e2a5e0c0` |
+| `testdata/json_golden/new_session_response.json` | 39 | `5514421c0f6225b34db45f954bad5d732634809df8c9f51fdffbe4bde8b17abe` |
+| `testdata/json_golden/permission_outcome_cancelled.json` | 29 | `c1648f6d0652c7194b0bb6588991d484c613c578b6484f4f0c557ab922c65024` |
+| `testdata/json_golden/permission_outcome_selected.json` | 56 | `1b1d2405d124c7c03a9f466e85fcc913f3c3f35e56dc4883de9e1d51f0ac928c` |
+| `testdata/json_golden/prompt_request.json` | 400 | `e5a14f378faa910b6e29b890e015b64293b49f5520332a136a2927aebda73f3d` |
+| `testdata/json_golden/request_permission_request.json` | 306 | `2f9f3eab3fac481eae4d6713ce0945e157b2d7d8874d70e59612ae35bccd2761` |
+| `testdata/json_golden/request_permission_response_selected.json` | 79 | `ebfe1c26f99775a2ce2aeeaffe83b9bafe810e3a552dfd8ce2a81137ebd05021` |
+| `testdata/json_golden/session_update_agent_message_chunk.json` | 131 | `a921fae49a8593b7032d9142285b4ca8134e82e3f306ea80575202e267e3ea1e` |
+| `testdata/json_golden/session_update_agent_thought_chunk.json` | 131 | `234e68e111df17139c3628bfddc34228e243864f34a294629977afeff8e751fc` |
+| `testdata/json_golden/session_update_available_commands_update.json` | 232 | `13ad8c007ef832cc5eb150906e942c73a8b7d0c27f9a28d851ec7532a589763c` |
+| `testdata/json_golden/session_update_compaction_summary_chunk.json` | 205 | `5f1f1c5e555762e93af48a760616f9840086f47bec7fa7136c8517383cec03f9` |
+| `testdata/json_golden/session_update_compaction_update.json` | 103 | `9e281a8d0caa7875d9121384a13a8fb3570715c22a3392f55ca49cd60f947667` |
+| `testdata/json_golden/session_update_config_option_update.json` | 384 | `727d15af37d3238f197b1c7da5a280d89a5b294d728595069cea4b1f0f33caa0` |
+| `testdata/json_golden/session_update_current_mode_update.json` | 72 | `98a0a13225689289b32bde46ec7d914daa8cb1a00da1af9711c680330dc60e1f` |
+| `testdata/json_golden/session_update_notice.json` | 108 | `72eca2cc4fa80d07157ac1d8c45aa04b6d701880df3ffad94c389a1d4dc90066` |
+| `testdata/json_golden/session_update_plan.json` | 276 | `5af56d26cc1bd86d1405b8c35f526c1ec282739d6851a3b0c448b36c7550c283` |
+| `testdata/json_golden/session_update_session_info_update.json` | 89 | `6bfcc09faaf6f1f7ac1a275780b5edfb55d823f0c9255259c06d8ea217ca6c97` |
+| `testdata/json_golden/session_update_tool_call.json` | 145 | `eed6295ed7111877715091dbb8ac8b127ae6f795977f93578cea9199202fdbc5` |
+| `testdata/json_golden/session_update_tool_call_edit.json` | 317 | `a78bd4e1262a5f71ebc25740ea7cf371afef3426ddea3ea14c739f6ca40fe84a` |
+| `testdata/json_golden/session_update_tool_call_locations_rawinput.json` | 245 | `f3929d7fb70d867d04271afe55ba2386c4926dd8cd528c56d1cf300d44f66b25` |
+| `testdata/json_golden/session_update_tool_call_read.json` | 300 | `f7eb90e96887108df1af538864fa5e683dd59cafb1a2af97f8e92a3dfb2ec751` |
+| `testdata/json_golden/session_update_tool_call_update_content.json` | 254 | `aa65051294fa634bdfb25d9aca708c5312d31515869629458c1851a811b1e797` |
+| `testdata/json_golden/session_update_tool_call_update_more_fields.json` | 484 | `2011e55f416be451799c1a6eb0399b9bd195a9b950c0ae47cc791a48de420b28` |
+| `testdata/json_golden/session_update_usage_update.json` | 73 | `b5360798c7cbe0ea4ac638eaa034855980ab0c46d6016bc94b4e45304ba1f405` |
+| `testdata/json_golden/session_update_user_message_chunk.json` | 128 | `26d44644361f2956dcf3eca96ae6fc14be655fbb5dc9f115a56fa5c79846660c` |
+| `testdata/json_golden/tool_content_content_text.json` | 113 | `4470f79d00cde5798dcdc41cad142d58926de0161903eab8fefcc855e54aaf4b` |
+| `testdata/json_golden/tool_content_diff.json` | 150 | `8d1b4bee46170b797c2f7da6b7d82abb228525511088518c82521943af77de0a` |
+| `testdata/json_golden/tool_content_diff_no_old.json` | 109 | `a477d3defc53016b63881e4009a67e6fbf9b0827a13c423833c365d95bc56805` |
+| `testdata/json_golden/tool_content_terminal.json` | 53 | `d62ef4ed0c710d721347a3658afa4d70c18eac3d06155de93a4842aea93889c1` |
+| `testdata/toolcalls/lifecycle.jsonl` | 1272 | `8e7cc657d8341a98a5a1c061cdcc20778c84e3e7020f22f675d6419792fd144a` |
+
+**Step 6, generation baseline.** The pinned benchmark host is not recorded in the coordinator's ledger (see the
+deviation entry), so P0 ran on one idle Linux host chosen by `pick-host --probe-only` (4 CPUs, load 0.16 at probe),
+through `run-on-host --host <linux-host> --no-wsl`, one run at a time. Go `go1.27.5 linux/amd64` with
+`GOTOOLCHAIN=local`. The driver builds the generator into a temporary directory, runs it 10 times, and records
+wall time, peak resident set (`wait4` rusage) and `git status --porcelain` after each run.
+
+| Measure | acp-go-sdk2 `generate -schema schema -out .` | go-mcp-lib `mcpgen generate --repo ../.. --format json` (run in `cmd/mcpgen`) |
+| :--- | :--- | :--- |
+| Wall seconds, 10 runs | 2.75, 2.77, 2.93, 2.87, 2.71, 2.81, 2.77, 2.83, 2.88, 2.81 | 76.00, 70.14, 69.43, 69.58, 73.00, 71.82, 77.13, 75.99, 76.41, 70.33 |
+| Median | 2.81 s | 72.41 s |
+| Minimum, maximum | 2.71 s, 2.93 s | 69.43 s, 77.13 s |
+| Spread, (max - min) / median | 7.6% | 10.6% |
+| Peak resident set, maximum of 10 | 113,414,144 bytes | 336,044,032 bytes |
+| Build time | 3.87 s | 1.56 s |
+| Exit status, 10 runs | all 0 | all 0 |
+| `git status --porcelain` after each run | empty, 10 of 10 | empty, 10 of 10 |
+
+The acp run also proves row S11's determinism on Linux (byte-identical to the committed files, 10 of 10) in addition to
+the MADR's macOS result. The acp generator prints one line to stderr on every run:
+`generate: unstable: SessionConfigOptionCategory: value "speed" skipped (an open enum's unstable value; 0059-MADR Q3)`.
+These numbers differ from the MADR's macOS table (2.05 s median, 104,808,448 bytes on the first run) because they are a
+different host and CPU. They are the P0 reference for the same host and are not a gate. The mcpgen figure includes its
+candidate qualification, and its 10.6% spread is above row S43's 10% noise limit, so under the S43 rule that set would
+be rerun once when it is used as a gate. P2 re-records E1 and E2 on the pinned host before any engine change.
+
+**Step 7, mutation baseline: not obtained.** The mutation tester, run as the Makefile's `mutation-engine` target does
+(`go run ./internal/mutate -seed 1 -j 4 -dir . -skip "^TestGeneratedFilesUpToDate$" -files
+"internal/load/*.go,internal/model/*.go,internal/emit/*.go,internal/output/*.go"` in `cmd/generate`), reported 2,879
+sites. The first ten mutants took 34.0 s to 98.5 s each at `-j 4` on the macOS host (for example
+`internal/emit/ast.go:180:10 eq-neq != -> ==: killed (34.0s)`), which projects to roughly 7 to 10 hours for the full set
+and exceeds the 4-hour timeout set for the run. The run was stopped by task id after about 7 minutes with no report
+written, and no surviving-mutant count was recorded. A sample (`-n`) is not a baseline for G-mutate, because P2's
+file set differs and a seeded sample would pick different sites. See the deviation entry; P2's G-mutate has no P0
+count to compare with until the owner rules.
+
+**Gates.** `make check-records` exit 0; `make markdownlint` exit 0 (`Summary: 0 issues in 0 files`, 18 files);
+`scan_identifiers.py` over the repository exit 0 (`2 files scanned for 4 identifier strings: clean`). `git status
+--porcelain` is empty in every clone (after each generation run, and for all six clones at the end of the pass).
+
+**Not done, and why.** The mutation baseline (above). The host-pinned benchmark alias was not available, so no
+`--host <bench-host>` run was made. No code, no test and no plant exists in P0, as the PLAN states.
+
+### Phase P0, pass 2 (2026-12-22)
+
+Records and generation baselines only. No code, no test, no plant. Pass 2 did not run the mutation baseline.
+
+**Rulings recorded.** Three dated entries in Deviations: the mutation baseline (full run once on `<mutation-host>`), the
+benchmark host (`<bench-host>`, Windows), and the citation-drift correction (MADR and adoption-3 row amended).
+
+**Generation baselines on `<bench-host>`** (Windows 11, amd64, 32 CPUs, `go1.27.5 windows/amd64`, `GOTOOLCHAIN=local`),
+through `run-on-host --host <bench-host>`, one run at a time, 10 runs each, the same commands as pass 1. Pass 1's driver
+reads peak memory with `wait4`, which Windows lacks, so pass 2 used the same driver with a Windows branch (the top
+process's `PeakWorkingSetSize`, polled while it runs and read once after exit). The driver stays in scratch, like pass 1's.
+
+| Measure | acp-go-sdk2 `generate -schema schema -out .` | go-mcp-lib `mcpgen generate --repo ../.. --format json` (run in `cmd/mcpgen`) |
+| :--- | :--- | :--- |
+| Wall seconds, 10 runs | 7.63, 6.98, 7.02, 7.01, 7.00, 7.09, 6.98, 7.03, 7.03, 7.04 | 64.65, 52.45, 52.61, 53.05, 52.43, 52.03, 52.56, 52.48, 52.71, 52.40 |
+| Median | 7.02 s | 52.52 s |
+| Minimum, maximum | 6.98 s, 7.63 s | 52.03 s, 64.65 s |
+| Spread, (max - min) / median | 9.3% (within S43's 10%) | 24.0% (over S43's 10%) |
+| Peak memory, maximum of 10 (top process only) | 119,431,168 bytes | 35,860,480 bytes |
+| Build time | 4.30 s | 2.62 s |
+| Exit status, 10 runs | all 0 | all 0 |
+
+* **mcpgen is over the noise rule.** Run 1 (64.65 s) is 12 s slower than every other run; runs 2 to 10 span 52.03 s to
+  53.05 s. For information only, not a gate figure: runs 2 to 10 give a median of 52.48 s and a 1.9% spread. S43 does
+  not drop a warm-up run, so the 10-run figure is the one recorded, and the set is not accepted as a gate baseline.
+  Per the stop rule, pass 2 stopped here and the rerun is awaiting the owner (options in the hand-back).
+* **Peak memory is not comparable with pass 1.** The Windows figure is the top process only. mcpgen runs the Go
+  toolchain as child processes, whose memory the Linux `wait4` figure (336 MB) included. Re-take with job-object
+  accounting if a memory gate is needed.
+* **Working-tree state.** `git status --porcelain` after each run showed the same modified entries in all 10 runs of
+  each set (file-mode flags on 3 unrelated scripts in the acp-go-sdk2 copy, 2 in the go-mcp-lib copy), present before
+  the first run and left by the archive unpack on Windows; no generated file differed. Pass 1's "clean after every
+  run" was on Linux and is unaffected.
+* **Superseded for gating:** pass 1's Linux figures (2.81 s and 72.41 s). Both stay above as history.
+
+**Gates.** `make check-records` exit 0; `make markdownlint` exit 0 (`Summary: 0 issues in 0 files`, 18 files);
+`scan_identifiers.py` over the repository exit 0 (`3 files scanned for 4 identifier strings: clean`).
+`git status --porcelain` shows only this PLAN, the MADR amendment and the `docs/README.md` row.
+
+**Not done, and why.** (1) The mutation baseline: owner ruled a separate dedicated run on `<mutation-host>`; P0 stays
+**open** until it lands and per-file survivors are recorded. (2) An accepted mcpgen gate baseline: S43's 10% rule is not
+met (24.0%); awaiting the owner's choice of rerun or rule change. (3) The bench-host alias is recorded in scratch only.
+
+### Phase P0, pass 3 (2026-12-22)
+
+Records and generation baselines only. No code, no test, no plant. Pass 3 did not run the mutation baseline.
+
+**Rulings recorded.** Two dated entries in Deviations: the S43 warm-up amendment (MADR row S43 amended, PLAN G-bench, P0
+step 6, P2 step 2 and P7 steps 0 and 1 updated) and the mutation host (`<mutation-host>`, command re-checked).
+
+**Generation baselines on `<bench-host>` under the amended rule** (Windows 11, amd64, 32 CPUs, `go1.27.5 windows/amd64`,
+`GOTOOLCHAIN=local`), through `run-on-host --host <bench-host>`, one run at a time, 11 runs each with run 1 discarded as a
+warm-up. The driver is pass 2's with `--runs 11` and the first run dropped from the statistics; it stays in scratch.
+
+| Measure | acp-go-sdk2 `generate -schema schema -out .` | go-mcp-lib `mcpgen generate --repo ../.. --format json` (run in `cmd/mcpgen`) |
+| :--- | :--- | :--- |
+| Discarded run 1 | 7.76 s | 54.85 s |
+| Wall seconds, runs 2 to 11 | 7.10, 6.97, 7.04, 7.13, 7.03, 6.98, 7.00, 6.93, 6.90, 6.79 | 52.34, 52.38, 52.78, 53.02, 52.99, 52.57, 52.33, 52.31, 52.31, 52.33 |
+| Median | 6.99 s | 52.36 s |
+| Minimum, maximum | 6.79 s, 7.13 s | 52.31 s, 53.02 s |
+| Spread, (max - min) / median | 4.9% (within 10%) | 1.4% (within 10%) |
+| Peak memory, maximum of the 10 (top process only) | 121,925,632 bytes | 34,865,152 bytes |
+| Build time | 4.28 s | 2.67 s |
+| Exit status, 11 runs | all 0 | all 0 |
+
+Both sets meet the amended S43 rule, so both are accepted as the generation baselines for `<bench-host>`. Pass 2's 10-run
+figures (7.02 s, 9.3%; 52.52 s, 24.0%) and pass 1's Linux figures stay above as history. The peak-memory caveat of pass 2
+stands (top process only; not comparable with Linux). The pass 3 driver does not record `git status --porcelain`; pass 2
+showed the tree unchanged by generation.
+
+**Mutation command, for the separate run** (re-checked against the Makefile's `mutation-engine` target; only `-j`
+differs): in `cmd/generate` of the acp-go-sdk2 clone, `go run ./internal/mutate -seed 1 -j 8 -dir . -skip
+"^TestGeneratedFilesUpToDate$" -files "internal/load/*.go,internal/model/*.go,internal/emit/*.go,internal/output/*.go"`,
+through `run-on-host --host <mutation-host>`.
+
+**Not done, and why.** The mutation baseline, by instruction: a separate long run on `<mutation-host>` does it. P0 stays
+**open** until it lands and per-file survivors are recorded.
