@@ -192,6 +192,41 @@ class PlantsTest(unittest.TestCase):
                     self.assertIn("CAUGHT g1", proc.stdout)
                     self.assertIn("CAUGHT g2", proc.stdout)
 
+    def eight_entries(self) -> list[object]:
+        """Eight entries, phases mixed; position 7 is a malformed PY object, position 5 is set per test."""
+        good = plant("g", file="value.txt", anchor="good", replacement="evil", expect="bad value")
+        entries: list[object] = []
+        for i in range(8):
+            entries.append(good | {"id": f"g{i}", "phase": "PY" if i % 2 == 0 else "PX"})
+        entries[7] = {"id": "bad7", "phase": "PY", "file": "value.txt"}
+        return entries
+
+    def test_phase_mode_names_file_position_of_malformed_entry(self) -> None:
+        """I1: with --phase, a malformed entry's FAIL line names its position in the file."""
+        entries = self.eight_entries()
+        entries[7] = entries[7] | {"phase": "PX"}  # odd positions are PX; 7 is PX, filtered list index is 3
+        proc = self.run_plants(entries, "--phase", "PX")
+        fails = fail_lines(proc.stdout)
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertTrue(any("bad7" in f and "malformed (entry 7)" in f for f in fails), fails)
+
+    def test_phase_mode_names_file_position_of_non_object_entry(self) -> None:
+        """I3: a non-object entry kept in phase mode names its file position, not the filtered one."""
+        entries = self.eight_entries()
+        entries[5] = "a string"
+        proc = self.run_plants(entries[:7], "--phase", "PX")
+        fails = fail_lines(proc.stdout)
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertTrue(any("plant entry 5" in f and "not an object" in f for f in fails), fails)
+
+    def test_all_mode_names_file_position(self) -> None:
+        """I2: with --all the file position is the list position, and the malformed line names it."""
+        entries = self.eight_entries()
+        proc = self.run_plants(entries, "--all")
+        fails = fail_lines(proc.stdout)
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertTrue(any("bad7" in f and "malformed (entry 7)" in f for f in fails), fails)
+
     def test_plants_value_that_is_not_a_list_is_fail(self) -> None:
         self.plants_file.write_text(json.dumps({"plants": {"id": "x"}}), encoding="utf-8")
         proc = run_script("plants.py", "--repo", str(self.repo), "--plants", str(self.plants_file), "--all")

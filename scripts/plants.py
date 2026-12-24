@@ -187,9 +187,11 @@ def baseline(plant: dict, repo: Path, scratch: Path, head_only: bool, cache: dic
     return cache[key]
 
 
-def select(plants: list, phase: str | None) -> list:
-    """The plants of a phase; an entry that is not an object has no phase, so it is kept to be reported."""
-    return plants if phase is None else [p for p in plants if not isinstance(p, dict) or p.get("phase") == phase]
+def select(plants: list, phase: str | None) -> list[tuple[int, object]]:
+    """The (file position, entry) pairs of a phase; an entry that is not an object has no phase, so it is kept
+    to be reported. The position is the entry's index in the plants file, whatever the filter."""
+    return [(i, p) for i, p in enumerate(plants)
+            if phase is None or not isinstance(p, dict) or p.get("phase") == phase]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -221,7 +223,7 @@ def main(argv: list[str] | None = None) -> int:
     seen: set[str] = set()
     cache: dict[str, str] = {}
     try:
-        for index, plant in enumerate(chosen):
+        for index, plant in chosen:
             if not isinstance(plant, dict):
                 print(f"FAIL plant entry {index} (?): malformed: not an object, it is {type(plant).__name__}")
                 failed += 1
@@ -229,7 +231,7 @@ def main(argv: list[str] | None = None) -> int:
             pid, row = plant.get("id", "?"), plant.get("row", "?")
             why = malformed(plant)
             if why:
-                why = f"malformed: {why}"
+                why = f"malformed (entry {index}): {why}"
             elif pid in seen:
                 why = "duplicate id"
             seen.add(pid)
