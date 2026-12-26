@@ -8,7 +8,10 @@
       "file": "go.mod",
       "anchor": "go 1.27.5\n",
       "replacement": "go 1.27.5\n\nrequire example.com/plant v1.0.0\n",
-      "command": ["{python}", "scripts/check_module.py"],
+      "command": [
+        "{python}",
+        "scripts/check_module.py"
+      ],
       "expect": "FAIL go.mod require (S18)"
     },
     {
@@ -18,7 +21,10 @@
       "file": "go.mod",
       "anchor": "go 1.27.5\n",
       "replacement": "go 1.27.5\n\nreplace example.com/plant => ../plant\n",
-      "command": ["{python}", "scripts/check_module.py"],
+      "command": [
+        "{python}",
+        "scripts/check_module.py"
+      ],
       "expect": "FAIL go.mod replace (S18)"
     },
     {
@@ -28,7 +34,10 @@
       "file": "go.mod",
       "anchor": "module github.com/maccavelli/go-schemagen\n",
       "replacement": "module github.com/example/go-schemagen\n",
-      "command": ["{python}", "scripts/check_module.py"],
+      "command": [
+        "{python}",
+        "scripts/check_module.py"
+      ],
       "expect": "FAIL go.mod module path (S15)"
     },
     {
@@ -38,7 +47,10 @@
       "file": "NOTICE",
       "anchor": "- go-llmprovider-sdk (github.com/maccavelli/go-llmprovider-sdk), Apache\n",
       "replacement": "",
-      "command": ["{python}", "scripts/check_module.py"],
+      "command": [
+        "{python}",
+        "scripts/check_module.py"
+      ],
       "expect": "FAIL NOTICE entry (S42): NOTICE has no entry line starting `- go-llmprovider-sdk (`"
     },
     {
@@ -47,7 +59,10 @@
       "row": "S42",
       "file": "LICENSE",
       "action": "delete",
-      "command": ["{python}", "scripts/check_module.py"],
+      "command": [
+        "{python}",
+        "scripts/check_module.py"
+      ],
       "expect": "FAIL LICENSE (S42): LICENSE is missing"
     },
     {
@@ -58,8 +73,13 @@
       "action": "create",
       "content": "#!/usr/bin/env python3\nprint(\"go1.27.4\")\n",
       "executable": true,
-      "command": ["{python}", "scripts/check_module.py"],
-      "env": {"PATH": "{root}/plantbin{pathsep}{env:PATH}"},
+      "command": [
+        "{python}",
+        "scripts/check_module.py"
+      ],
+      "env": {
+        "PATH": "{root}/plantbin{pathsep}{env:PATH}"
+      },
       "expect": "the running Go is go1.27.4"
     },
     {
@@ -69,7 +89,10 @@
       "file": "go.mod",
       "anchor": "go 1.27.5\n",
       "replacement": "go 1.27.5\n\ntoolchain go1.27.5\n",
-      "command": ["{python}", "scripts/check_module.py"],
+      "command": [
+        "{python}",
+        "scripts/check_module.py"
+      ],
       "expect": "FAIL go.mod toolchain line (S38)"
     },
     {
@@ -79,7 +102,10 @@
       "file": "bench/go.mod",
       "action": "create",
       "content": "module github.com/maccavelli/go-schemagen/bench\n\ngo 1.27.5\n\nrequire (\n\tgithub.com/google/jsonschema-go v0.4.3\n\tgithub.com/maccavelli/go-schemagen v0.0.0-00010101000000-000000000000\n\texample.com/plant v1.0.0\n)\n\nreplace github.com/maccavelli/go-schemagen => ..\n",
-      "command": ["{python}", "scripts/check_module.py"],
+      "command": [
+        "{python}",
+        "scripts/check_module.py"
+      ],
       "expect": "FAIL bench/go.mod require (S18): example.com/plant v1.0.0 is not one of the ruled requirements"
     },
     {
@@ -89,7 +115,10 @@
       "file": "Makefile",
       "anchor": "ci-local: module-check test race",
       "replacement": "ci-local: module-check race",
-      "command": ["{python}", "scripts/check_ci_steps.py"],
+      "command": [
+        "{python}",
+        "scripts/check_ci_steps.py"
+      ],
       "expect": "FAIL ci.yml runs `make test`, which ci-local does not run"
     },
     {
@@ -99,7 +128,10 @@
       "file": "scripts/check_sources.py",
       "anchor": "    elif status.stdout.strip():\n",
       "replacement": "    elif False:\n",
-      "command": ["{python}", "scripts/test_check_sources.py"],
+      "command": [
+        "{python}",
+        "scripts/test_check_sources.py"
+      ],
       "expect": "FAIL: test_modified_tracked_file_fails"
     },
     {
@@ -109,7 +141,10 @@
       "file": "go.mod",
       "anchor": "go 1.27.5\n",
       "replacement": "go 1.27.5\n\ntoolchain\tgo1.28.0\n",
-      "command": ["{python}", "scripts/check_module.py"],
+      "command": [
+        "{python}",
+        "scripts/check_module.py"
+      ],
       "expect": "FAIL go.mod toolchain line (S38)"
     },
     {
@@ -119,7 +154,10 @@
       "file": "go.mod",
       "anchor": "go 1.27.5\n",
       "replacement": "go 1.27.5\n\nrequire(\n\texample.com/plant v1.0.0\n)\n",
-      "command": ["{python}", "scripts/check_module.py"],
+      "command": [
+        "{python}",
+        "scripts/check_module.py"
+      ],
       "expect": "FAIL go.mod require (S18)"
     },
     {
@@ -129,7 +167,10 @@
       "file": "go.mod",
       "anchor": "go 1.27.5\n",
       "replacement": "go 1.27.5\n\nreplace\texample.com/plant => ../plant\n",
-      "command": ["{python}", "scripts/check_module.py"],
+      "command": [
+        "{python}",
+        "scripts/check_module.py"
+      ],
       "expect": "FAIL go.mod replace (S18)"
     },
     {
@@ -139,7 +180,10 @@
       "file": "scripts/check_sources.py",
       "anchor": "        if not isinstance(name, str) or not name or not isinstance(commit, str) or not commit:\n",
       "replacement": "        if False:\n",
-      "command": ["{python}", "scripts/test_check_sources.py"],
+      "command": [
+        "{python}",
+        "scripts/test_check_sources.py"
+      ],
       "expect": "FAIL: test_manifest_entry_missing_name_or_commit_is_a_fail_line"
     },
     {
@@ -149,7 +193,10 @@
       "file": "scripts/plants.py",
       "anchor": "            cache[key] = f\"cannot make a scratch copy: {exc}\"\n",
       "replacement": "            raise\n",
-      "command": ["{python}", "scripts/test_plants.py"],
+      "command": [
+        "{python}",
+        "scripts/test_plants.py"
+      ],
       "expect": "FAIL: test_unclonable_repo_is_a_fail_line_per_plant"
     },
     {
@@ -159,7 +206,10 @@
       "file": "testdata/stubgo/main.go",
       "anchor": "\tversion := lines[0]\n",
       "replacement": "\tversion := \"go0.0.0\"\n",
-      "command": ["{python}", "scripts/test_check_module.py"],
+      "command": [
+        "{python}",
+        "scripts/test_check_module.py"
+      ],
       "expect": "FAIL: test_valid_module_passes"
     },
     {
@@ -169,7 +219,10 @@
       "file": "testdata/stubgo/main.go",
       "anchor": "os.Getenv(\"GOTOOLCHAIN\") != \"local\"",
       "replacement": "os.Getenv(\"GOTOOLCHAIN\") == \"local\"",
-      "command": ["{python}", "scripts/test_check_module.py"],
+      "command": [
+        "{python}",
+        "scripts/test_check_module.py"
+      ],
       "expect": "FAIL: test_s38_version_gate_sets_gotoolchain_local"
     },
     {
@@ -179,8 +232,700 @@
       "file": "scripts/check_module.py",
       "anchor": "env = {**os.environ, \"GOTOOLCHAIN\": \"local\"}",
       "replacement": "env = {**os.environ}",
-      "command": ["make", "test-scripts", "PYTHON={python}"],
+      "command": [
+        "make",
+        "test-scripts",
+        "PYTHON={python}"
+      ],
       "expect": "FAIL: test_s38_version_gate_sets_gotoolchain_local"
+    },
+    {
+      "id": "P2-01-allof-cycle-check-off",
+      "phase": "P2",
+      "row": "S45",
+      "file": "model/cycles.go",
+      "anchor": "\t\tif cycle := visit(name); cycle != nil {\n",
+      "replacement": "\t\tif cycle := visit(name); cycle != nil && false {\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestRefCycleNoIndirectionFails$",
+        "./model"
+      ],
+      "expect": "FAIL: TestRefCycleNoIndirectionFails"
+    },
+    {
+      "id": "P2-02-open-enum-ignored",
+      "phase": "P2",
+      "row": "S46",
+      "file": "model/model.go",
+      "anchor": "\tcase len(def.Enum) > 0 && def.XOpenEnum:\n",
+      "replacement": "\tcase len(def.Enum) > 0 && def.XOpenEnum && false:\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestOpenEnumMarked$",
+        "./model"
+      ],
+      "expect": "FAIL: TestOpenEnumMarked"
+    },
+    {
+      "id": "P2-03-enums-open-by-default",
+      "phase": "P2",
+      "row": "S5",
+      "file": "model/model.go",
+      "anchor": "\tcase len(def.Enum) > 0:\n\t\treturn KindEnum\n",
+      "replacement": "\tcase len(def.Enum) > 0:\n\t\treturn KindOpenEnum\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestEnumClosedByDefault$",
+        "./model"
+      ],
+      "expect": "FAIL: TestEnumClosedByDefault"
+    },
+    {
+      "id": "P2-04-keyless-fallback-rule-ignored",
+      "phase": "P2",
+      "row": "S3",
+      "file": "model/model.go",
+      "anchor": "func (m *Model) resolveKeyLessFallbacks(r *rules) error {\n",
+      "replacement": "func (m *Model) resolveKeyLessFallbacks(r *rules) error {\n\tif r != nil {\n\t\treturn nil\n\t}\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestUnionSignatures$",
+        "./model"
+      ],
+      "expect": "FAIL: TestUnionSignatures"
+    },
+    {
+      "id": "P2-05-target-go-line-ignored",
+      "phase": "P2",
+      "row": "S10",
+      "file": "output/check.go",
+      "anchor": "\tversion, err := goVersion(dir)\n",
+      "replacement": "\tversion, err := goVersion(dir)\n\tversion = \"\"\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCheckVersionFromEnclosingModule$",
+        "./output"
+      ],
+      "expect": "FAIL: TestCheckVersionFromEnclosingModule"
+    },
+    {
+      "id": "P2-06-types-in-map-order",
+      "phase": "P2",
+      "row": "S11",
+      "file": "model/model.go",
+      "anchor": "\tnames := slices.Sorted(maps.Keys(schema.Defs))\n",
+      "replacement": "\tnames := slices.Collect(maps.Keys(schema.Defs))\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestGoldenDeterministic$",
+        "./internal/parity/cmd/paritygen"
+      ],
+      "expect": "FAIL: TestGoldenDeterministic"
+    },
+    {
+      "id": "P2-07-false-schema-refused",
+      "phase": "P2",
+      "row": "S21",
+      "file": "load/load.go",
+      "anchor": "\tif bytes.Equal(tb, []byte(\"true\")) || bytes.Equal(tb, []byte(\"false\")) {\n",
+      "replacement": "\tif bytes.Equal(tb, []byte(\"true\")) {\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestBooleanSchema$",
+        "./model"
+      ],
+      "expect": "FAIL: TestBooleanSchema"
+    },
+    {
+      "id": "P2-08-parity-bytes-not-compared",
+      "phase": "P2",
+      "row": "S22",
+      "file": "scripts/parity.py",
+      "anchor": "        if before[rel] != after[rel]:\n",
+      "replacement": "        if False:\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_parity.py"
+      ],
+      "expect": "FAIL: test_changed_byte_fails_naming_the_file"
+    },
+    {
+      "id": "P2-09-parity-carriage-return-unchecked",
+      "phase": "P2",
+      "row": "S38",
+      "file": "scripts/parity.py",
+      "anchor": "        if b\"\\r\" in path.read_bytes():\n",
+      "replacement": "        if False:\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_parity.py"
+      ],
+      "expect": "FAIL: test_carriage_return_in_a_generated_file_is_a_fail_line"
+    },
+    {
+      "id": "P2-10-parity-version-gate-off",
+      "phase": "P2",
+      "row": "S38",
+      "file": "scripts/parity.py",
+      "anchor": "    if version != f\"go{GO_VERSION}\":\n",
+      "replacement": "    if False:\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_parity.py"
+      ],
+      "expect": "FAIL: test_other_go_version_fails_before_running"
+    },
+    {
+      "id": "P2-11-origin-file-ignored",
+      "phase": "P2",
+      "row": "SM01",
+      "file": "model/model.go",
+      "anchor": "\t\tt.Origin = load.Origin{File: in.File, Key: name}\n",
+      "replacement": "\t\tt.Origin = load.Origin{Key: name}\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestBuildWithoutPlugin$",
+        "./model"
+      ],
+      "expect": "FAIL: TestBuildWithoutPlugin"
+    },
+    {
+      "id": "P2-12-finish-before-the-notes",
+      "phase": "P2",
+      "row": "SM02",
+      "file": "model/model.go",
+      "anchor": "\tif p.Resolve != nil {\n\t\tif err := p.Resolve(m, n); err != nil {\n",
+      "replacement": "\tif p.Finish != nil {\n\t\tif err := p.Finish(m, n); err != nil {\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestPluginHookOrder$",
+        "./model"
+      ],
+      "expect": "FAIL: TestPluginHookOrder"
+    },
+    {
+      "id": "P2-13-reserved-not-declared",
+      "phase": "P2",
+      "row": "SM02",
+      "file": "model/model.go",
+      "anchor": "\tfor _, name := range p.Reserved {\n",
+      "replacement": "\tfor _, name := range []string(nil) {\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestPluginReservedClash$",
+        "./model"
+      ],
+      "expect": "FAIL: TestPluginReservedClash"
+    },
+    {
+      "id": "P2-14-validate-always-ignored",
+      "phase": "P2",
+      "row": "SM02",
+      "file": "model/plugin.go",
+      "anchor": "\treturn m.alwaysValidates != nil && m.alwaysValidates(name)\n",
+      "replacement": "\treturn false\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestValidateAlways$",
+        "./model"
+      ],
+      "expect": "FAIL: TestValidateAlways"
+    },
+    {
+      "id": "P2-15-ext-cleared",
+      "phase": "P2",
+      "row": "SM04",
+      "file": "model/model.go",
+      "anchor": "\t\tif err := p.Finish(m, n); err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t}\n",
+      "replacement": "\t\tif err := p.Finish(m, n); err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t}\n\tm.Ext = nil\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestPluginExtension$",
+        "./model"
+      ],
+      "expect": "FAIL: TestPluginExtension"
+    },
+    {
+      "id": "P2-16-second-owner-accepted",
+      "phase": "P2",
+      "row": "SM05",
+      "file": "model/names.go",
+      "anchor": "\tif prev, ok := n.pkg[name]; ok {\n",
+      "replacement": "\tif prev, ok := n.pkg[name]; ok && false {\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestNamerDeclare$",
+        "./model"
+      ],
+      "expect": "FAIL: TestNamerDeclare"
+    },
+    {
+      "id": "P2-17-layout-header-ignored",
+      "phase": "P2",
+      "row": "SM07",
+      "file": "emit/file.go",
+      "anchor": "\tf.pkg, f.header = l.Package, l.Header\n",
+      "replacement": "\tf.pkg, f.header = l.Package, \"Code generated; DO NOT EDIT.\"\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestRenderWithLayout$",
+        "./emit"
+      ],
+      "expect": "FAIL: TestRenderWithLayout"
+    },
+    {
+      "id": "P2-18-types-file-without-decode-helpers",
+      "phase": "P2",
+      "row": "SM09",
+      "file": "emit/types.go",
+      "anchor": "\tTypeDecls(f, m)\n\tDecodeHelpers(f, m)\n\treturn f\n",
+      "replacement": "\tTypeDecls(f, m)\n\treturn f\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestTypesFileWithoutPlugin$",
+        "./emit"
+      ],
+      "expect": "FAIL: TestTypesFileWithoutPlugin"
+    },
+    {
+      "id": "P2-19-stale-header-fixed",
+      "phase": "P2",
+      "row": "SM11",
+      "file": "output/write.go",
+      "anchor": "\t\t\tours, err := generatedFile(filepath.Join(dir, path), layout.Header)\n",
+      "replacement": "\t\t\tours, err := generatedFile(filepath.Join(dir, path), \"Code generated by acp-go-generator; DO NOT EDIT.\")\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestWriteFollowsTheLayout$",
+        "./output"
+      ],
+      "expect": "FAIL: TestWriteFollowsTheLayout"
+    },
+    {
+      "id": "P2-20-protocol-term-in-the-engine",
+      "phase": "P2",
+      "row": "S47",
+      "file": "load/plant_term.go",
+      "action": "create",
+      "content": "package load\n\n// planted is a line that names x-side, a protocol keyword (P2-20).\nconst planted = 0\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestEngineHasNoProtocol$",
+        "."
+      ],
+      "expect": "FAIL: TestEngineHasNoProtocol"
+    },
+    {
+      "id": "P2-21-patch-rule-source-unchecked",
+      "phase": "P2",
+      "row": "SM03",
+      "file": "model/rules.go",
+      "anchor": "\t\tcase rule.Definition == \"\" || rule.Property == \"\" || rule.Source == \"\":\n",
+      "replacement": "\t\tcase rule.Definition == \"\" || rule.Property == \"\":\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "./internal/parity/acp/acpmodel"
+      ],
+      "expect": "--- FAIL"
+    },
+    {
+      "id": "P2-22-acp-plugin-not-applied",
+      "phase": "P2",
+      "row": "S47",
+      "file": "internal/parity/acp/acpmodel/plugin.go",
+      "anchor": "\t\tValidateAlways: isRPCTypeName,\n",
+      "replacement": "",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestGoldenDeterministic$",
+        "./internal/parity/cmd/paritygen"
+      ],
+      "expect": "FAIL: TestGoldenDeterministic"
+    },
+    {
+      "id": "P2-23-indistinguishable-variants-accepted",
+      "phase": "P2",
+      "row": "S3",
+      "file": "model/signatures.go",
+      "anchor": "\t\t\tif j, ok := seen[sig]; ok {\n",
+      "replacement": "\t\t\tif j, ok := seen[sig]; ok && j < 0 {\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestUnionSignatures$",
+        "./model"
+      ],
+      "expect": "FAIL: TestUnionSignatures"
+    },
+    {
+      "id": "P2-24-union-cycle-check-off",
+      "phase": "P2",
+      "row": "S49",
+      "file": "model/cycles.go",
+      "anchor": "\t\treturn fmt.Errorf(\"union cycle with no indirection: %s -> %s\", strings.Join(cycle, \" -> \"), cycle[0])\n",
+      "replacement": "\t\treturn nil\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestUnionCycleNoIndirectionFails$",
+        "./model"
+      ],
+      "expect": "FAIL: TestUnionCycleNoIndirectionFails"
+    },
+    {
+      "id": "P2-25-integer-default-through-float64",
+      "phase": "P2",
+      "row": "S50",
+      "file": "model/defaults.go",
+      "anchor": "\t\t\treturn Value{Kind: ValueNumber, Text: r.Num().String()}, nil\n",
+      "replacement": "\t\t\tf, _ := r.Float64()\n\t\t\treturn Value{Kind: ValueNumber, Text: strconv.FormatFloat(f, 'f', -1, 64)}, nil\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestIntegerDefaultsExact$",
+        "./model"
+      ],
+      "expect": "FAIL: TestIntegerDefaultsExact"
+    },
+    {
+      "id": "P2-26-float32-range-unchecked",
+      "phase": "P2",
+      "row": "S50",
+      "file": "model/fields.go",
+      "anchor": "\t\tif !fitsFloat(v, bits) {\n",
+      "replacement": "\t\tif _ = bits; !fitsFloat(v, 64) {\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestNumberDefaultRange$",
+        "./model"
+      ],
+      "expect": "FAIL: TestNumberDefaultRange"
+    },
+    {
+      "id": "P2-27-runtime-file-skipped",
+      "phase": "P2",
+      "row": "S51",
+      "file": "emit/file.go",
+      "anchor": "\tif !l.HandWrittenRuntime {\n",
+      "replacement": "\tif false {\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestRuntimeFileRendered$",
+        "./emit"
+      ],
+      "expect": "FAIL: TestRuntimeFileRendered"
+    },
+    {
+      "id": "P2-28-schema-read-before-check",
+      "phase": "P2",
+      "row": "S52",
+      "file": "model/model.go",
+      "anchor": "\tif schema == nil {\n\t\treturn nil, errNoSchema\n\t}\n",
+      "replacement": "",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestBuildWithoutSchema$",
+        "./model"
+      ],
+      "expect": "TestBuildWithoutSchema"
+    },
+    {
+      "id": "P2-29-enum-elements-shared",
+      "phase": "P2",
+      "row": "S52",
+      "file": "load/copy.go",
+      "anchor": "\t\t\tcopyDef.Enum[i] = cloneJSON(v)\n",
+      "replacement": "\t\t\tcopyDef.Enum[i] = v\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestDeepCopySharesNothing$",
+        "./load"
+      ],
+      "expect": "FAIL: TestDeepCopySharesNothing"
+    },
+    {
+      "id": "P2-30-bound-error-replaced",
+      "phase": "P2",
+      "row": "S53",
+      "file": "model/validate.go",
+      "anchor": "\t\t\tif err != nil {\n\t\t\t\treturn nil, err\n\t\t\t}\n\t\t\tif len(own) > 0 {\n",
+      "replacement": "\t\t\tif err != nil {\n\t\t\t\treturn nil, fmt.Errorf(\"%s: a bound on a named primitive type is not checked\", t.Name)\n\t\t\t}\n\t\t\tif len(own) > 0 {\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestNamedPrimitiveBoundError$",
+        "./model"
+      ],
+      "expect": "FAIL: TestNamedPrimitiveBoundError"
+    },
+    {
+      "id": "P2-31-min-items-refusal-skipped",
+      "phase": "P2",
+      "row": "S53",
+      "file": "model/validate.go",
+      "anchor": "\t\t\t\tcase *n != 1:\n",
+      "replacement": "\t\t\t\tcase *n != 1 && false:\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestMinItemsOtherThanOneRefused$",
+        "./model"
+      ],
+      "expect": "FAIL: TestMinItemsOtherThanOneRefused"
+    },
+    {
+      "id": "P2-32-path-type-unchecked",
+      "phase": "P2",
+      "row": "S53",
+      "file": "model/validate.go",
+      "anchor": "\t\t\t\tshape, ok := pathFieldShape(typ)\n\t\t\t\tif !ok {\n",
+      "replacement": "\t\t\t\tshape, ok := pathFieldShape(typ)\n\t\t\t\tif !ok && false {\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestAbsolutePathTypeRefused$",
+        "./model"
+      ],
+      "expect": "FAIL: TestAbsolutePathTypeRefused"
+    },
+    {
+      "id": "P2-33-built-hook-not-called",
+      "phase": "P2",
+      "row": "SM14",
+      "file": "model/model.go",
+      "anchor": "\tif p.Built != nil {\n",
+      "replacement": "\tif p.Built != nil && false {\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestPluginBuiltHook$",
+        "./model"
+      ],
+      "expect": "FAIL: TestPluginBuiltHook"
+    },
+    {
+      "id": "P2-34-name-suffixes-ignored",
+      "phase": "P2",
+      "row": "SM15",
+      "file": "model/model.go",
+      "anchor": "\tn.suffixes = p.NameSuffixes\n",
+      "replacement": "",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestNameSuffixes$",
+        "./model"
+      ],
+      "expect": "FAIL: TestNameSuffixes"
+    },
+    {
+      "id": "P2-35-unregistered-extension-accepted",
+      "phase": "P2",
+      "row": "SM16",
+      "file": "load/load.go",
+      "anchor": "\t\tif handle == nil {\n\t\t\treturn fmt.Errorf(\"definition %q: json: unknown field %q\", name, key)\n\t\t}\n",
+      "replacement": "\t\tif handle == nil {\n\t\t\tcontinue\n\t\t}\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestExtensionsRegistered$",
+        "./load"
+      ],
+      "expect": "FAIL: TestExtensionsRegistered"
+    },
+    {
+      "id": "P2-36-skip-constructors-ignored",
+      "phase": "P2",
+      "row": "SM17",
+      "file": "model/plugin.go",
+      "anchor": "\treturn r.skip != nil && r.skip(name, d)\n",
+      "replacement": "\treturn false\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestSkipConstructors$",
+        "./model"
+      ],
+      "expect": "FAIL: TestSkipConstructors"
+    },
+    {
+      "id": "P2-37-set-text-ignored",
+      "phase": "P2",
+      "row": "SM18",
+      "file": "emit/file.go",
+      "anchor": "func (f *GoFile) SetText(t Text) { f.text = t }\n",
+      "replacement": "func (f *GoFile) SetText(t Text) { _ = t }\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestTextOfAFile$",
+        "./emit"
+      ],
+      "expect": "FAIL: TestTextOfAFile"
+    },
+    {
+      "id": "P2-38-plugin-helper-at-the-end",
+      "phase": "P2",
+      "row": "SM19",
+      "file": "emit/decode.go",
+      "anchor": "\t\tif h.After == slot && !f.Uses[h.Name] {\n",
+      "replacement": "\t\tif slot == helperValidation && !f.Uses[h.Name] {\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestUseHelper$",
+        "./emit"
+      ],
+      "expect": "FAIL: TestUseHelper"
+    },
+    {
+      "id": "P2-39-parity-commit-unchecked",
+      "phase": "P2",
+      "row": "S38",
+      "file": "scripts/parity.py",
+      "anchor": "    check_commit(gate, clone, sources, spec[\"source\"])\n",
+      "replacement": "",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_parity.py"
+      ],
+      "expect": "FAIL: test_clone_at_another_commit_fails"
+    },
+    {
+      "id": "P2-40-parity-output-not-rewritten",
+      "phase": "P2",
+      "row": "S22",
+      "file": "scripts/parity.py",
+      "anchor": "        remove_generated(clone, spec[\"generated\"])\n",
+      "replacement": "",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_parity.py"
+      ],
+      "expect": "FAIL: test_generator_that_writes_nothing_fails"
     }
   ]
 }

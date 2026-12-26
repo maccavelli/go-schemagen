@@ -1,0 +1,79 @@
+An agent notification: no result.
+The meta declares $/cancel_request and the schema its smallest definition, which
+the runtime needs.
+
+-- meta.json --
+{"version": 1, "agentMethods": {"ping": "ping"}, "clientMethods": {}, "protocolMethods": {"cancel_request": "$/cancel_request"}}
+-- schema.json --
+{"$defs": {
+  "PingNotification": {"type": "object", "properties": {"n": {"type": "integer"}}, "x-side": "agent", "x-method": "ping"},
+  "CancelRequestNotification": {"type": "object", "x-side": "protocol", "x-method": "$/cancel_request"}
+}}
+-- want.api --
+type Agent interface{Ping(ctx context.Context, params PingNotification) error}
+type AgentExperimental interface{}
+const AgentMethodPing untyped string = "ping"
+type AgentSideConnection struct{conn *Connection; agent Agent}
+type CancelRequestNotification struct{}
+type Client interface{}
+type ClientExperimental interface{}
+type ClientSideConnection struct{conn *Connection; client Client}
+func NewAgentSideConnection(agent Agent, peerInput io.Writer, peerOutput io.Reader, opts ...ConnectionOption) *AgentSideConnection
+func NewClientSideConnection(client Client, peerInput io.Writer, peerOutput io.Reader, opts ...ConnectionOption) *ClientSideConnection
+type PingNotification struct{N int64 "json:\"n,omitempty\""}
+const ProtocolMethodCancelRequest untyped string = "$/cancel_request"
+const ProtocolVersionNumber untyped int = 1
+func (*AgentSideConnection).Close() error
+func (*AgentSideConnection).Connection() *Connection
+func (*AgentSideConnection).Done() <-chan struct{}
+func (*AgentSideConnection).DroppedNotifications() uint64
+func (*AgentSideConnection).Err() error
+func (*AgentSideConnection).SetLogger(l *slog.Logger)
+func (*AgentSideConnection).Wait() error
+func (*CancelRequestNotification).Validate() error
+func (*ClientSideConnection).Close() error
+func (*ClientSideConnection).Connection() *Connection
+func (*ClientSideConnection).Done() <-chan struct{}
+func (*ClientSideConnection).DroppedNotifications() uint64
+func (*ClientSideConnection).Err() error
+func (*ClientSideConnection).Ping(ctx context.Context, params PingNotification) error
+func (*ClientSideConnection).SetLogger(l *slog.Logger)
+func (*ClientSideConnection).Wait() error
+func (*PingNotification).Validate() error
+-- behaviour_test.go --
+package acp
+
+import (
+	"context"
+	"io"
+	"testing"
+	"time"
+)
+
+type pingAgent struct{ got chan PingNotification }
+
+func (a pingAgent) Ping(_ context.Context, p PingNotification) error {
+	a.got <- p
+	return nil
+}
+
+// A notification reaches the agent with its parameters.
+func TestPingOverPipes(t *testing.T) {
+	ar, cw := io.Pipe()
+	cr, aw := io.Pipe()
+	t.Cleanup(func() { _ = cw.Close(); _ = aw.Close() })
+	a := pingAgent{got: make(chan PingNotification, 1)}
+	NewAgentSideConnection(a, aw, ar)
+	c := NewClientSideConnection(struct{}{}, cw, cr)
+	if err := c.Ping(t.Context(), PingNotification{N: -9223372036854775808}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-a.got:
+		if got.N != -9223372036854775808 {
+			t.Errorf("agent got %+v", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the notification did not arrive")
+	}
+}

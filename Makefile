@@ -67,11 +67,16 @@ ci-steps-check:
 plants:
 	$(PYTHON) scripts/plants.py $(if $(PHASE),--phase $(PHASE),--all)
 
-# scripts/parity.py arrives in phase P2 and scripts/bench_gate.py in phase P7
-# (docs/decisions/0001-PLAN-shared-go-stdlib-schema-generator.md). Until then
-# these targets refuse rather than pass.
+# G-parity: regenerate a scratch clone of acp-go-sdk2 at the commit
+# testdata/sources.json records through the split engine, and require it
+# unchanged (rows S22 and S38). ACP_CLONE names the clone; there is no default.
 parity:
-	@echo "parity: scripts/parity.py is not built yet (0001-PLAN phase P2)" >&2; exit 2
+	@test -n "$(ACP_CLONE)" || { echo "parity: set ACP_CLONE to a scratch clone of acp-go-sdk2" >&2; exit 2; }
+	$(PYTHON) scripts/parity.py acp --clone "$(ACP_CLONE)"
+
+# scripts/bench_gate.py arrives in phase P7
+# (docs/decisions/0001-PLAN-shared-go-stdlib-schema-generator.md). Until then
+# this target refuses rather than passes.
 
 bench-gate:
 	@echo "bench-gate: scripts/bench_gate.py is not built yet (0001-PLAN phase P7)" >&2; exit 2

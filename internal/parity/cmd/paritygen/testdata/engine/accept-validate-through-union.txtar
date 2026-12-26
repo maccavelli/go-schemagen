@@ -1,0 +1,82 @@
+Validate descends into unions, slices, and nested structs that carry a
+check.
+The meta declares $/cancel_request and the schema its smallest definition, which
+the runtime needs.
+
+-- meta.json --
+{"version": 1, "agentMethods": {}, "clientMethods": {}, "protocolMethods": {"cancel_request": "$/cancel_request"}}
+-- schema.json --
+{"$defs": {
+  "Leaf": {"type": "object", "properties": {"name": {"type": "string", "minLength": 1}}, "required": ["name"]},
+  "U": {"oneOf": [{"type": "object", "properties": {"type": {"type": "string", "const": "leaf"}, "leaf": {"$ref": "#/$defs/Leaf"}}, "required": ["type", "leaf"]}, {"type": "object", "properties": {"type": {"type": "string", "const": "none"}}, "required": ["type"]}]},
+  "Root": {"type": "object", "properties": {"u": {"$ref": "#/$defs/U"}, "leaves": {"type": "array", "items": {"$ref": "#/$defs/Leaf"}}}, "required": ["u", "leaves"]},
+  "CancelRequestNotification": {"type": "object", "x-side": "protocol", "x-method": "$/cancel_request"}
+}}
+-- want.api --
+type Agent interface{}
+type AgentExperimental interface{}
+type AgentSideConnection struct{conn *Connection; agent Agent}
+type CancelRequestNotification struct{}
+type Client interface{}
+type ClientExperimental interface{}
+type ClientSideConnection struct{conn *Connection; client Client}
+type Leaf struct{Name string "json:\"name\""}
+func NewAgentSideConnection(agent Agent, peerInput io.Writer, peerOutput io.Reader, opts ...ConnectionOption) *AgentSideConnection
+func NewClientSideConnection(client Client, peerInput io.Writer, peerOutput io.Reader, opts ...ConnectionOption) *ClientSideConnection
+func NewULeaf(leaf Leaf) U
+func NewUNone() U
+const ProtocolMethodCancelRequest untyped string = "$/cancel_request"
+const ProtocolVersionNumber untyped int = 1
+type Root struct{Leaves []Leaf "json:\"leaves\""; U U "json:\"u\""}
+type U struct{Leaf *ULeaf "json:\"-\""; None *UNone "json:\"-\""; Unknown json.RawMessage "json:\"-\""}
+type ULeaf struct{Leaf Leaf "json:\"leaf\""; Type string "json:\"type\""}
+type UNone struct{Type string "json:\"type\""}
+func (*AgentSideConnection).Close() error
+func (*AgentSideConnection).Connection() *Connection
+func (*AgentSideConnection).Done() <-chan struct{}
+func (*AgentSideConnection).DroppedNotifications() uint64
+func (*AgentSideConnection).Err() error
+func (*AgentSideConnection).SetLogger(l *slog.Logger)
+func (*AgentSideConnection).Wait() error
+func (*CancelRequestNotification).Validate() error
+func (*ClientSideConnection).Close() error
+func (*ClientSideConnection).Connection() *Connection
+func (*ClientSideConnection).Done() <-chan struct{}
+func (*ClientSideConnection).DroppedNotifications() uint64
+func (*ClientSideConnection).Err() error
+func (*ClientSideConnection).SetLogger(l *slog.Logger)
+func (*ClientSideConnection).Wait() error
+func (*Leaf).UnmarshalJSON(b []byte) error
+func (*Leaf).Validate() error
+func (Root).MarshalJSON() ([]byte, error)
+func (*Root).UnmarshalJSON(b []byte) error
+func (*Root).Validate() error
+func (U).MarshalJSON() ([]byte, error)
+func (*U).UnmarshalJSON(b []byte) error
+func (*U).Validate() error
+func (*ULeaf).UnmarshalJSON(b []byte) error
+func (*ULeaf).Validate() error
+-- behaviour_test.go --
+package acp
+
+import "testing"
+
+// Validate reaches a check inside a union variant and inside each element of a
+// slice, and fails on a union with no variant set.
+func TestValidateThroughUnion(t *testing.T) {
+	tests := []struct {
+		name string
+		v    Root
+		fail bool
+	}{
+		{"all good", Root{U: NewULeaf(Leaf{Name: "a"}), Leaves: []Leaf{{Name: "b"}}}, false},
+		{"empty name in the union", Root{U: NewULeaf(Leaf{}), Leaves: []Leaf{}}, true},
+		{"empty name in the slice", Root{U: NewUNone(), Leaves: []Leaf{{Name: "b"}, {}}}, true},
+		{"no variant set", Root{Leaves: []Leaf{}}, true},
+	}
+	for _, tt := range tests {
+		if err := tt.v.Validate(); (err != nil) != tt.fail {
+			t.Errorf("%s: Validate = %v, want failure %v", tt.name, err, tt.fail)
+		}
+	}
+}

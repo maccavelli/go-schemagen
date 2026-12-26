@@ -1,0 +1,71 @@
+A oneOf with a null schema among its members: the member is skipped, and every
+member after it is still a variant, with its type and its constructor. Found by
+the mutation run of 0011-PLAN-engine-tests.md, step 9. The meta declares
+$/cancel_request and the schema its smallest definition, which the runtime
+needs.
+
+-- meta.json --
+{"version": 1, "agentMethods": {}, "clientMethods": {}, "protocolMethods": {"cancel_request": "$/cancel_request"}}
+-- schema.json --
+{"$defs": {
+  "Pair": {"oneOf": [
+    {"title": "Left", "type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]},
+    null,
+    {"title": "Right", "type": "object", "properties": {"b": {"type": "string"}}, "required": ["b"]}
+  ]},
+  "CancelRequestNotification": {"type": "object", "x-side": "protocol", "x-method": "$/cancel_request"}
+}}
+-- want.api --
+type Agent interface{}
+type AgentExperimental interface{}
+type AgentSideConnection struct{conn *Connection; agent Agent}
+type CancelRequestNotification struct{}
+type Client interface{}
+type ClientExperimental interface{}
+type ClientSideConnection struct{conn *Connection; client Client}
+func NewAgentSideConnection(agent Agent, peerInput io.Writer, peerOutput io.Reader, opts ...ConnectionOption) *AgentSideConnection
+func NewClientSideConnection(client Client, peerInput io.Writer, peerOutput io.Reader, opts ...ConnectionOption) *ClientSideConnection
+func NewPairLeft(a string) Pair
+func NewPairRight(b string) Pair
+type Pair struct{Left *PairLeft "json:\"-\""; Right *PairRight "json:\"-\""}
+type PairLeft struct{A string "json:\"a\""}
+type PairRight struct{B string "json:\"b\""}
+const ProtocolMethodCancelRequest untyped string = "$/cancel_request"
+const ProtocolVersionNumber untyped int = 1
+func (*AgentSideConnection).Close() error
+func (*AgentSideConnection).Connection() *Connection
+func (*AgentSideConnection).Done() <-chan struct{}
+func (*AgentSideConnection).DroppedNotifications() uint64
+func (*AgentSideConnection).Err() error
+func (*AgentSideConnection).SetLogger(l *slog.Logger)
+func (*AgentSideConnection).Wait() error
+func (*CancelRequestNotification).Validate() error
+func (*ClientSideConnection).Close() error
+func (*ClientSideConnection).Connection() *Connection
+func (*ClientSideConnection).Done() <-chan struct{}
+func (*ClientSideConnection).DroppedNotifications() uint64
+func (*ClientSideConnection).Err() error
+func (*ClientSideConnection).SetLogger(l *slog.Logger)
+func (*ClientSideConnection).Wait() error
+func (Pair).MarshalJSON() ([]byte, error)
+func (*Pair).UnmarshalJSON(b []byte) error
+func (*Pair).Validate() error
+func (*PairLeft).UnmarshalJSON(b []byte) error
+func (*PairRight).UnmarshalJSON(b []byte) error
+-- behaviour_test.go --
+package acp
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+func TestPairAfterNullMember(t *testing.T) {
+	var p Pair
+	if err := json.Unmarshal([]byte(`{"b":"x"}`), &p); err != nil || p.Right == nil || p.Right.B != "x" {
+		t.Errorf(`{"b":"x"} decoded as %+v, %v; want Right`, p, err)
+	}
+	if r := NewPairRight("x"); r.Right == nil || r.Right.B != "x" {
+		t.Errorf("NewPairRight(x) = %+v", r)
+	}
+}

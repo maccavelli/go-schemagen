@@ -8,17 +8,49 @@ and [README.md](README.md) points at the ones people ask for most.
 ## What it is
 
 `go-schemagen` is the fleet's shared schema generator: Go standard library only, covering JSON
-Schema to Go types, `Validate` and decode code, and Go struct to JSON Schema at build time. It is to
-be built by splitting out the `cmd/generate` engine of `acp-go-sdk2` (load, model, emit, output),
+Schema to Go types, `Validate` and decode code, and Go struct to JSON Schema at build time. It is
+built by splitting out the `cmd/generate` engine of `acp-go-sdk2` (load, model, emit, output),
 with protocol tables as plug-ins, and it replaces runtime schema reflection (`google/jsonschema-go`,
 `invopop/jsonschema`) repository by repository. The decision record is
 [0001-MADR-shared-go-stdlib-schema-generator.md](decisions/0001-MADR-shared-go-stdlib-schema-generator.md)
 (accepted), and [0001-PLAN-shared-go-stdlib-schema-generator.md](decisions/0001-PLAN-shared-go-stdlib-schema-generator.md)
 builds it in phases.
 
-**The module exists; the engine does not yet.** `go.mod` names `github.com/maccavelli/go-schemagen` at
-`go 1.27.5`, with no `toolchain`, `require` or `replace` line. The root package `schemagen` (`doc.go`)
-holds only the module overview. The engine packages arrive from phase P2 on.
+`go.mod` names `github.com/maccavelli/go-schemagen` at `go 1.27.5`, with no `toolchain`, `require` or
+`replace` line. The root package `schemagen` (`doc.go`) holds only the module overview and
+`TestEngineHasNoProtocol`, which sweeps every Go file outside `internal/parity/` for the protocol terms
+`testdata/protocol-terms.txt` lists.
+
+## Engine and plug-ins
+
+The engine is acp-go-sdk2's generator engine at the P0 commit, split so that no engine file names a
+protocol, reads a protocol's keyword or carries a protocol's text into generated code (row S47 of the MADR,
+as amended 2026-12-26):
+
+| Package | Holds |
+| :--- | :--- |
+| `load` | draft 2020-12 definitions (`Definition`, `Schema`, `ParseSchema`), a plug-in's registered x- keywords (`Extensions`, `Extension`, `ApplyExtensions`) and the decoding they set (`Decoding`), the merge's origins (`Provenance`), `DeepCopyDefinition` |
+| `model` | the model the emitters render, the type rules (`Rules`), and the plug-in seam: `Plugin` (rules, reserved names, the `Built`, `Resolve` and `Finish` hooks, `ValidateAlways`, `AcceptIndistinguishableVariants`, `NameSuffixes`, `SkipConstructors`), `Namer`, `Model.Ext`; the validation runtime's reserved names (`RuntimeNames`) |
+| `emit` | Go emission through `go/ast`: `Layout`, `FileBuild`, `Render`, `RenderFile`, `GoFile` (with a plug-in's `Text` and its own helpers, `UseHelper`), the blocks `TypeDecls`, `DecodeHelpers`, `TypesFile`, `HelpersFile`, `HelperDecls`, the generated validation runtime (`validation_gen.go`, unless the layout's adopter writes it by hand), and the exported `go/ast` builders |
+| `output` | the `go/types` check of generated files before any write, and the write, both over an `emit.Layout` |
+| `enginetest` | test support: txtar cases, in-process type-checking, API listings, copying an adopter's runtime files |
+| `internal/mutate` | the mutation tester (G-mutate) |
+
+A plug-in adds behaviour to the model by declaring its own type that embeds `*model.Model`, with its
+methods on that type, and keeps the value in `Model.Ext`, where its file builders find it. ACP is the
+first plug-in, a test-only copy kept until acp-go-sdk2 adopts the module:
+
+| Package | Holds |
+| :--- | :--- |
+| `internal/parity/acp/acpload` | ACP's meta files, stable and unstable schema files, merge, unstable manifest and promotion; its keywords (`x-side`, `x-method`, `x-docs-ignore`, `x-deserialize-*`) and its `Provenance` |
+| `internal/parity/acp/acpmodel` | the protocol table `ACP`, methods, interfaces and capability gates, the unstable marks and notices; `Plugin`, `Build`, `Model` |
+| `internal/parity/acp/acpemit` | ACP's `Layout` (with its hand-written runtime), text and `Files`, interfaces, dispatch, gates, the `quotedIDs` helper and package `unstable` |
+| `internal/parity/cmd/paritygen` | acp-go-sdk2's `cmd/generate` `main` over the split engine; the engine cases, benchmarks E1 and E2 |
+| `internal/parity/acp/testdata/sdk/` | acp-go-sdk2's test inputs at the P0 commit: `go.mod`, the root and `unstable` packages, `internal/tailbuf`, `schema/` |
+
+`scripts/parity.py acp --clone <dir>` (`make parity ACP_CLONE=<dir>`) requires the clone at the commit
+`testdata/sources.json` records, builds `paritygen`, removes the generated files, regenerates the clone and
+requires every file unchanged.
 
 ## Tree
 
@@ -55,11 +87,15 @@ scripts/
   check_ci_steps.py                              G-ci: ci.yml and `make ci-local` run the same targets in the same order
   check_sources.py                               G-sources: the scratch source clones are clean and at their recorded commits
   plants.py                                      G-plants: each plant, applied to a scratch copy, is caught
+  parity.py                                      G-parity: regenerate an adopter's scratch clone through the engine, byte for byte
+  mutate_parity.py                               G-mutate: the split kills every mutant the verbatim lift kills, site by site
   test_*.py                                      the scripts' tests, one file per script (unittest)
   testsupport.py                                 the tests' shared fixtures: temporary git repositories, script runs
 testdata/
   plants.json                                    every phase's plants: row, file, anchor, replacement, command, expected failure
   sources.json                                   the source repositories and the commits the PLAN's P0 recorded
+  protocol-terms.txt                             the terms TestEngineHasNoProtocol refuses in any engine file (row S47)
+  mutate/p2-lift-to-split.json                   G-mutate's allow file: lift lines the split rewrote, paired or allowed with a reason
 docs/
   README.md                                      ToC and the "I want to…" matrix
   architecture.md                                this file
@@ -92,8 +128,10 @@ before staging; `make ci-local` runs every target CI runs, in CI's order. Every 
 | `test-scripts` | `python3 -m unittest discover -s scripts -p "test_*.py"` | The scripts' tests. |
 | `plants` | `python3 scripts/plants.py --phase PN` (`PHASE=PN`), or `--all` | Every plant of the phase, applied to a scratch copy of HEAD plus the work tree's changes, makes its command fail with its expected text. Not in CI. |
 | none | `python3 scripts/check_sources.py --root <dir>` | The scratch source clones under `<dir>` are clean and at the commits in `testdata/sources.json`. Not in CI. |
+| `parity` | `python3 scripts/parity.py acp --clone $(ACP_CLONE)` | acp-go-sdk2's scratch clone regenerates byte-identically through the split engine, with no carriage return and under the version gate. Not in CI. |
+| none | `python3 scripts/mutate_parity.py --lift-log <f> --lift-src <dir> --split-log <f> --split-src <dir> --allow testdata/mutate/p2-lift-to-split.json` | Over one `internal/mutate` run of the verbatim lift and one of the split, mapped by mutated source line: every mutant the lift kills, the split kills (row S48). Not in CI: each run takes hours on one host. |
 
-`parity` and `bench-gate` exist as targets and refuse until their scripts arrive (phases P2 and P7).
+`bench-gate` exists as a target and refuses until its script arrives (phase P7).
 
 Git-ignored paths, and any directory whose name starts with `_` (a tree kept as a fallback after it was deprecated or moved), are outside every gate, including `--next`.
 
@@ -115,6 +153,7 @@ CI runs only when the owner pushes, and the same targets run locally first throu
   - the user skills the pointers load (`madr-and-plan-writing`, `documentation-writing`);
   - each agent's permission settings.
 
-- The generator engine, its schema inputs and its Go tests: none exist yet. They arrive from phase P2 of
+- go-mcp-lib's plug-in, the `json-v2` codec profile, the journaled publish, the reflector and the tool
+  profile: phases P3 to P6 of
   [0001-PLAN-shared-go-stdlib-schema-generator.md](decisions/0001-PLAN-shared-go-stdlib-schema-generator.md).
-- The parity and benchmark gates (phases P2 and P7).
+- The benchmark gate (phase P7).

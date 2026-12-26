@@ -1,0 +1,568 @@
+{
+  "comment": "G-mutate allow file for phase P2 (row S48 of docs/decisions/0001-MADR-shared-go-stdlib-schema-generator.md), read by scripts/mutate_parity.py. Lift sites are those of the verbatim lift (acp-go-sdk2 cmd/generate at 10a80569eb84, laid out as this module's packages); split sites are those of the split engine and the ACP plug-in at the P2 pass 3 tree, after the removal of 9 unreachable guards (PLAN deviation entries of 2026-12-26), with the run's results carried over to it; from the review fix pass of 2026-12-26 on, the split sites are those of the review-fix tree (ACP out of the engine, the generated runtime, exact defaults), with unchanged functions' results carried over and every other site re-run (PLAN, 'P2, review fix pass'). 'map' pairs a line the split rewrote with its counterpart; 'allow' names a lift site whose comparison the split removed, with the reason.",
+  "map": [
+    {
+      "lift": "emit/file.go:89:23",
+      "split": "emit/file.go:155:23",
+      "reason": "rootName compares with the layout's root package (f.rootPkg), not ACP's fixed sdkPackage (SM08 SetRoot)"
+    },
+    {
+      "lift": "emit/file.go:181:10",
+      "split": "emit/file.go:248:10",
+      "reason": "renderFiles became Render, which takes the plug-in's layout (SM07)"
+    },
+    {
+      "lift": "emit/types.go:1629:4",
+      "split": "emit/types.go:1580:4",
+      "reason": "emitUnion exported as Union (SM10)"
+    },
+    {
+      "lift": "emit/unstable.go:109:21",
+      "split": "internal/parity/acp/acpemit/unstable.go:112:19",
+      "reason": "unstableFile moved to the ACP plug-in; the file's local-name set is a local map passed to SetRoot (SM08)"
+    },
+    {
+      "lift": "emit/unstable.go:111:23",
+      "split": "internal/parity/acp/acpemit/unstable.go:114:21",
+      "reason": "as above"
+    },
+    {
+      "lift": "emit/unstable.go:115:27",
+      "split": "internal/parity/acp/acpemit/unstable.go:118:25",
+      "reason": "as above"
+    },
+    {
+      "lift": "emit/unstable.go:124:27",
+      "split": "internal/parity/acp/acpemit/unstable.go:127:25",
+      "reason": "as above"
+    },
+    {
+      "lift": "model/gates.go:241:13",
+      "split": "model/rules.go:277:13",
+      "reason": "RuleTypes moved to the engine and compares a type's origin file with Input.File (SM01, SM06)"
+    },
+    {
+      "lift": "model/gates.go:241:20",
+      "split": "model/rules.go:277:20",
+      "reason": "as above: the first &&"
+    },
+    {
+      "lift": "model/gates.go:241:104",
+      "split": "model/rules.go:277:47",
+      "reason": "as above: the last &&"
+    },
+    {
+      "lift": "model/gates.go:241:120",
+      "split": "model/rules.go:277:63",
+      "reason": "as above: the key comparison"
+    },
+    {
+      "lift": "model/protocol.go:1048:9",
+      "split": "model/rules.go:186:9",
+      "reason": "applyDeprecations' closing return nil; source order on equal keys paired it with the return nil of the split's early guard at model/rules.go:176:10 instead (owner ruling 2026-12-26, 'All three (Recommended)')"
+    },
+    {
+      "lift": "model/gates.go:314:50",
+      "split": "internal/parity/acp/acpmodel/gates.go:233:52",
+      "reason": "gateCheck moved to the ACP plug-in and reads the schema through Model.Schema() (SM06)"
+    },
+    {
+      "lift": "model/gates.go:315:75",
+      "split": "internal/parity/acp/acpmodel/gates.go:234:83",
+      "reason": "as above"
+    },
+    {
+      "lift": "model/model.go:476:42",
+      "split": "internal/parity/acp/acpmodel/plugin.go:166:45",
+      "reason": "resolve's ACP steps became the ACP plug-in's Resolve hook (SM02)"
+    },
+    {
+      "lift": "model/model.go:489:54",
+      "split": "internal/parity/acp/acpmodel/plugin.go:181:57",
+      "reason": "resolve's ACP steps became the ACP plug-in's Finish hook (SM02)"
+    },
+    {
+      "lift": "output/check.go:73:12",
+      "split": "output/check.go:74:25",
+      "reason": "Check type-checks the layout's first sub-package, not ACP's fixed unstable directory (SM11)"
+    },
+    {
+      "lift": "output/check.go:91:79",
+      "split": "output/check.go:92:81",
+      "reason": "as above: checkHost takes the sub-package The split line was rewritten again in the review fix pass (2026-12-26): the sub-package's files are underFiles."
+    },
+    {
+      "lift": "output/check.go:104:63",
+      "split": "output/check.go:105:65",
+      "reason": "as above: compileFor takes the sub-package The split line was rewritten again in the review fix pass (2026-12-26): the sub-package's files are underFiles."
+    },
+    {
+      "lift": "output/check.go:179:34",
+      "split": "output/check.go:181:47",
+      "reason": "as above: listFor reads the sub-package when the layout has one"
+    },
+    {
+      "lift": "output/check.go:180:102",
+      "split": "output/check.go:182:86",
+      "reason": "as above The split line was rewritten again in the review fix pass (2026-12-26): the sub-package's files are underFiles."
+    },
+    {
+      "lift": "output/write.go:155:41",
+      "split": "output/write.go:155:41",
+      "reason": "generatedFile compares with the layout's header, not ACP's fixed generatedHeader (SM11)"
+    },
+    {
+      "lift": "output/write.go:155:72",
+      "split": "output/write.go:155:58",
+      "reason": "as above"
+    },
+    {
+      "lift": "model/model.go:1505:9",
+      "split": "model/model.go:1466:9",
+      "reason": "resolveAbsolutePaths' closing return nil; with the unreachable guard removed, source order paired the lift guard's return nil with it (owner ruling 2026-12-26, 'Add the 10 map entries (Recommended)')"
+    },
+    {
+      "lift": "model/model.go:1570:9",
+      "split": "model/model.go:1528:9",
+      "reason": "as above: resolvePatchFields' closing return nil"
+    },
+    {
+      "lift": "model/model.go:1603:9",
+      "split": "model/model.go:1558:9",
+      "reason": "as above: resolveKeyLessFallbacks' closing return nil"
+    },
+    {
+      "lift": "model/model.go:1652:10",
+      "split": "model/model.go:1604:10",
+      "reason": "as above: resolveEmptyClears' tag closure return nil"
+    },
+    {
+      "lift": "model/model.go:1670:9",
+      "split": "model/model.go:1622:9",
+      "reason": "as above: resolveEmptyClears' closing return nil"
+    },
+    {
+      "lift": "model/model.go:1699:9",
+      "split": "model/model.go:1648:9",
+      "reason": "as above: resolveNonEmptyArrays' closing return nil"
+    },
+    {
+      "lift": "model/model.go:1743:10",
+      "split": "model/model.go:1689:10",
+      "reason": "as above: resolveNullRetained's retain closure return nil"
+    },
+    {
+      "lift": "model/model.go:1761:9",
+      "split": "model/model.go:1707:9",
+      "reason": "as above: resolveNullRetained's closing return nil"
+    },
+    {
+      "lift": "model/model.go:1799:9",
+      "split": "model/model.go:1742:9",
+      "reason": "as above: resolveKeyOrders' closing return nil"
+    },
+    {
+      "lift": "model/protocol.go:1114:9",
+      "split": "model/rules.go:249:9",
+      "reason": "as above: checkTypeRules' closing return nil"
+    },
+    {
+      "lift": "emit/constants.go:57:29",
+      "split": "internal/parity/acp/acpemit/constants.go:38:29",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): the frozen test reads the mark's Notice (SM18)"
+    },
+    {
+      "lift": "emit/constants.go:57:36",
+      "split": "internal/parity/acp/acpemit/constants.go:38:36",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): the frozen test reads the mark's Notice (SM18)"
+    },
+    {
+      "lift": "emit/types.go:216:7",
+      "split": "emit/types.go:170:7",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): WithNotice is a GoFile method carrying the plug-in's text (SM18)"
+    },
+    {
+      "lift": "load/load.go:136:37",
+      "split": "load/load.go:126:40",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): the strict decode reads the node without its extensions and default (SM16, S50)"
+    },
+    {
+      "lift": "load/load.go:139:45",
+      "split": "load/load.go:129:48",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): the null check reads the node without its extensions and default (SM16, S50)"
+    },
+    {
+      "lift": "load/merge.go:146:22",
+      "split": "internal/parity/acp/acpload/merge.go:110:22",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): x-method is read through acpload.Method (SM16)"
+    },
+    {
+      "lift": "load/merge.go:262:18",
+      "split": "internal/parity/acp/acpload/merge.go:225:18",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): x-method and x-side are read through acpload (SM16)"
+    },
+    {
+      "lift": "load/merge.go:262:37",
+      "split": "internal/parity/acp/acpload/merge.go:225:37",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): x-method and x-side are read through acpload (SM16)"
+    },
+    {
+      "lift": "load/merge.go:345:11",
+      "split": "internal/parity/acp/acpload/merge.go:308:11",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): x-method and x-side are read through acpload (SM16)"
+    },
+    {
+      "lift": "load/merge.go:345:18",
+      "split": "internal/parity/acp/acpload/merge.go:308:18",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): x-method and x-side are read through acpload (SM16)"
+    },
+    {
+      "lift": "load/merge.go:345:34",
+      "split": "internal/parity/acp/acpload/merge.go:308:34",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): x-method and x-side are read through acpload (SM16)"
+    },
+    {
+      "lift": "load/merge.go:345:40",
+      "split": "internal/parity/acp/acpload/merge.go:308:40",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): x-method and x-side are read through acpload (SM16)"
+    },
+    {
+      "lift": "load/merge.go:345:54",
+      "split": "internal/parity/acp/acpload/merge.go:308:54",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): x-method and x-side are read through acpload (SM16)"
+    },
+    {
+      "lift": "model/defaults.go:157:10",
+      "split": "model/defaults.go:168:8",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 5 (exact defaults): a float type's zero check of the rendered number, now from its exact value (S50)"
+    },
+    {
+      "lift": "model/fields.go:479:17",
+      "split": "model/fields.go:475:17",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 5 (exact defaults): enum values compare by value (S50)"
+    },
+    {
+      "lift": "model/fields.go:479:21",
+      "split": "model/fields.go:475:21",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 5 (exact defaults): enum values compare by value (S50)"
+    },
+    {
+      "lift": "model/fields.go:482:13",
+      "split": "model/fields.go:478:13",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 5 (exact defaults): the const compares by value (S50)"
+    },
+    {
+      "lift": "model/fields.go:482:20",
+      "split": "model/fields.go:478:20",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 5 (exact defaults): the const compares by value (S50)"
+    },
+    {
+      "lift": "model/fields.go:522:10",
+      "split": "model/fields.go:530:10",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 5 (exact defaults): the integer default checked exactly (S50)"
+    },
+    {
+      "lift": "model/fields.go:522:32",
+      "split": "model/fields.go:530:24",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 5 (exact defaults): the integer default checked exactly (S50)"
+    },
+    {
+      "lift": "model/fields.go:522:42",
+      "split": "model/fields.go:530:34",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 5 (exact defaults): the integer default checked exactly (S50)"
+    },
+    {
+      "lift": "model/fields.go:522:57",
+      "split": "model/fields.go:530:58",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 5 (exact defaults): the integer default checked exactly (S50)"
+    },
+    {
+      "lift": "model/fields.go:566:15",
+      "split": "model/fields.go:574:15",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 5 (exact defaults): the zero default compares by value (S50)"
+    },
+    {
+      "lift": "model/fields.go:566:58",
+      "split": "model/fields.go:574:50",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 5 (exact defaults): the zero default compares by value (S50)"
+    },
+    {
+      "lift": "model/fields.go:686:49",
+      "split": "model/fields.go:696:50",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 5 (exact defaults): the default's JSON written with its digits (S50)"
+    },
+    {
+      "lift": "model/methods.go:102:10",
+      "split": "internal/parity/acp/acpmodel/methods.go:104:10",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): x-method and x-side are read through acpload (SM16)"
+    },
+    {
+      "lift": "model/methods.go:102:17",
+      "split": "internal/parity/acp/acpmodel/methods.go:104:17",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): x-method and x-side are read through acpload (SM16)"
+    },
+    {
+      "lift": "model/methods.go:102:32",
+      "split": "internal/parity/acp/acpmodel/methods.go:104:40",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): x-method and x-side are read through acpload (SM16)"
+    },
+    {
+      "lift": "model/methods.go:102:38",
+      "split": "internal/parity/acp/acpmodel/methods.go:104:46",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): x-method and x-side are read through acpload (SM16)"
+    },
+    {
+      "lift": "model/methods.go:102:51",
+      "split": "internal/parity/acp/acpmodel/methods.go:104:67",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): x-method and x-side are read through acpload (SM16)"
+    },
+    {
+      "lift": "model/methods.go:229:35",
+      "split": "internal/parity/acp/acpmodel/methods.go:231:35",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): x-docs-ignore is read through acpload (SM16)"
+    },
+    {
+      "lift": "model/methods.go:229:46",
+      "split": "internal/parity/acp/acpmodel/methods.go:231:46",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): x-docs-ignore is read through acpload (SM16)"
+    },
+    {
+      "lift": "model/methods.go:229:53",
+      "split": "internal/parity/acp/acpmodel/methods.go:231:53",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): x-docs-ignore is read through acpload (SM16)"
+    },
+    {
+      "lift": "model/model.go:404:21",
+      "split": "internal/parity/acp/acpmodel/unstable.go:64:33",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): the unstable mark moved to ACP's Built hook (SM14)"
+    },
+    {
+      "lift": "model/model.go:404:28",
+      "split": "internal/parity/acp/acpmodel/unstable.go:64:40",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): the unstable mark moved to ACP's Built hook (SM14)"
+    },
+    {
+      "lift": "model/model.go:414:17",
+      "split": "internal/parity/acp/acpmodel/unstable.go:70:29",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): the unstable notice moved to ACP's Built hook (SM14)"
+    },
+    {
+      "lift": "model/model.go:414:27",
+      "split": "internal/parity/acp/acpmodel/unstable.go:70:39",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): the unstable notice moved to ACP's Built hook (SM14)"
+    },
+    {
+      "lift": "model/model.go:537:29",
+      "split": "internal/parity/acp/acpmodel/unstable.go:85:41",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): the unstable variant mark moved to ACP's Built hook (SM14)"
+    },
+    {
+      "lift": "model/model.go:918:22",
+      "split": "model/model.go:887:39",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): x-docs-ignore became the plug-in's SkipConstructors (SM17)"
+    },
+    {
+      "lift": "model/model.go:1535:41",
+      "split": "model/model.go:1493:38",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): the decoding is load.Decoding, set by ACP's keywords (SM16)"
+    },
+    {
+      "lift": "model/schema.go:349:54",
+      "split": "model/schema.go:360:21",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): refSiblings' const comparison, on its own line once ACP's keywords left Definition (SM16)"
+    },
+    {
+      "lift": "model/schema.go:509:59",
+      "split": "model/schema.go:519:56",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): the decoding is load.Decoding (SM16)"
+    },
+    {
+      "lift": "model/schema.go:509:66",
+      "split": "model/schema.go:519:63",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): the decoding is load.Decoding (SM16)"
+    },
+    {
+      "lift": "model/schema.go:514:56",
+      "split": "model/schema.go:524:53",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): the decoding is load.Decoding (SM16)"
+    },
+    {
+      "lift": "model/schema.go:514:63",
+      "split": "model/schema.go:524:60",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): the decoding is load.Decoding (SM16)"
+    },
+    {
+      "lift": "model/schema.go:514:82",
+      "split": "model/schema.go:524:79",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): the decoding is load.Decoding (SM16)"
+    },
+    {
+      "lift": "model/schema.go:514:89",
+      "split": "model/schema.go:524:86",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): the decoding is load.Decoding (SM16)"
+    },
+    {
+      "lift": "model/schema.go:519:36",
+      "split": "model/schema.go:529:33",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): the decoding is load.Decoding (SM16)"
+    },
+    {
+      "lift": "model/validate.go:173:107",
+      "split": "model/validate.go:178:11",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 6 (the bounds error returned): the bounds error returned on its own (S53)"
+    },
+    {
+      "lift": "model/validate.go:173:126",
+      "split": "model/validate.go:181:16",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 6 (the bounds error returned): the bounds error returned on its own (S53)"
+    },
+    {
+      "lift": "model/validate.go:248:12",
+      "split": "model/validate.go:257:15",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): the ValidateAlways flag renamed from rpc (S47)"
+    },
+    {
+      "lift": "model/validate.go:248:32",
+      "split": "model/validate.go:257:35",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): the ValidateAlways flag renamed from rpc (S47)"
+    },
+    {
+      "lift": "output/check.go:167:48",
+      "split": "output/check.go:169:45",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): the sub-package flag renamed from unstable (S47)"
+    },
+    {
+      "lift": "output/check.go:184:34",
+      "split": "output/check.go:186:28",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): the sub-package flag renamed from unstable (S47)"
+    },
+    {
+      "lift": "output/check.go:184:38",
+      "split": "output/check.go:186:32",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): the sub-package flag renamed from unstable (S47)"
+    },
+    {
+      "lift": "output/check.go:184:54",
+      "split": "output/check.go:186:48",
+      "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): the sub-package flag renamed from unstable (S47)"
+    }
+  ],
+  "allow": [
+    {
+      "site": "model/gates.go:241:38",
+      "reason": "RuleTypes no longer compares with ACP's unstable schema file name: the split compares the origin with Input.File by != at model/rules.go:279:37, a different operator change (SM01, SM06)"
+    },
+    {
+      "site": "model/gates.go:241:65",
+      "reason": "as above: the || between ACP's two file names is gone"
+    },
+    {
+      "site": "model/gates.go:241:82",
+      "reason": "as above: ACP's manifest file name"
+    },
+    {
+      "site": "model/protocol.go:494:59",
+      "reason": "newRules' last check became `return r, checkDeprecationNotes(...)` in model/plugin.go; no comparison is left on that line"
+    },
+    {
+      "site": "model/protocol.go:1029:13",
+      "reason": "applyDeprecations' `if r.table != nil {` became an early `if r.table == nil { return nil }` at model/rules.go:175:13, a different operator change, once ACP's method marks moved to the plug-in's Finish hook"
+    },
+    {
+      "site": "model/model.go:1486:13",
+      "reason": "the split's counterpart, the == of resolveAbsolutePaths' guard `if r.table == nil { return nil }`, was removed: resolve always passes a table, so the guard could not run (owner ruling 2026-12-26, 'Remove the 9 dead guards (Recommended)')"
+    },
+    {
+      "site": "model/model.go:1487:10",
+      "reason": "as above: the guard's return nil, which the split survived because it could not run"
+    },
+    {
+      "site": "model/model.go:1517:13",
+      "reason": "as above: resolvePatchFields' guard, its =="
+    },
+    {
+      "site": "model/model.go:1518:10",
+      "reason": "as above: resolvePatchFields' guard, its return nil"
+    },
+    {
+      "site": "model/model.go:1580:13",
+      "reason": "as above: resolveKeyLessFallbacks' guard, its =="
+    },
+    {
+      "site": "model/model.go:1581:10",
+      "reason": "as above: resolveKeyLessFallbacks' guard, its return nil"
+    },
+    {
+      "site": "model/model.go:1617:13",
+      "reason": "as above: resolveEmptyClears' guard, its =="
+    },
+    {
+      "site": "model/model.go:1618:10",
+      "reason": "as above: resolveEmptyClears' guard, its return nil"
+    },
+    {
+      "site": "model/model.go:1681:13",
+      "reason": "as above: resolveNonEmptyArrays' guard, its =="
+    },
+    {
+      "site": "model/model.go:1682:10",
+      "reason": "as above: resolveNonEmptyArrays' guard, its return nil"
+    },
+    {
+      "site": "model/model.go:1709:13",
+      "reason": "as above: resolveNullRetained's guard, its =="
+    },
+    {
+      "site": "model/model.go:1710:10",
+      "reason": "as above: resolveNullRetained's guard, its return nil"
+    },
+    {
+      "site": "model/model.go:1777:13",
+      "reason": "as above: resolveKeyOrders' guard, its =="
+    },
+    {
+      "site": "model/model.go:1778:10",
+      "reason": "as above: resolveKeyOrders' guard, its return nil"
+    },
+    {
+      "site": "model/protocol.go:1106:13",
+      "reason": "as above: checkTypeRules' guard (split model/rules.go), its =="
+    },
+    {
+      "site": "model/protocol.go:1107:10",
+      "reason": "as above: checkTypeRules' guard (split model/rules.go), its return nil"
+    },
+    {
+      "site": "emit/gates.go:64:31",
+      "reason": "the Uses flag assignment for quotedIDs is gone: ACP registers the helper with GoFile.UseHelper (SM19), which has no boolean literal; review fix pass 2026-12-26, ruling 1 (ACP out of the engine)"
+    },
+    {
+      "site": "model/fields.go:522:15",
+      "reason": "the integral check f != math.Trunc(f) became r.IsInt() on the exact value, which has no comparison; review fix pass 2026-12-26, ruling 5 (exact defaults)"
+    },
+    {
+      "site": "model/frozen.go:35:42",
+      "reason": "a frozen mark is now its Notice text (SM18), not Frozen: true, so the boolean literal is gone; review fix pass 2026-12-26, ruling 1 (ACP out of the engine)"
+    },
+    {
+      "site": "model/frozen.go:43:55",
+      "reason": "a frozen mark is now its Notice text (SM18), not Frozen: true, so the boolean literal is gone; review fix pass 2026-12-26, ruling 1 (ACP out of the engine)"
+    },
+    {
+      "site": "model/frozen.go:51:29",
+      "reason": "a frozen mark is now its Notice text (SM18), not Frozen: true, so the boolean literal is gone; review fix pass 2026-12-26, ruling 1 (ACP out of the engine)"
+    },
+    {
+      "site": "model/schema.go:349:82",
+      "reason": "refSiblings' x-side comparison is gone: ACP's keywords left Definition and are listed from its Extensions map (SM16); review fix pass 2026-12-26, ruling 1 (ACP out of the engine)"
+    },
+    {
+      "site": "model/schema.go:349:113",
+      "reason": "refSiblings' x-method comparison is gone: ACP's keywords left Definition and are listed from its Extensions map (SM16); review fix pass 2026-12-26, ruling 1 (ACP out of the engine)"
+    },
+    {
+      "site": "model/validate.go:173:114",
+      "reason": "the condition err != nil || len(own) > 0 became two ifs, so the bounds error is returned on its own (S53); no || is left; review fix pass 2026-12-26, ruling 6 (the bounds error returned)"
+    }
+  ]
+}

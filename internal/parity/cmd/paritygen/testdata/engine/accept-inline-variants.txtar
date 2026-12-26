@@ -1,0 +1,104 @@
+Inline variants: a struct, a named array type, and empty ones for a bare
+title and for null. A $ref variant sits beside an inline one in W, a union
+without properties of its own: in V, it could not hold V's shared key
+(0014-PLAN-union-constructors-take-every-required-key.md, step 3 deviation).
+The meta declares $/cancel_request and the schema its smallest definition, which
+the runtime needs.
+
+-- meta.json --
+{"version": 1, "agentMethods": {}, "clientMethods": {}, "protocolMethods": {"cancel_request": "$/cancel_request"}}
+-- schema.json --
+{"$defs": {
+  "Ref": {"type": "object", "properties": {"a": {"type": "string"}}},
+  "V": {"required": ["shared"], "properties": {"shared": {"type": "string"}}, "anyOf": [{"type": "object", "properties": {"kind": {"type": "string"}, "opt": {"type": "array", "items": {"type": "string"}}}, "required": ["kind"], "description": "Object."}, {"title": "list", "type": "array", "items": {"type": "string"}}, {"title": "bare"}, {"type": "null"}]},
+  "W": {"anyOf": [{"type": "object", "properties": {"w": {"type": "string"}}, "required": ["w"]}, {"$ref": "#/$defs/Ref"}]},
+  "CancelRequestNotification": {"type": "object", "x-side": "protocol", "x-method": "$/cancel_request"}
+}}
+-- want.api --
+type Agent interface{}
+type AgentExperimental interface{}
+type AgentSideConnection struct{conn *Connection; agent Agent}
+type CancelRequestNotification struct{}
+type Client interface{}
+type ClientExperimental interface{}
+type ClientSideConnection struct{conn *Connection; client Client}
+func NewAgentSideConnection(agent Agent, peerInput io.Writer, peerOutput io.Reader, opts ...ConnectionOption) *AgentSideConnection
+func NewClientSideConnection(client Client, peerInput io.Writer, peerOutput io.Reader, opts ...ConnectionOption) *ClientSideConnection
+func NewVBare() V
+func NewVList(value []string) V
+func NewVVVariant1(shared string, kind string) V
+func NewVVVariant4() V
+func NewWRef() W
+func NewWWVariant1(w string) W
+const ProtocolMethodCancelRequest untyped string = "$/cancel_request"
+const ProtocolVersionNumber untyped int = 1
+type Ref struct{A string "json:\"a,omitempty\""}
+type V struct{VVariant1 *VVariant1 "json:\"-\""; List *VList "json:\"-\""; Bare *VBare "json:\"-\""; VVariant4 *VVariant4 "json:\"-\""}
+type VBare struct{}
+type VList []string
+type VVariant1 struct{Kind string "json:\"kind\""; Opt []string "json:\"opt,omitempty\""; Shared string "json:\"shared\""}
+type VVariant4 struct{}
+type W struct{WVariant1 *WVariant1 "json:\"-\""; Ref *Ref "json:\"-\""}
+type WVariant1 struct{W string "json:\"w\""}
+func (*AgentSideConnection).Close() error
+func (*AgentSideConnection).Connection() *Connection
+func (*AgentSideConnection).Done() <-chan struct{}
+func (*AgentSideConnection).DroppedNotifications() uint64
+func (*AgentSideConnection).Err() error
+func (*AgentSideConnection).SetLogger(l *slog.Logger)
+func (*AgentSideConnection).Wait() error
+func (*CancelRequestNotification).Validate() error
+func (*ClientSideConnection).Close() error
+func (*ClientSideConnection).Connection() *Connection
+func (*ClientSideConnection).Done() <-chan struct{}
+func (*ClientSideConnection).DroppedNotifications() uint64
+func (*ClientSideConnection).Err() error
+func (*ClientSideConnection).SetLogger(l *slog.Logger)
+func (*ClientSideConnection).Wait() error
+func (V).MarshalJSON() ([]byte, error)
+func (*V).UnmarshalJSON(b []byte) error
+func (*V).Validate() error
+func (*VVariant1).UnmarshalJSON(b []byte) error
+func (W).MarshalJSON() ([]byte, error)
+func (*W).UnmarshalJSON(b []byte) error
+func (*W).Validate() error
+func (*WVariant1).UnmarshalJSON(b []byte) error
+-- behaviour_test.go --
+package acp
+
+import (
+	"encoding/json"
+	"slices"
+	"testing"
+)
+
+// The struct variant takes an object with its required keys and the union's
+// shared property; the array variant takes an array.
+func TestInlineVariants(t *testing.T) {
+	var v V
+	if err := json.Unmarshal([]byte(`{"kind":"k","shared":"s","opt":["o"]}`), &v); err != nil {
+		t.Fatal(err)
+	}
+	if v.VVariant1 == nil || v.VVariant1.Kind != "k" || v.VVariant1.Shared != "s" || !slices.Equal(v.VVariant1.Opt, []string{"o"}) {
+		t.Fatalf("object decoded as %+v", v)
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back V
+	if err := json.Unmarshal(b, &back); err != nil || back.VVariant1 == nil || back.VVariant1.Kind != "k" {
+		t.Errorf("object encoded as %s, decoded back as %+v, %v", b, back, err)
+	}
+
+	v = V{}
+	if err := json.Unmarshal([]byte(`["a","b"]`), &v); err != nil {
+		t.Fatal(err)
+	}
+	if v.List == nil || !slices.Equal([]string(*v.List), []string{"a", "b"}) {
+		t.Errorf("array decoded as %+v", v)
+	}
+	if b, err := json.Marshal(v); err != nil || string(b) != `["a","b"]` {
+		t.Errorf("array encoded as %s, %v", b, err)
+	}
+}

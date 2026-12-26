@@ -1,0 +1,22 @@
+# The protocol terms no engine file may hold, one per line, matched as a
+# substring with case folded (row S47 of
+# docs/decisions/0001-MADR-shared-go-stdlib-schema-generator.md, as amended
+# 2026-12-26). TestEngineHasNoProtocol, in engine_test.go, reads this file and
+# sweeps every Go file of the module outside internal/parity/. A line starting
+# with # is a comment.
+acp
+agent
+client
+x-side
+x-method
+x-docs-ignore
+x-deserialize
+json-rpc
+jsonrpc
+rpc
+unstable
+capabilit
+session
+notification
+request
+response
