@@ -19,8 +19,8 @@ This tree holds three kinds of document:
 | :--- | :--- | :--- | :--- |
 | 0001 | MADR | [Share one Go-stdlib schema generator across the fleet, split out of acp-go-sdk2's generator](decisions/0001-MADR-shared-go-stdlib-schema-generator.md) | accepted; rows S47, S48, S49 and SM18 amended through 2026-12-27 |
 | 0001 | PLAN | [Implement the shared Go-stdlib schema generator](decisions/0001-PLAN-shared-go-stdlib-schema-generator.md) | in-progress; P2 final parity 0 FAIL (2026-12-27) |
-| 0003 | MADR | [Make G-mutate runs fast: staged test selection over each mutant's reverse test dependencies, sharded runs, and every FAIL confirmed by the reference method](decisions/0003-MADR-fast-mutation-runs.md) | proposed; no open row, awaits the missing-case review |
-| 0003 | PLAN | [Implement fast G-mutate runs: staged closure selection, sharded runs, confirmed FAILs](decisions/0003-PLAN-fast-mutation-runs.md) | proposed; owner rulings recorded 2026-12-26 |
+| 0003 | MADR | [Make G-mutate runs fast: staged test selection over each mutant's reverse test dependencies, sharded runs, and every FAIL confirmed by the reference method](decisions/0003-MADR-fast-mutation-runs.md) | accepted 2026-12-27; no open row; the missing-case review has run and the owner ruled all 9 cases |
+| 0003 | PLAN | [Implement fast G-mutate runs: staged closure selection, sharded runs, confirmed FAILs](decisions/0003-PLAN-fast-mutation-runs.md) | proposed; awaits the owner's approval; review rulings recorded 2026-12-27; sharded runs wait on an available-dev-hosts host-lock record |
 | 0002 | MADR | [Make plants.py report a plant's position in the file](decisions/0002-MADR-plants-phase-names-file-index.md) | accepted 2026-12-24; rows I1 to I3 decided, no open row |
 | 0002 | PLAN | [Implement: Make plants.py report a plant's position in the file](decisions/0002-PLAN-plants-phase-names-file-index.md) | implemented 2026-12-24 (pass 1: 3 tests red then green, 3 plants caught) |
 

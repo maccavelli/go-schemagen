@@ -1,6 +1,6 @@
 ---
 status: "proposed"
-date: 2026-12-26
+date: 2026-12-27
 associated-madr: "0003-MADR-fast-mutation-runs.md"
 ---
 # Implement fast G-mutate runs: staged closure selection, sharded runs, confirmed FAILs
@@ -9,7 +9,7 @@ Associated MADR: [0003-MADR-fast-mutation-runs.md](0003-MADR-fast-mutation-runs.
 
 ## Grounding Reference
 
-* The MADR above: its decided design (items 1 to 7) and its state table, rows F01 to F41.
+* The MADR above: its decided design (items 1 to 7) and its state table, rows F01 to F47.
 * Row S48 of [0001-MADR-shared-go-stdlib-schema-generator.md](0001-MADR-shared-go-stdlib-schema-generator.md), and the
   G-mutate gate row and the "P2, review fix pass" G-mutate section of
   [0001-PLAN-shared-go-stdlib-schema-generator.md](0001-PLAN-shared-go-stdlib-schema-generator.md).
@@ -21,9 +21,13 @@ Associated MADR: [0003-MADR-fast-mutation-runs.md](0003-MADR-fast-mutation-runs.
 
 * P2 of the 0001 PLAN is committed, so this work does not share a working tree with P2's uncommitted changes. FM1
   starts on its own branch from that commit.
-* The owner has ruled the former open rows (F10, F12, F26, F30, F31, F32) on 2026-12-26. The MADR awaits the
-  missing-case record review, then the owner's acceptance of it and approval of this PLAN; then `proceed` or
+* The owner has ruled the former open rows (F10, F12, F26, F30, F31, F32) on 2026-12-26 and the 9 missing cases of the
+  record review on 2026-12-27. The MADR is `accepted`. This PLAN awaits the owner's approval; then `proceed` or
   `do phase FMn`.
+* **Cross-record dependency (F46):** FM2's sharded evidence run (step 7) and every sharded G-mutate run wait for the
+  available-dev-hosts record `<available-dev-hosts record: host lock that run-heavy honours (number and slug to be
+  assigned in that repository)>` to be accepted and its change to land. FM0, FM1, FM3, FM4 and FM2's steps 1 to 6 and
+  8 do not wait. The execution record cites the record by filename once it exists.
 * The P2 re-run's complete results for the review-fix tree (the 917 re-run sites, reference method) are collected:
   FM2's equivalence check reads them.
 
@@ -57,37 +61,47 @@ operators or to the P2 allow file.
 | F02 | FM2 | `TestStagedRun` (stage 1 and stage 3 kills, marker files) | FM2-02 stop after stage 1 |
 | F03 | FM2 | `TestStagedRun` (`-last ./a`, test-less `e`) | FM2-01, FM2-02 |
 | F04 | FM2 | `TestStagedRun` (package `f`, no dependents' tests) | FM2-02 |
-| F05 | FM2 | `TestClosure` (`-pkgs` subset) | FM2-01 |
-| F06 | FM2 | `TestSites` (existing); `TestClosure` (one `go list` per run) | FM2-01 |
+| F05 | FM2 | `TestClosure` (`-pkgs` subset) | FM2-08 intersection dropped |
+| F06 | FM2 | `TestSites` (existing); `TestClosure` (one `go list` per run) | FM2-09 closure recomputed per mutant |
 | F07 | FM2 | FM2's equivalence run (F21) | FM2-04 |
 | F08 | FM2 | FM2's equivalence run and F22 triage | FM2-04 |
 | F09 | FM2 | `TestStagedRun` (invalid and timeout in stage 1) | FM2-02 |
 | F10 | FM2 | `TestStagedRun` (stage 1 kill, hanging `-last` test); `test_mutate_equiv.py` (the listed site) | FM2-06 remaining stages run after a kill |
-| F11 | FM2 | `TestStagedRun` (deadline used up in stage 2) | FM2-05 per-stage deadline |
-| F12 | FM2 | `TestScaledTimeout` (bound table on the `-timeout` flag; hanging fixture) | FM2-07 flat 20 minutes |
+| F11 | FM2 | `TestStagedRun` (hanging stage 2 or injected context, small-value config; no clock decides) | FM2-05 per-stage deadline |
+| F12 | FM2 | `TestScaledTimeout` (bound table on the `-timeout` flag; small floor and cap from config; hanging fixture) | FM2-07 flat 20 minutes; FM2-11 floor and cap hard-coded |
 | F13 | FM1 | `TestPreflightRefusesFailingTree` | FM1-01 pre-flight skipped |
 | F14 | FM2 | `TestRunAllInterrupted` (`-select=closure`) | FM2-03 stage loop ignores the context |
-| F15 | FM2 | `TestSkip` (`-select=closure`) | FM2-02 |
+| F15 | FM2 | `TestSkip` (`-select=closure`, `-skip` on every stage) | FM2-10 `-skip` left off the stages |
 | F16 | FM1 | `TestProgressLineFormat` | FM1-02 extra field on the progress line |
-| F17 | FM1 | `TestTreeHash` | FM1-03 `.go` files only |
-| F18 | FM1 | `TestListMatchesSites`, `TestOnlyFile` | FM1-04 last line dropped |
-| F19 | FM1 | `TestRun`, `TestOnly` (existing, unchanged) | FM1-01 |
+| F17 | FM1 | `TestTreeHash` (tracked files only; dirty tree refused) | FM1-03 `.go` files only; FM1-32 ignored files hashed; FM1-33 dirty tree not refused |
+| F18 | FM1 | `TestListMatchesSites`, `TestOnlyFile` | FM1-04 last line dropped; FM1-30 `-list` omits a site or runs |
+| F19 | FM1 | `TestRun`, `TestOnly` (existing, unchanged); `TestDefaultSelectModule` | FM1-28 default changed to `closure` |
 | F20 | FM1 | `test_mutate_parity.py` (lift log with `select=closure`) | FM1-05 check removed |
 | F21 | FM2 | `test_mutate_equiv.py`; FM2's equivalence run | FM2-04 candidate kill made a survivor |
 | F22 | FM2 | FM2 step 8 (procedure) | FM2-01 |
 | F23 | FM1 | `test_mutate_shard.py` (incl. `--redeal`, manifest) | FM1-06 remainder dropped; FM1-13 re-deal drops a site |
-| F24 | FM1 | `test_mutate_parity.py` (`--fail-sites`), `test_mutate_merge.py` (`--rerun`) | FM1-07 timeouts left out |
+| F24 | FM1 | `test_mutate_parity.py` (`--fail-sites`), `test_mutate_merge.py` (`--rerun`) | FM1-07 timeouts left out; FM1-31 oldest result wins |
 | F25 | FM1 | `test_mutate_merge.py` | FM1-08 tree hash not compared |
-| F26 | FM2 | `test_mutate_merge.py` (shards differing only in `j` and host) | FM1-08 |
-| F27 | FM1 | `test_mutate_shard.py` (`_windows.go` site) | FM1-06 |
+| F26 | FM2 | `test_mutate_merge.py` (shards differing only in `j`, host and `goos`; another field refused) | FM1-29 only the hash compared |
+| F27 | FM1 | `test_mutate_shard.py` (`_windows.go` site) | FM1-27 constraint check removed |
 | F28 | FM1 | `TestRunUsesOwnCache` | FM1-09 `GOCACHE` not set |
 | F29 | FM1 | `TestMinFreeStops` | FM1-10 checked only at start |
-| F30 | FM3 | `test_mutate_carry.py` | FM3-01 carry keyed on the function only |
+| F30 | FM3 | `test_mutate_carry.py` (incl. subtests, package-level test changes, renames) | FM3-01 function only; FM3-05 subtests not mapped; FM3-06 bodies only; FM3-07 renames ignored |
 | F31 | FM0, FM3 | FM0's measured count; if built, `test_mutate_cover.py` | FM3-02 site with no profile entry skipped |
 | F32 | FM3 | `test_mutate_parity.py` (`--confirm-sites`) | FM3-03 paritygen-only kills dropped from the listing |
 | F33 to F39 | none | rejected, unchanged or out of scope | none |
-| F40 | FM1 | `test_mutate_run_shard.py`; `test_mutate_merge.py` (missing chunk) | FM1-11 missing chunk ignored; FM1-14 driver stops after a failed chunk |
-| F41 | FM1 | `test_mutate_merge.py` (anomalous invalid rate); `test_mutate_shard.py` (`--redeal`) | FM1-12 flag check removed; FM1-13 |
+| F40 | FM1 | `test_mutate_run_shard.py`; `test_mutate_merge.py` (missing chunk, stale `running` chunk) | FM1-11 missing chunk ignored; FM1-14 driver stops after a failed chunk |
+| F41 | FM1 | `test_mutate_merge.py` (anomalous invalid rate, boundary cases); `test_mutate_shard.py` (`--redeal`) | FM1-12 flag check removed; FM1-13; FM1-24 5-result minimum removed; FM1-25 3-invalid minimum removed; FM1-26 1 % floor removed |
+| F42 | FM2 | `test_mutate_equiv.py` (reference tree not proven equal is refused) | FM2-12 tree check removed |
+| F43 | FM1 | `test_mutate_merge.py` (`goos` exempt, `go=` required); `test_mutate_shard.py` (Go version check before launch) | FM1-15 `goos` compared; FM1-16 `go=` not compared; FM1-17 launch check removed |
+| F44 | FM1, FM3 | `test_check_goos_tests.py` (scan gate); `test_mutate_parity.py` (`--gated-sites`) | FM1-18 scan ignores GOOS conditions; FM3-04 listing drops OS-gated kills |
+| F45 | FM1 | `test_mutate_run_shard.py` (detach, pid, heartbeat, lock) on three operating systems; `test_mutate_merge.py` (stale `running`) | FM1-19 no heartbeat or pid; FM1-20 lock not taken |
+| F46 | none | cross-record dependency; FM2 step 7 checks the record is cited | none |
+| F47 | FM1 | `test_mutate_merge.py` (origin, `--carried`, `--rerun`, superseding manifest); `test_mutate_shard.py` (`--redeal` manifest) | FM1-21 carried input merged unflagged; FM1-22 old manifest still required; FM1-23 decided sites not returned |
+
+One plant per row (owner ruling 2026-12-27, case 8): every decided row that has a test also has a plant that breaks
+that row's own clause, so no row's test is covered only by another row's plant. The plants are FM1-01 to FM1-33
+(FM1-01 to FM1-14 as before, FM1-15 to FM1-33 added by the review), FM2-01 to FM2-12 and FM3-01 to FM3-07.
 
 Each plant is an entry in `testdata/plants.json` (an anchor, a replacement, the command and the expected FAIL text),
 written with the code it plants into, and run by `python3 scripts/plants.py --phase FMn`. A plant is never applied
@@ -120,27 +134,37 @@ to the working tree; `plants.py` works on a scratch copy.
 
 1. Red first for each FM1 row: write the tests in the map, run them, and record each failure.
 2. `-list` and `-only-file` (F18).
-3. Tree hash and the method line; the JSON `method` object and `stage` field (always 0 in this phase) (F16, F17).
+3. Tree hash over `git ls-files` content, refusing a dirty tracked tree; the method line; the JSON `method` object,
+   `stage` field (always 0 in this phase) and each result's `goos` and origin (F16, F17, F44, F47). The `-timeout`
+   cap and the new `-timeout-floor` become config fields now, defaults 20m and 2m (F12; the scaling lands in FM2).
 4. Pre-flight under `-select=module`: one unmutated `go test` of `-pkgs` with the run's flags before any mutant;
    refuse on failure (F13). It runs with the per-run `GOCACHE` (F28), which it warms.
 5. Free-space guard through a seam that tests can replace: `freespace_unix.go` (`syscall.Statfs`) and
    `freespace_windows.go` (`GetDiskFreeSpaceExW` through `syscall.NewLazyDLL`), standard library only (F29).
-6. `scripts/mutate_shard.py` (F23, F27; the manifest and `--redeal` of F40 and F41), `scripts/mutate_merge.py` (F25,
-   F24's `--rerun`; the missing-chunk check of F40 and the anomalous-invalid-rate flag of F41),
-   `scripts/mutate_run_shard.py` (F40: one detached process per host that runs every chunk of that host in order and
-   writes a status file per chunk), each with its test file; the Python ignore rules already exist in `.gitignore`.
-   The detached start is the host's own mechanism, recorded in FM2's evidence run; the driver itself holds no
-   connection.
+6. `scripts/mutate_shard.py` (F23, F27; the manifest, the Go-version check before launch of F43, and `--redeal`
+   with a superseding manifest of F40, F41 and F47), `scripts/mutate_merge.py` (F25, F26's `goos` exemption and F43's
+   `go=` check, `--rerun`, `--carried` and origin fields of F24 and F47; the missing-chunk and stale-`running` checks
+   of F40 and F45 and the anomalous-invalid-rate flag of F41 with its ruled thresholds),
+   `scripts/mutate_run_shard.py` (F40, F45: one process per host that detaches itself, holds the host lock, writes
+   `driver.pid`, a heartbeat and a status file per chunk, and runs every chunk in order), each with its test file;
+   the Python ignore rules already exist in `.gitignore`. Detaching: POSIX `start_new_session` with `caffeinate` or
+   `systemd-inhibit`; Windows breakaway flags with a one-shot `schtasks` fallback. The driver runs in its own
+   directory, not in `run-on-host`'s work root, which `run-on-host` deletes when the launcher returns. The lock is a
+   documented lock file behind a seam; the `run-heavy` side is F46's record, not built here.
+6a. `scripts/check_goos_tests.py` and `test_check_goos_tests.py`: the scan gate for GOOS conditions in `_test.go`
+   files against `testdata/goos-gated-tests.txt`, seeded with the three known tests (F44). Wired into `make
+   test-scripts`.
 7. `scripts/mutate_parity.py`: `--fail-sites FILE`, and the lift-method check (F20, F24); new cases in
    `scripts/test_mutate_parity.py`.
-8. Plants FM1-01 to FM1-14 in `testdata/plants.json`; run `python3 scripts/plants.py --phase FM1`.
+8. Plants FM1-01 to FM1-33 in `testdata/plants.json`; run `python3 scripts/plants.py --phase FM1`.
 
 **Files:** in `internal/mutate/`, `main.go`, `exec.go`, `freespace_unix.go`, `freespace_windows.go` and
 `mutate_test.go`; in `scripts/`, `mutate_shard.py`, `test_mutate_shard.py`, `mutate_merge.py`,
-`test_mutate_merge.py`, `mutate_run_shard.py`, `test_mutate_run_shard.py`, `mutate_parity.py` and
-`test_mutate_parity.py`; `testdata/plants.json`.
-**Exit:** no blocker; F13, F16 to F20, F23 to F25, F27 to F29, F40 and F41 each tested, red then green; plants
-FM1-01 to FM1-14 caught; `TestRun` and `TestOnly` unchanged and passing.
+`test_mutate_merge.py`, `mutate_run_shard.py`, `test_mutate_run_shard.py`, `check_goos_tests.py`,
+`test_check_goos_tests.py`, `mutate_parity.py` and `test_mutate_parity.py`; `testdata/goos-gated-tests.txt`;
+`testdata/plants.json`.
+**Exit:** no blocker; F13, F16 to F20, F23 to F25, F27 to F29, F40, F41 and F43 to F45 and F47 each tested, red then
+green; plants FM1-01 to FM1-33 caught; `TestRun` and `TestOnly` unchanged and passing.
 
 **Gates:**
 
@@ -148,7 +172,7 @@ FM1-01 to FM1-14 caught; `TestRun` and `TestOnly` unchanged and passing.
 | :--- | :--- | :--- |
 | pre-add | `make pre-add-check` through `run-heavy` | this macOS machine |
 | package tests | `go test -count=1 ./internal/mutate` (single package) | this macOS machine |
-| scripts | `make test-scripts`; on Windows `make PYTHON=python test-scripts` through `run-on-host --host <h>` | this macOS machine; one Windows laptop |
+| scripts | `make test-scripts` (includes the GOOS scan gate); on Windows `make PYTHON=python test-scripts` through `run-on-host --host <h>`; on the Linux host through `run-on-host --host <linux-host>` (F45's detach test runs on each of the three operating systems) | this macOS machine; one Windows laptop; the Linux host |
 | race | `GOMAXPROCS=2 go test -race -count=50 -run '^TestMinFreeStops$' ./internal/mutate`, then the same for `^TestPreflightRefusesFailingTree$`, each through `run-heavy` | this macOS machine |
 | plants | `python3 scripts/plants.py --phase FM1` through `run-heavy` | this macOS machine |
 | Windows build | `make PYTHON=python ci-local` through `run-on-host --host <h> --race` (the Windows free-space file compiles and its test runs) | one Windows laptop |
@@ -166,18 +190,24 @@ FM1-01 to FM1-14 caught; `TestRun` and `TestOnly` unchanged and passing.
    `-pkgs` (F01, F05, F06).
 4. `-select=closure` and `-last`: the stage loop, one deadline per mutant, per-stage classification, `stage` in the
    report (F02 to F04, F09, F11, F14, F15), F10 (stage kill counts as killed, listed by `mutate_equiv.py`) and F12
-   (scaled per-stage timeout, 2 to 20 minutes).
-5. `scripts/mutate_equiv.py` and its test (F21).
-6. Plants FM2-01 to FM2-07; run `python3 scripts/plants.py --phase FM2`.
-7. **Evidence run.** On a scratch snapshot of the review-fix tree (the P2 re-run's tree, its Go files byte-equal):
+   (scaled per-stage timeout clamped to the config's floor and cap, default 2 to 20 minutes). Tests use small values
+   (floor and cap of a few seconds) and a hanging fixture stage or an injected context, so `TestStagedRun` under
+   `-race -count=50` fits run-heavy's 7,200 s cap and no wall clock decides (F11).
+5. `scripts/mutate_equiv.py` and its test (F21), with `--reference-commit` and the tree-equality refusal (F42).
+6. Plants FM2-01 to FM2-12; run `python3 scripts/plants.py --phase FM2`.
+7. **Evidence run.** First check that the available-dev-hosts record of F46 is accepted, its host lock has landed
+   and the execution record cites it by filename; if not, stop here and report (the run waits; steps 1 to 6 and 8's
+   equivalence on an unsharded run do not). On a scratch snapshot of the review-fix tree (the P2 re-run's tree, its Go files byte-equal):
    `-list` the 3,015 sites, `mutate_shard.py` them over the four hosts of the F26 ruling, with weights from FM0's
-   `paritygen` times, run as `mutate_run_shard.py` started detached on each host (F40); a host flagged by
+   `paritygen` times, after `mutate_shard.py` has checked that every host has the same Go version (F43), run as
+   `mutate_run_shard.py`, which detaches itself and holds the host lock on each host (F40, F45); a host flagged by
    `mutate_merge.py` (F41) is pulled and its undecided sites re-dealt with `mutate_shard.py --redeal`. Run each shard as `go run ./internal/mutate -select=closure -last
    ./internal/parity/cmd/paritygen -seed 1 -j <host's> -timeout 20m -dir . -skip "^TestGeneratedFilesUpToDate$"
    -only-file <shard>`, through `run-on-host --host <h> --timeout <s>`, one per host. Merge them with
    `mutate_merge.py`. Before the full shards, run a `-j` sweep on each host: a fixed 60-site sample at a quarter, a
    half, three quarters and all of the CPU count. Record mutants per hour; the best `-j` is that host's.
-8. **Equivalence.** `mutate_equiv.py --reference <the P2 re-run's merged log for the 917 sites> --candidate <the
+8. **Equivalence.** `mutate_equiv.py --reference-commit <the commit the P2 re-run ran at, recorded in the execution
+   record> --reference <the P2 re-run's merged log for the 917 sites> --candidate <the
    merged staged log>`. For each FAIL (a reference kill lost), run F22: re-run that site with `-select=module -j 1`
    on `<bench-host>`. A site that kills again is a blocker: stop, and report to the owner with the site, both
    outcomes and the failed tests. A site that does not kill again is recorded as a load failure. Also record every
@@ -187,7 +217,7 @@ FM1-01 to FM1-14 caught; `TestRun` and `TestOnly` unchanged and passing.
 
 **Files:** in `internal/mutate/`, `closure.go`, `main.go`, `exec.go`, `mutate_test.go` and the fixtures under
 `testdata/`; `scripts/mutate_equiv.py` and `scripts/test_mutate_equiv.py`; `testdata/plants.json`.
-**Exit:** no blocker; F01 to F12, F14, F15 and F21 tested; plants caught; equivalence exits 0, or
+**Exit:** no blocker; F01 to F12, F14, F15, F21 and F42 tested; plants caught; equivalence exits 0, or
 every lost kill was triaged under F22 and none reproduced; wall time recorded.
 
 **Gates:**
@@ -196,7 +226,7 @@ every lost kill was triaged under F22 and none reproduced; wall time recorded.
 | :--- | :--- | :--- |
 | pre-add | `make pre-add-check` through `run-heavy` | this macOS machine |
 | package tests | `go test -count=1 ./internal/mutate` | this macOS machine |
-| race | `GOMAXPROCS=2 go test -race -count=50 -run '^TestStagedRun$' ./internal/mutate`, then the same for `^TestRunAllInterrupted$`, each through `run-heavy`; the same on the Linux host through `run-on-host --host <linux-host> --race` before any push (a lower count if 50 does not fit the host's cap) | this macOS machine; the Linux host |
+| race | `GOMAXPROCS=2 go test -race -count=50 -run '^TestStagedRun$' ./internal/mutate` (small-value floor and cap, F12), then the same for `^TestRunAllInterrupted$`, each through `run-heavy`; the same on the Linux host through `run-on-host --host <linux-host> --race` before any push (a lower count if 50 does not fit the host's cap) | this macOS machine; the Linux host |
 | plants | `python3 scripts/plants.py --phase FM2` through `run-heavy` | this macOS machine |
 | three operating systems | `make ci-local` through `run-heavy`; `make PYTHON=python ci-local` through `run-on-host --host <h> --race`; `make ci-local` through `run-on-host --host <linux-host> --race`; once, before a push | each |
 | evidence | step 7, one shard per host through `run-on-host --host <h>` | the four hosts (F26) |
@@ -207,7 +237,10 @@ every lost kill was triaged under F22 and none reproduced; wall time recorded.
 **Steps**, each red first with its plant:
 
 1. F30: `scripts/mutate_carry.py` (from the P2 session's `carry.py`, with the killing-test check) and
-   `test_mutate_carry.py`. It writes the carried log and the `-only-file` of sites to re-run. Plant FM3-01.
+   `test_mutate_carry.py`. A subtest name maps to its top-level test; a carry is re-run when the killing test's
+   package changed in any `_test.go` or `testdata` file, and on any rename or move. It writes the carried log (origin
+   marked, merged only through `--carried`, F47) and the `-only-file` of sites to re-run. Plants FM3-01, FM3-05 to
+   FM3-07.
 2. F31: only if FM0's count meets the owner's 10 % bar: `scripts/mutate_cover.py` (profile and
    `-list` in; an `-only-file` of covered sites out, plus `uncovered` progress lines for `mutate_merge.py`), and
    `test_mutate_cover.py`; `mutate_parity.py` and `mutate_merge.py` accept the fifth outcome `uncovered`, and
@@ -215,10 +248,13 @@ every lost kill was triaged under F22 and none reproduced; wall time recorded.
    reason.
 3. F32: `mutate_parity.py --confirm-sites FILE` lists the gated split kills whose failing tests all sit in the
    `-last` stage, to re-run with `-select=module` at `-j 1`; a case in `test_mutate_parity.py`. Plant FM3-03.
+4. F44: `mutate_parity.py --gated-sites FILE` lists the split kills made off Windows whose failing tests are all
+   OS-gated (names from `testdata/goos-gated-tests.txt`), to be re-run once on the Windows reference host with
+   `-select=module`; cases in `test_mutate_parity.py`. Plant FM3-04.
 
 **Files:** as the ruled steps name; `testdata/plants.json` (phase FM3).
-**Exit:** no blocker; F30 and F32 tested, F31 tested or struck on FM0's measurement; plants FM3-01 to FM3-03
-caught (FM3-02 only if built); a struck step is recorded in the execution record with its measurement.
+**Exit:** no blocker; F30, F32 and F44's listing tested, F31 tested or struck on FM0's measurement; plants FM3-01 to
+FM3-07 caught (FM3-02 only if built); a struck step is recorded in the execution record with its measurement.
 **Gates:** FM1's gates for the scripts changed; G-plants `--phase FM3`.
 
 ## Phase FM4: records and docs
@@ -267,8 +303,8 @@ any push.
 
 ## Execution Record
 
-Not started. The MADR is `proposed` with no open row; it awaits the missing-case record review before acceptance.
-This PLAN stays `proposed`.
+Not started. The MADR is `accepted` (2026-12-27) with no open row, after the missing-case record review. This PLAN
+stays `proposed`, awaiting the owner's approval.
 
 ### Amendment 2026-12-26 (owner rulings and P2-run lessons)
 
@@ -279,3 +315,21 @@ This PLAN stays `proposed`.
   from the P2 relaunch. They add `scripts/mutate_run_shard.py` and plants FM1-11 to FM1-14 to FM1, and FM2's evidence
   run uses them.
 * FM3 now builds F30 and F32 outright and F31 conditionally; F26 and F12 amend S48 in FM4.
+
+### Amendment 2026-12-27 (missing-case review: 9 cases ruled)
+
+* Owner rulings, recorded verbatim in the MADR's "Owner rulings (2026-12-27, missing-case review)": case 1 "Tracked
+  files only (Recommended)"; case 2 "Allow any OS, require same Go (Recommended)"; case 3 "List and re-check them
+  (Recommended)"; case 4 "Driver detaches itself, holds a host lock (Recommended)"; case 5 "Every result records its
+  origin (Recommended)"; case 6 "Floor and cap become settings (Recommended)"; case 7 "≥3 invalids and >3x max(pooled,
+  1%) (Recommended)"; case 8 "One plant per row (Recommended)"; case 9 "Re-run on any test-side change (Recommended)".
+* MADR rows amended: F05, F06, F11, F12, F15, F17, F18, F19, F24, F25, F26, F27, F30, F40, F41. Rows added: F42 (equiv
+  refuses an unproven reference tree), F43 (`goos` exempt, same Go), F44 (OS-gated tests), F45 (self-detaching driver,
+  host lock, heartbeat), F46 (cross-record dependency), F47 (origins, flagged inputs, superseding manifest).
+* New tool: `scripts/check_goos_tests.py` with `testdata/goos-gated-tests.txt`. New flags: `-timeout-floor`,
+  `mutate_equiv.py --reference-commit`, `mutate_merge.py --carried`, `mutate_parity.py --gated-sites`.
+* New plants: FM1-15 to FM1-33, FM2-08 to FM2-12, FM3-04 to FM3-07 (FM1-01 to FM1-14, FM2-01 to FM2-07 and FM3-01 to
+  FM3-03 unchanged except where a row now names its own plant).
+* Cross-record order: F46's available-dev-hosts record (host lock honoured by `run-heavy`) is written and accepted in
+  that repository first. FM1's driver side builds against its documented lock file; FM2 step 7 and every sharded run
+  wait for it.
