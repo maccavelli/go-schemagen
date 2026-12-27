@@ -106,13 +106,6 @@ func enumConsts(f *GoFile, t *model.Type) {
 	f.Add(ConstDecl(true, specs...))
 }
 
-// closedEnumDoc is the doc paragraph of a closed enumeration's type.
-var closedEnumDoc = []string{
-	"Its values are the constants below: Validate, and every message the SDK sends,",
-	"refuses another. One received is kept as it was, or read as absent where the",
-	"schema lets a malformed value default.",
-}
-
 // emitKnown emits known, which reports whether a closed enumeration's value is
 // one of its constants (0049-PLAN-surface-fixes.md, phase 3).
 func emitKnown(f *GoFile, t *model.Type) {
@@ -208,9 +201,9 @@ func SchemaDef(f *GoFile, t *model.Type) {
 	if t.Kind != model.KindUnion {
 		doc := typeDoc(name, defPlace(t), t.Doc)
 		if closed {
-			// A closed enumeration's values are checked on what is sent
-			// (0049-PLAN-surface-fixes.md, phase 3).
-			doc = append(append(doc, ""), closedEnumDoc...)
+			// A closed enumeration's doc says how its values are checked, in
+			// the file's text (0049-PLAN-surface-fixes.md, phase 3; SM18).
+			doc = append(append(doc, ""), f.text.closedEnum()...)
 		}
 		f.Comment(f.WithNotice(doc, defPlace(t), t.Deprecation)...)
 	}
@@ -636,7 +629,7 @@ func emitObjectUnmarshal(f *GoFile, name, place string, fields, defaults, lenien
 // orderedMarshal ends a MarshalJSON whose struct keeps key orders: with no
 // order set it encodes the alias a as before; otherwise it writes each map
 // whose key the encoding holds in its order, through orderedObject
-// (0022-MADR-keep-elicitation-property-order-before-v1-15-0.md).
+// (upstream 0022-MADR).
 func orderedMarshal(f *GoFile, orders []*model.KeyOrder) []ast.Stmt {
 	f.Uses[helperOrderedObject] = true
 	marshal := func(x ast.Expr) *ast.CallExpr { return Call(f.Qual(PkgJSON, "Marshal"), x) }
@@ -1313,7 +1306,7 @@ func unionValidateBody(f *GoFile, t *model.Type, variants []*model.Variant) []as
 
 // addValidate adds Validate, which checks with the receiving host's rule for
 // absolute paths, and validate, which takes the rule and holds the body, so
-// the SDK can check what it sends with the portable rule
+// code that encodes a value can check it with the portable rule
 // (0015-MADR-validate-absolute-protocol-paths.md, A4). place names where
 // the type's schema sits, for Validate's doc.
 func addValidate(f *GoFile, recv, name, place string, body ...ast.Stmt) {
@@ -1590,11 +1583,12 @@ func Union(f *GoFile, t *model.Type) {
 		st.Add(StructField(vi.FieldName, Star(f.TypeName(vi.TypeName)), "-"))
 	}
 	if t.HasUnknown {
-		doc := fmt.Sprintf("Unknown holds a payload whose %q names no variant this SDK knows, as it was received.", t.DiscKey)
+		// The words after "names no variant" are the file's text (SM18).
+		doc := fmt.Sprintf("Unknown holds a payload whose %q names no variant %s, as it was received.", t.DiscKey, f.text.unknown())
 		if slices.ContainsFunc(t.Variants, func(vi *model.Variant) bool { return vi.Fallback }) {
 			// A payload the key-less variant takes is not kept here
 			// (0049-PLAN-surface-fixes.md, phase 1, deviation 2).
-			doc = fmt.Sprintf("Unknown holds a payload whose %q names no variant this SDK knows and that does", t.DiscKey)
+			doc = fmt.Sprintf("Unknown holds a payload whose %q names no variant %s and that does", t.DiscKey, f.text.unknown())
 			st.Comment(doc, "not decode as the variant the schema means without it, as it was received.")
 		} else {
 			st.Comment(doc)

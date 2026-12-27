@@ -31,7 +31,7 @@ const (
 	// unknownKind and for a plug-in's code (upstream 0050-PLAN, phase 1, D1).
 	HelperUnknownString = "unknownString"
 	// The helpers of a key-order rule
-	// (0022-MADR-keep-elicitation-property-order-before-v1-15-0.md).
+	// (upstream 0022-MADR).
 	helperKeyOrder      = "keyOrder"
 	helperOrderedObject = "orderedObject"
 	// helperValidation is validate's parameter, which the runtime file
@@ -153,7 +153,7 @@ func emitValidationType(f *GoFile) {
 //
 // which returns the keys of the JSON object raw in the order they appear, each
 // once at its first appearance, or nil when raw is empty, null, or not an
-// object (0022-MADR-keep-elicitation-property-order-before-v1-15-0.md).
+// object (upstream 0022-MADR).
 func emitKeyOrder(f *GoFile) {
 	delim := Call(f.Qual(PkgJSON, "Delim"), &ast.BasicLit{Kind: token.CHAR, Value: "'{'"})
 	strs := func() ast.Expr { return SliceOf(ID("string")) }
@@ -186,7 +186,7 @@ func emitKeyOrder(f *GoFile) {
 //
 // which encodes m as a JSON object whose keys are the names of order that m
 // holds, in that order and each once, then m's other keys, sorted
-// (0022-MADR-keep-elicitation-property-order-before-v1-15-0.md).
+// (upstream 0022-MADR).
 func emitOrderedObject(f *GoFile) {
 	marshal := func(x ast.Expr) *ast.CallExpr { return Call(f.Qual(PkgJSON, "Marshal"), x) }
 	add := func(x ast.Expr) ast.Stmt {
@@ -525,7 +525,7 @@ func emitRequireKeys(f *GoFile) {
 // not a non-empty string. Hand-written helpers.go calls it too
 // (0049-PLAN-surface-fixes.md, phase 4, deviation 4). It reads through
 // unknownString, which an id needs without the fallback
-// (0050-PLAN-auth-method-ids-and-the-prompt-result-for-issue-14.md, phase 1).
+// (upstream 0050-PLAN, phase 1).
 func emitUnknownKind(f *GoFile) {
 	fn := Function(HelperUnknownKind,
 		FuncType([]*ast.Field{Param("b", f.Qual(PkgJSON, "RawMessage")), Param("key", ID("string"))}, Param("", ID("string"))),
@@ -547,7 +547,7 @@ func emitUnknownKind(f *GoFile) {
 // which reads key of the JSON object b as unknownKind does, and reports
 // whether its value is a JSON string, the empty string included. An id is
 // read so: one that is absent, or not a string, names nothing
-// (0050-MADR-auth-method-ids-and-the-prompt-result-for-issue-14.md, D1).
+// (upstream 0050-MADR, D1).
 func emitUnknownString(f *GoFile) {
 	unmarshal := func(src ast.Expr, dst string) ast.Stmt {
 		return Define(Exprs(ID("err")), Call(f.Qual(PkgJSON, "Unmarshal"), src, Addr(ID(dst))))

@@ -360,7 +360,11 @@ func TestRunAllInterrupted(t *testing.T) {
 			connected <- c
 		}
 	}()
-	cfg := config{dir: dir, pkgs: "./...", timeout: "2m", wait: 2 * time.Minute, jobs: 1}
+	// The mutant's go test timeout and the wait for its go command are far
+	// above any outer timeout, so only cancellation can end the mutant before
+	// the test binary's own timeout does; a runAll that ignores cancellation
+	// hangs, or reports a timeout, and fails.
+	cfg := config{dir: dir, pkgs: "./...", timeout: "24h", wait: 24 * time.Hour, jobs: 1}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan []result, 1)
@@ -380,6 +384,9 @@ func TestRunAllInterrupted(t *testing.T) {
 	// command was ended.
 	if err := conn.Close(); err != nil {
 		t.Error(err)
+	}
+	if out[0].Outcome == timedOut {
+		t.Errorf("the first mutant ended on its deadline, not on cancellation: %+v", out[0])
 	}
 	if out[1].File != "" {
 		t.Errorf("the second mutant ran after the context ended: %+v", out[1])

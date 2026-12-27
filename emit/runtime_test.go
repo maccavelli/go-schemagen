@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/maccavelli/go-schemagen/enginetest"
+	"github.com/maccavelli/go-schemagen/load"
 	"github.com/maccavelli/go-schemagen/model"
 )
 
@@ -166,6 +167,77 @@ func TestTextOfAFile(t *testing.T) {
 	}
 	if !strings.Contains(string(def), "// is an absent one.\n") {
 		t.Errorf("the default helper doc is missing:\n%s", def)
+	}
+}
+
+// prose returns the comment text of src, its comment lines joined by spaces,
+// so a check does not depend on where a sentence wraps.
+func prose(src []byte) string {
+	var words []string
+	for line := range strings.Lines(string(src)) {
+		if text, ok := strings.CutPrefix(strings.TrimSpace(line), "//"); ok {
+			words = append(words, strings.Fields(text)...)
+		}
+	}
+	return strings.Join(words, " ")
+}
+
+// TestTextOfTypeDocs pins SM18's type docs (as amended 2026-12-26): a closed
+// enumeration's doc paragraph and a union's Unknown doc, in both its forms,
+// are the file's text, the engine's neutral wording by default.
+func TestTextOfTypeDocs(t *testing.T) {
+	t.Parallel()
+	const defs = `{"Closed":{"type":"string","enum":["a","b"]},` +
+		`"U":{"anyOf":[{"title":"A","type":"object","properties":{"k":{"const":"a","type":"string"}},"required":["k"]},` +
+		`{"title":"Plain","type":"object","description":"Any other kind decodes as Plain.","properties":{"k":{"type":"string"},"x":{"type":"string"}},"required":["x"]}]}}`
+	s, err := load.ParseSchema([]byte(`{"$defs":`+defs+`}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fallback := &model.Plugin{Rules: model.Rules{KeyLessFallbacks: []model.FallbackRule{{Definition: "U", Source: "Any other kind decodes as Plain."}}}}
+	mine := Text{ClosedEnum: []string{"Closed values are the plug-in's."}, Unknown: "the plug-in knows"}
+	for _, tt := range []struct {
+		name   string
+		plugin *model.Plugin
+		text   Text
+		want   []string
+	}{
+		{"default", nil, Text{}, []string{
+			"Its values are the constants below: Validate refuses another. One received is kept as it was, or read as absent where the schema lets a malformed value default.",
+			`Unknown holds a payload whose "k" names no variant this package declares, as it was received.`,
+		}},
+		{"default, with a key-less fallback", fallback, Text{}, []string{
+			`Unknown holds a payload whose "k" names no variant this package declares and that does not decode as the variant the schema means without it, as it was received.`,
+		}},
+		{"a plug-in's", nil, mine, []string{
+			"Closed values are the plug-in's.",
+			`Unknown holds a payload whose "k" names no variant the plug-in knows, as it was received.`,
+		}},
+		{"a plug-in's, with a key-less fallback", fallback, mine, []string{
+			`Unknown holds a payload whose "k" names no variant the plug-in knows and that does not decode`,
+		}},
+	} {
+		m, err := model.Build(model.Input{Schema: s, Plugin: tt.plugin})
+		if err != nil {
+			t.Fatalf("%s: %v", tt.name, err)
+		}
+		f := NewFile()
+		f.SetText(tt.text)
+		TypeDecls(f, m)
+		DecodeHelpers(f, m)
+		src, err := RenderFile(f, runtimeLayout)
+		if err != nil {
+			t.Fatalf("%s: %v", tt.name, err)
+		}
+		got := prose(src)
+		for _, want := range tt.want {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s: the docs lack %q:\n%s", tt.name, want, got)
+			}
+		}
+		if tt.text.ClosedEnum != nil && strings.Contains(got, "Validate refuses another") {
+			t.Errorf("%s: the default closed-enum paragraph is kept beside the plug-in's:\n%s", tt.name, got)
+		}
 	}
 }
 

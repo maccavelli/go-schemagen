@@ -44,11 +44,12 @@ func TestUnionCycleNoIndirectionFails(t *testing.T) {
 }
 
 // TestUnionCycleIndirection pins row S49's other half: a union that reaches
-// itself only through an array item or a property builds.
+// itself only through an array item, a map value or a property builds.
 func TestUnionCycleIndirection(t *testing.T) {
 	t.Parallel()
 	for _, defs := range []string{
 		`{"A":{"oneOf":[{"type":"array","title":"list","items":{"$ref":"#/$defs/A"}},{"type":"string","title":"s"}]}}`,
+		`{"A":{"oneOf":[{"type":"object","title":"index","additionalProperties":{"$ref":"#/$defs/A"}},{"type":"string","title":"s"}]}}`,
 		`{"A":{"oneOf":[{"$ref":"#/$defs/O"},{"type":"string","title":"s"}]},` +
 			`"O":{"type":"object","properties":{"next":{"$ref":"#/$defs/A"}},"required":["next"]}}`,
 	} {

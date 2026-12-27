@@ -167,7 +167,7 @@ func TestRenderLayout(t *testing.T) {
 			// deviation 4).
 			name: "imports of another module follow the standard library's after a blank line",
 			build: func(f *GoFile) {
-				f.SetRoot("example.com/sdk", "widgets", nil)
+				f.SetRoot("example.com/lib", "widgets", nil)
 				f.Add(Function("F", FuncType([]*ast.Field{Param("v", f.rootName("Value")), Param("o", f.Qual("example.com/a/other", "T"))},
 					Param("", ID("error"))),
 					Ret(Call(f.Qual("errors", "New"), Call(f.Qual("strings", "ToUpper"), Str("x"))))))
@@ -179,7 +179,7 @@ func TestRenderLayout(t *testing.T) {
 				"\t\"strings\"",
 				"",
 				"\t\"example.com/a/other\"",
-				"\twidgets \"example.com/sdk\"",
+				"\twidgets \"example.com/lib\"",
 				")",
 				"",
 				"func F(v widgets.Value, o other.T) error {",
@@ -193,7 +193,7 @@ func TestRenderLayout(t *testing.T) {
 			// before a spec that starts at its name.
 			name: "a named import of another module alone after the standard library's",
 			build: func(f *GoFile) {
-				f.SetRoot("example.com/sdk", "widgets", nil)
+				f.SetRoot("example.com/lib", "widgets", nil)
 				f.Add(Function("F", FuncType([]*ast.Field{Param("v", f.rootName("Value"))}, Param("", ID("error"))),
 					Ret(Call(f.Qual("errors", "New"), Call(f.Qual("strings", "ToUpper"), Str("x"))))))
 			},
@@ -203,7 +203,7 @@ func TestRenderLayout(t *testing.T) {
 				"\t\"errors\"",
 				"\t\"strings\"",
 				"",
-				"\twidgets \"example.com/sdk\"",
+				"\twidgets \"example.com/lib\"",
 				")",
 				"",
 				"func F(v widgets.Value) error {",

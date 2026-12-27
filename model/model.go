@@ -124,7 +124,7 @@ type Type struct {
 	// G2).
 	KeepExtra bool
 	// KeyOrders are a KindObject's typed maps whose key order a protocol-table
-	// rule keeps (0022-MADR-keep-elicitation-property-order-before-v1-15-0.md).
+	// rule keeps (upstream 0022-MADR).
 	KeyOrders []*KeyOrder
 	// Underlying is the Go type of a KindPrimitive.
 	Underlying *TypeRef
@@ -1718,7 +1718,7 @@ type KeyOrder struct {
 // one whose property is not a typed map field of a struct, whose struct has
 // flattened members or keeps extra keys, or whose field name the struct
 // already has, is refused
-// (0022-MADR-keep-elicitation-property-order-before-v1-15-0.md).
+// (upstream 0022-MADR).
 func (m *Model) resolveKeyOrders(r *rules) error {
 	for _, rule := range r.table.KeyOrders {
 		t, def := m.Type(rule.Definition), m.schema.Defs[rule.Definition]

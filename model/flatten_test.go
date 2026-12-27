@@ -24,7 +24,7 @@ const flatDefs = `{
   {"type":"object","allOf":[{"$ref":"#/$defs/B"}],"properties":{"s":{"const":"idle","type":"string"}},"required":["s"]},
   {"type":"object","properties":{"s":{"const":"run","type":"string"}},"required":["s"]}%S]}}`
 
-// flatE is ErrorStopReason, whose error is lenient, as every gated property
+// flatE is an object whose error is lenient, as every gated property
 // must be (row S32).
 const flatE = `{"type":"object","properties":{"err":{"type":["string","null"],"x-default-on-error":true}}}`
 

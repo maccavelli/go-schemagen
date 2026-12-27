@@ -1,6 +1,6 @@
 ---
 status: "in-progress"
-date: 2026-12-26
+date: 2026-12-27
 associated-madr: "0001-MADR-shared-go-stdlib-schema-generator.md"
 ---
 # Implement the shared Go-stdlib schema generator
@@ -238,8 +238,10 @@ says. They are carried by the follow-on records.
 | S47, SM01–SM12 | P2 | the tests and plants of the MADR's "Plug-in seam" table (added 2026-12-23) | as the table states |
 | SM13 | P2 | `model.TestUnionSignatures`; the four lifted cases that build such unions (added 2026-12-23, P2 pass 3) | P2-23, shared with S3 |
 | S48 | P2, and every phase that runs G-mutate | `scripts/test_mutate_parity.py` (added 2026-12-23, P2 pass 3) | a split kill turned into a survivor in a copy of the log: `mutate_parity.py` prints a FAIL line naming the site |
-| S47 (amended 2026-12-26) | P2 | `TestEngineHasNoProtocol`, the substring sweep over every Go file outside `internal/parity/` | a protocol term planted in an engine file (P2-20, redefined) |
-| S49 | P2 | `model.TestUnionCycleNoIndirectionFails`, `model.TestUnionCycleIndirection` (added 2026-12-26) | the union-cycle check returns nil (P2-24) |
+| S47 (amended 2026-12-26) | P2 | `TestEngineHasNoProtocol`, the substring sweep over every Go file outside `internal/parity/`; *(review fix pass 2)* with word rules, and `TestTermRules` | a protocol term planted in an engine file (P2-20, redefined); *(review fix pass 2)* one plant per new term (P2-43 to P2-46) |
+| S49 | P2 | `model.TestUnionCycleNoIndirectionFails`, `model.TestUnionCycleIndirection` (added 2026-12-26; its map-value case added in review fix pass 2) | the union-cycle check returns nil (P2-24) |
+| SM18 (review fix pass 2) | P2 | `emit.TestTextOfAFile`, `emit.TestTextOfTypeDocs` | `SetText` ignored (P2-37) |
+| S48 allow entries (review fix pass 2) | P2 | `TestGeneratedFilesUpToDate` over the two replacement lines the allow file names | `f.UseHelper(quotedIDs)` dropped (P2-41); the frozen `Notice` literals emptied (P2-42) |
 | S50 | P2 | `model.TestIntegerDefaultsExact`, `model.TestNumberDefaultRange` (added 2026-12-26) | the integer default read through float64 (P2-25); the float32 range unchecked (P2-26) |
 | S51, SM20 | P2 | `emit.TestRuntimeFileRendered`, `emit.TestHandWrittenRuntime`, `model.TestRuntimeNamesReserved` (added 2026-12-26) | Render skips the runtime file (P2-27) |
 | S52 | P2 | `model.TestBuildWithoutSchema`, `emit.TestRenderNilBuild`, `load.TestDeepCopySharesNothing` (added 2026-12-26) | the schema read before it is checked (P2-28); `Enum`'s elements left shared (P2-29) |
@@ -462,7 +464,7 @@ sub-packages `internal/parity/acp/acpload`, `acpmodel` and `acpemit` hold the AC
 
 **Rows:** S2 (schema side), S3, S5, S10, S11, S21, S22, S38 (acp side), S45, S46, S47 and SM01 to SM12 (added
 2026-12-23); S48 and SM13 (added 2026-12-23, P2 pass 3); S47 as amended, S49 to S53 and SM14 to SM20 (added
-2026-12-26, the review fix pass); E1 and E2 baselines.
+2026-12-26, the review fix pass); S47, S48, S49 and SM18 as amended (review fix pass 2); E1 and E2 baselines.
 
 1. Copy `cmd/generate` at the P0 commit into `internal/parity/acpgen/`, verbatim except import paths. Keep every
    upstream copyright header. Commit it, and show that it regenerates acp-go-sdk2 byte-identically (G-parity).
@@ -991,6 +993,68 @@ by its own fresh agent.
     render it exactly;
   * ruling 6: `model/validate.go` returns the bounds error, and the two refusals get tests;
   * plants for every new row in `testdata/plants.json`, and G-mutate re-evaluated over the changed tree (S48).
+* **2026-12-26, P2 delta review of the review fix pass: FIX REQUIRED; owner rulings, decided (opens "P2, review fix
+  pass 2").** Found by the delta review: (1) *Important.* `TestRunAllInterrupted` still let a wall clock decide: with
+  `runMutant`'s context made deaf to cancellation (`context.WithoutCancel` at `internal/mutate/exec.go:81`, the
+  reviewer's mutant), the test passed once the mutant's 2-minute deadline ended the go command (`timeout (120.7s)`,
+  then PASS). (2) *Important, row S47.* The engine's closed-enumeration doc paragraph (`emit/types.go:111`, "Validate,
+  and every message the SDK sends, refuses another") and a union's `Unknown` doc (`:1593`, `:1597`, "names no variant
+  this SDK knows") put ACP's transport wording into every adopter's generated docs. (3) *Minor.* ACP words remain in
+  engine comments: upstream record names holding `elicitation` and `prompt`, "so the SDK can check what it sends", and a
+  test comment naming `ErrorStopReason`; the term list held none of these words. (4) *Minor.* `TestUnionCycleIndirection`
+  has no map-value case. An independent check of the 64 new allow and map entries of "P2, review fix pass" found every
+  one correct, and noted that four replacement lines can no longer be mutation-checked: the `f.UseHelper(quotedIDs)`
+  call and the three frozen `Notice` literals. The single-host G-mutate re-run was cancelled by the owner after 23 of
+  917 sites; that partial result is not used. Owner answers, verbatim: "Stop run, fix, relaunch sharded (Recommended)"
+  and, on the entries, "Approve + add 2 plants (Recommended)". The MADR records them in "Owner rulings (2026-12-26, P2
+  delta review)" and amends rows S47, S48 and S49 and seam row SM18. Scope added to P2, all inside this repository:
+  * finding 1: `internal/mutate/mutate_test.go` gives the mutant a go test timeout and a wait of 24 hours, far above
+    any outer timeout, and requires the first mutant's outcome not to be `timeout`, so only cancellation can end it in
+    time; the go test timeout of the test binary stays the only hang guard;
+  * finding 2: `emit.Text` (SM18) gains `ClosedEnum` (a closed enumeration's doc paragraph) and `Unknown` (the words
+    that end "names no variant" in a union's `Unknown` doc), with neutral engine defaults; `emit/types.go` reads them
+    from the file's text; ACP's `acpemit/layout.go` text carries its current wording, so its output stays
+    byte-identical; `emit/runtime_test.go` gains `TestTextOfTypeDocs`;
+  * finding 3: the comments of `emit/decode.go`, `emit/types.go`, `model/model.go`, `model/plugin.go` and
+    `model/flatten_test.go` lose the ACP words (upstream record names cited as `upstream NNNN-MADR`, as before); the
+    test fixtures of `emit/file_test.go` and `output/write_test.go` whose names hold `sdk` are renamed;
+    `testdata/protocol-terms.txt` gains `elicit`, `stopreason`, and the word rules `word:prompt` and `word:sdk` (a word
+    rule matches a whole word of a line, words split at every character that is not a letter or digit, at a change
+    between letters and digits and at a change from lower to upper case, so `PromptRequest` holds `prompt` and
+    `prompted` does not); `engine_test.go` reads the rule and gains `TestTermRules`;
+  * finding 4: `model/review_test.go`'s `TestUnionCycleIndirection` gains a variant that is a map of the union;
+  * plants in `testdata/plants.json`: P2-41 (`f.UseHelper(quotedIDs)` dropped), P2-42 (the three frozen `Notice`
+    literals emptied), and P2-43 to P2-46 (one per new term, planted in an engine file);
+  * G-mutate (S48): the sites to re-run are recomputed against the final tree by the carry method of "P2, review fix
+    pass" (the 917 earlier re-run sites, plus every site in a function this pass changes), and split across four hosts
+    in proportion to their cores *(the second Windows laptop's shard was stopped on invalid outcomes and its sites
+    re-dealt to this macOS machine and the Linux machine; see "P2, review fix pass 2")*, each shard launched detached, each report kept in a folder under the host user's
+    home; a collector copies the reports back, merges them by site with the carried results, and runs the comparison
+    with the allow file. A FAIL there is a stop for the owner.
+
+* **2026-12-27, P2 G-mutate: the last three parity FAILs, owner ruling.** Found: after the sharded re-run of review fix
+  pass 2 was merged, the comparison gave 3 FAILs (lift kill, split survivor). Triage on a scratch copy showed none is a
+  mapping error; each pair is the same statement:
+  * *Split `internal/parity/acp/acpload/merge.go:308:40` (outer `||` made `&&`).* A real test gap. The lift killed it
+    only through a nil dereference in `TestPromoteSkipsNullStableDefinition`; the split's `Method` and `Side`
+    accessors are nil-safe (by design of moving the ACP keywords into extensions), so the panic that hid the gap is
+    gone. No test checks that a definition with an x-method and no x-side is not promoted.
+  * *Split `acpload/merge.go:308:18` (inner `||` made `&&`).* Reachable only with an empty wire name: the caller's
+    `addWireMethods` never puts `""` in the stable wire set, so from `Merge` the mutant is equivalent. Only a direct
+    call of `promoteChangedSharedDefs` with a `""` wire tells it from the original.
+  * *Split `model/fields.go:591:15` (`true` made `false` in `case float64` of `zeroOf`).* An untested path. Under row
+    S50 the loader decodes defaults as `json.Number`, so the lift's killers now kill the new `json.Number` line
+    (`fields.go:589:28`); the `float64` line is live only for a definition built in Go, and no test builds one.
+  Question put to the owner: how to close the `""`-wire case (add the test with the `""` wire; an allow entry reasoned
+  "equivalent", a new reason class for S48; or remove the redundant clause, a code change). Owner ruling, verbatim:
+  "Add the test with the '' wire (Recommended)". Decision: two tests, no allow or map entry, no change to code.
+  `TestPromoteSkipsHalfLinkedDefinition` (`internal/parity/acp/acpload/merge_edges_test.go`) holds a stable
+  `MethodOnlyRequest` (`Link("", "m")`) and `SideOnlyRequest` (`Link("agent", "")`), both changed in the unstable
+  schema, passes the wires `{"m", ""}`, and requires nothing promoted. `TestPointerScalarDefaultOfGoFloat`
+  (`model/defaults_test.go`) sets a `float64` default of 1.5 on an optional `double` field and requires a pointer type
+  and `ptr(goFloat64, "1.5")`. Files added to the scope of P2: those two test files. The three split sites are
+  re-run with `-only`; the result is in "P2, final parity (2026-12-27)". Row S48's decision is unchanged, so the MADR
+  gets no amendment beyond the note in its S48 row.
 
 ### Phase P0, pass 1 (2026-12-22)
 
@@ -2155,4 +2219,147 @@ only `default` exactly; an integer const of 2^53 or more is already refused); th
 `model/rules.go` (deviation entry of 2026-12-26) stay. (2) The flattened union's `Gates` (fields decoded under a
 discriminator value) keep their name: a decoding concept, not ACP's capability gates. (3) E1 and E2 were not re-run:
 no ruling names them, and parity holds.
+
+*(2026-12-26, after the delta review.)* The one-host G-mutate re-run above was cancelled by the owner after 23 of 917
+sites; its partial result is not used. "P2, review fix pass 2" relaunches it, sharded, over that pass's tree.
+
+### P2, review fix pass 2 (2026-12-26)
+
+Opened by the deviation entry of 2026-12-26 "P2 delta review of the review fix pass: FIX REQUIRED; owner rulings,
+decided", which quotes both rulings. Built on the local branch holding P2 at `0efa4f0`, tree clean at the start.
+Nothing staged or committed; the coordinator commits. One-off tools, logs and reports stay in the session scratch
+(`<scratch>`).
+
+**Records first.** Before any code: that deviation entry, the row-to-test map's rows for S47, S49, SM18 and the two
+plants, and P2's **Rows** line here; in the MADR the amendment entry, "Owner rulings (2026-12-26, P2 delta review)",
+and amendments of rows S47, S48 and S49 and seam row SM18.
+
+**Finding 1, the mutate test.** `TestRunAllInterrupted` gives the mutant a go test timeout of `24h` and a wait of 24
+hours, and requires the first mutant's outcome not to be `timeout`. Unplanted it passes in under a second (the
+cancelled mutant is `invalid`). The reviewer's mutant (`context.WithoutCancel` at `internal/mutate/exec.go:81`), on a
+scratch copy, with the test binary's timeout set to 3 minutes: `panic: test timed out after 3m0s`, exit 1, where it
+passed before. `GOMAXPROCS=2 go test -race -count=50 -run '^TestRunAllInterrupted$' ./internal/mutate` (`run-heavy`,
+this macOS machine): exit 0, 38.9 s.
+
+**Finding 2, generated text (S47, SM18).** `emit.Text` gained `ClosedEnum` and `Unknown`; `emit/types.go` reads the
+closed-enumeration paragraph and the two forms of the `Unknown` doc from the file's text; the engine's defaults name
+no protocol ("Validate refuses another", "this package declares"); `acpemit/layout.go`'s text carries acp-go-sdk2's
+wording, so G-parity is unchanged. `emit.TestTextOfTypeDocs` checks both texts in both forms. Seen failing, each on
+its own scratch copy: `ClosedEnum` ignored (`a plug-in's: the docs lack "Closed values are the plug-in's."`);
+`Unknown` ignored; the `Unknown` default changed back to ACP's (`default: the docs lack ...`); the fallback form
+reading the default text; and P2-37 (`SetText` ignored), which now also fails `TestTextOfTypeDocs`.
+
+**Finding 3, engine comments and the term list (S47).** The ACP words are gone from `emit/decode.go` (five comments),
+`emit/types.go` (two), `model/model.go` (two, one more than the review named), `model/plugin.go` (one, not named by
+the review) and `model/flatten_test.go`; `emit/file_test.go`'s fixture import path is `example.com/lib` and
+`output/write_test.go`'s layout comment names no module. `testdata/protocol-terms.txt` gained `elicit`, `stopreason`,
+`word:prompt` and `word:sdk`; `engine_test.go` reads the word rule (`lineWords`), and `TestTermRules` checks 16 cases
+from `testdata/term-rules.txt` (kept out of Go files, which the sweep reads). Before the edits a probe of the four
+terms over the engine's 70 Go files found 7 `elicitation` lines, 2 `prompt` lines, 1 `stopreason` line and 9 `sdk`
+lines (8 as a whole word, all ACP residue: the generated text, a comment and two fixture names); after them the
+sweep passes. Seen failing on scratch copies: a word rule matched as a substring (`word:prompt in "// the owner
+prompted it" = true, want false`); no split at a lower-to-upper change (`word:prompt in "type PromptRequest
+struct{}" = false, want true`); no split at a letter-digit change (`word:sdk in "widgets-go-sdk2" = false, want
+true`). P2-43 to P2-46 plant each term.
+
+**Finding 4 (S49).** `TestUnionCycleIndirection` builds `A: oneOf [{type: object, additionalProperties: {$ref: A}},
+...]`. Seen failing on a scratch copy whose `checkUnionCycles` counts an inline map variant's value as an edge:
+`model: union cycle with no indirection: A -> A`.
+
+**The two approved plants.** P2-41 drops `f.UseHelper(quotedIDs)` (`acpemit/gates.go`); P2-42 empties the three
+frozen `Notice` literals (`acpmodel/frozen.go`). Both are caught by `TestGeneratedFilesUpToDate`, which the mutation
+run skips, so they stand where the allow file says no mutant reaches.
+
+**Gates and proofs.**
+
+| Proof | Command | Host | Exit |
+| :--- | :--- | :--- | :--- |
+| G-parity | `python3 scripts/parity.py acp --clone <scratch>/acp-go-sdk2` (at `10a80569eb84`) | this macOS machine | 0 (`920 files compared, identical; 7 generated files LF`; the clone's `git status --porcelain` empty) |
+| S47 sweep | `go test -count=1 -run '^(TestEngineHasNoProtocol\|TestTermRules)$' .` | this macOS machine | 0; P2-20 and P2-43 to P2-46 caught (G-plants) |
+| G-plants | `python3 scripts/plants.py --phase P2` (`run-on-host --with-git`) | the Linux machine | 0 (`46 plants, 46 caught, 0 failed`) |
+| G-plants, first try | the same, as `python scripts/plants.py --phase P2` | the second Windows laptop | 1: 41 caught, P2-41 to P2-46 among them; the 5 `scripts/test_parity.py` plants (P2-08 to P2-10, P2-39, P2-40) failed their unplanted baseline there (`FAILED (errors=1)`), a host matter: the script is unchanged and the same plants pass on Linux |
+| pre-add | `make pre-add-check` (`run-heavy`) | this macOS machine | 0 (`0 issues.`; `Ran 95 tests ... OK`; 22 files, 0 issues). A first run stopped at markdownlint on another stream's new, untracked record in the same tree (`0003-MADR-fast-mutation-runs.md`, MD038), not this pass's files; it passed once that record was corrected |
+| G-test | `make test` (`run-heavy`) | this macOS machine | 0 |
+| G-race50 | `GOMAXPROCS=2 go test -race -count=50 -run '^TestRunAllInterrupted$' ./internal/mutate` (`run-heavy`) | this macOS machine | 0 (38.9 s) |
+| vet, three GOOS | `CGO_ENABLED=0 GOOS=<os> go vet ./...` for darwin, linux, windows | this macOS machine | 0, 0, 0 |
+| lint, three GOOS | `golangci-lint run ./...`, and with `CGO_ENABLED=0 GOOS=linux` and `GOOS=windows` | this macOS machine | 0, 0, 0 (`0 issues.`) |
+| gofmt, tidy | `gofmt -l .`; `go mod tidy -diff` (in pre-add; `go.mod` has no `require`) | this macOS machine | nothing listed; 0 |
+| Linux | `go test -count=1 ./...` (`run-on-host --with-git`) | the Linux machine | 0 (11 packages ok) |
+| Windows | `sh -c 'go test -count=1 ./...'` (`run-on-host --with-git`) | the Windows laptop (`<bench-host>`) | 0 (11 packages ok) |
+| records | `python3 scripts/check_records.py --check-all`; markdownlint (in pre-add) | this macOS machine | 0; 0 |
+
+**G-mutate (row S48), sharded.**
+
+* *Sites.* The final tree has 3,017 sites, two more than the review-fix tree: the empty-field checks of
+  `Text.closedEnum` and `Text.unknown`. The walk is `internal/mutate`'s own `listFiles` and `sites`, from a scratch
+  copy of the package, checked first against the review-fix tree's walk (3,015 sites, identical).
+* *Carried.* 2,098 sites keep the result carried in "P2, review fix pass", by the same rule (an unchanged top-level
+  function). The carry's old log holds every site of the review-fix walk, the 917 without a result marked undecided:
+  given only the carried ones, a line with two equal changes paired the wrong one (5 such lines were seen, then
+  fixed).
+* *Re-run.* 919 sites: the earlier 917 (identical in every file this pass did not change) and the two new ones. No
+  earlier carried site lies in a function this pass changed.
+* *Allow file.* Four `map` entries move by a line diff to the final tree's lines (`emit/file.go` 155 to 180 and 248
+  to 273, `emit/types.go` 1580 to 1573 and 170 to 163); its comment names this pass. With every re-run site taken as
+  killed, the comparison gives exit 0, `2374 lift kills kept, 27 allowed; 175 split mutants of new code; 0 FAIL`;
+  with the unmoved allow file, exit 1, 8 FAIL.
+* *Shards.* Run with `-only`, G-mutate's flags (`-seed 1 -timeout 20m -skip "^TestGeneratedFilesUpToDate$"`, the
+  split's `-files`), `GOFLAGS=-buildvcs=false`, from a copy of the final tree whose Go files equal the work tree's;
+  each detached, each report kept under the host user's home (`mutate-reports/p2fix2-<shard>-<k>.json`, the shard
+  named by a label in the scratch scripts), chunks of at most 300 sites. Sites were dealt in proportion to the
+  hosts' cores:
+
+  | Shard | Host | Sites | `-j` | Started (UTC) | End (UTC; expected where running) |
+  | :--- | :--- | :--- | :--- | :--- | :--- |
+  | W1 | the first Windows laptop (`<bench-host>`, 32 CPUs), two chunks (300, 245) | 545 | 24 | 23:07 | about 03:00 on 12-27 (76 of 545 done at 23:40) |
+  | M1 | this macOS machine (10 CPUs), `run-heavy` | 170 | 6 | 23:07 | 23:36, exit 0 |
+  | L1 | the Linux machine (4 CPUs), behind G-plants | 68 | 3 | 23:16 | 23:38, exit 0 |
+  | W2 | the second Windows laptop (8 CPUs) | 136 | 6 | 23:07, stopped 23:17 | none |
+  | M2 | this macOS machine, queued behind M1 | 100 | 6 | 23:36 | about 00:05 on 12-27 |
+  | L2 | the Linux machine, queued behind L1 | 36 | 3 | 23:38 | about 23:57 |
+
+  *Deviation, the second Windows laptop.* Its shard reported 6 of its first 14 mutants `invalid` (go test failed
+  with no failed test reported), among them changes that cannot break the build or vet (`t.Schema == ""` made
+  `!=`, two `true` made `false`); the other shards' few invalid outcomes are all `&&`/`||` swaps that go test's vet
+  refuses (this macOS machine's report: 7, each `suspect or` or `suspect and`). That host also failed the parity
+  script's unplanted test baseline above. An invalid outcome the mutant cannot cause is the host's, which the merge
+  refuses, so the shard was stopped (`run-heavy --cancel`, no report written) and its 136 sites re-dealt to two
+  follow-on shards on hosts giving valid results. The cause on that host is not diagnosed: the tool writes each
+  mutant's error only into the report at a chunk's end.
+* *Collector.* `python3 <scratch>/collect_sharded.py` checks every shard ended with exit 0, copies the reports back,
+  merges them with the carried results over the 3,017-site walk (a site without an outcome, a report site outside the
+  walk, or an invalid outcome for want of the host is a FAIL; one whose error is the mutant's own build or vet
+  failure is kept and listed), and runs `scripts/mutate_parity.py` over the complete lift log (`finish.py`'s
+  output of the triage pass), the lift tree, that log, the copy of the final tree, and
+  `testdata/mutate/p2-lift-to-split.json`. Its exit 0 closes G-mutate for P2; a FAIL is a stop for the owner, never a
+  new allow entry without a ruling. The result is not yet recorded: the shards were running when this pass handed
+  back.
+
+**Not done, and why.** (1) G-mutate's result, above. (2) The second Windows laptop's invalid outcomes and its parity
+test baseline are not diagnosed: outside this pass's rulings, a follow-up. (3) E1 and E2 were not re-run: no ruling
+names them, and parity holds.
+
+### P2, final parity (2026-12-27)
+
+Opened by the deviation entry of 2026-12-27 "P2 G-mutate: the last three parity FAILs, owner ruling", which quotes the
+ruling. Nothing staged or committed; the coordinator commits.
+
+* **Tests added.** `TestPromoteSkipsHalfLinkedDefinition` in `internal/parity/acp/acpload/merge_edges_test.go` and
+  `TestPointerScalarDefaultOfGoFloat` in `model/defaults_test.go`. Both pass unmutated (`go test` of the two
+  packages, exit 0). Each was seen failing on a scratch copy against its mutant before it was added to the tree (the
+  triage's `--- FAIL:` lines).
+* **Re-run of the three split sites** (`-only` of `acpload/merge.go:308:18`, `:308:40` and `model/fields.go:591:15`;
+  G-mutate's flags: `-seed 1 -timeout 20m -skip ^TestGeneratedFilesUpToDate$`, the same `-files`,
+  `GOFLAGS=-buildvcs=false`; on this macOS machine under `run-heavy`, from a copy of the tree): exit 0, 73 s,
+  3 of 3,017 sites run, all killed. 308:18 and 308:40 are killed by `TestPromoteSkipsHalfLinkedDefinition`; 591:15 by
+  `TestPointerScalarDefaultOfGoFloat`. The tests change no other function's sites: the copy's non-test `.go` files
+  are identical to the tree the fix-pass-2 shards ran (`diff -rq`: only `_test.go`, the allow file and docs differ),
+  and the walk still has 3,017 sites.
+* **Parity.** The three results laid over the merged fix-pass-2 split results (the newest report wins, as
+  `merge_new.py` does): 3,017 sites, killed 2,585 (was 2,582), survived 372, timeout 29, invalid 31. Final line of
+  `scripts/mutate_parity.py` with the allow file: `lift 2879 mutants, 2401 killed; split 3017 mutants, 2585 killed;
+  2842 lift mutants mapped; 2374 lift kills kept, 27 allowed; 175 split mutants of new code; 0 FAIL`, exit 0.
+  G-mutate (S48) is closed for P2.
+* **Pass gates** (this macOS machine, one host): `make test` exit 0; `make pre-add-check` exit 0; `gofmt -l .` empty;
+  `go vet ./...` exit 0; records check and markdownlint inside `pre-add-check`, run again after this entry.
 

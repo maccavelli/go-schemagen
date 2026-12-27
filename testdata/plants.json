@@ -926,6 +926,108 @@
         "test_parity.py"
       ],
       "expect": "FAIL: test_generator_that_writes_nothing_fails"
+    },
+    {
+      "id": "P2-41-quoted-ids-helper-not-used",
+      "phase": "P2",
+      "row": "S48",
+      "file": "internal/parity/acp/acpemit/gates.go",
+      "anchor": "\t\t\t\tf.UseHelper(quotedIDs)\n",
+      "replacement": "",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestGeneratedFilesUpToDate$",
+        "./internal/parity/cmd/paritygen"
+      ],
+      "expect": "FAIL: TestGeneratedFilesUpToDate"
+    },
+    {
+      "id": "P2-42-frozen-notice-emptied",
+      "phase": "P2",
+      "row": "S48",
+      "file": "internal/parity/acp/acpmodel/frozen.go",
+      "anchor": "\t\t\tmi.Deprecation = &model.Deprecation{Notice: FrozenNotice, Definition: t.Origin.Key}\n\t\t}\n\t\tif seen, ok := frozenOnly[mi.Binding]; !ok || seen {\n\t\t\tfrozenOnly[mi.Binding] = frozen\n\t\t}\n\t}\n\tfor i := range m.Interfaces {\n\t\tif frozenOnly[m.Interfaces[i].Binding] {\n\t\t\tm.Interfaces[i].Deprecation = &model.Deprecation{Notice: FrozenNotice}\n\t\t}\n\t}\n}\n\n// markFrozen marks d frozen, unless it is marked already.\nfunc markFrozen(d **model.Deprecation) {\n\tif *d == nil {\n\t\t*d = &model.Deprecation{Notice: FrozenNotice}\n",
+      "replacement": "\t\t\tmi.Deprecation = &model.Deprecation{Notice: \"\", Definition: t.Origin.Key}\n\t\t}\n\t\tif seen, ok := frozenOnly[mi.Binding]; !ok || seen {\n\t\t\tfrozenOnly[mi.Binding] = frozen\n\t\t}\n\t}\n\tfor i := range m.Interfaces {\n\t\tif frozenOnly[m.Interfaces[i].Binding] {\n\t\t\tm.Interfaces[i].Deprecation = &model.Deprecation{Notice: \"\"}\n\t\t}\n\t}\n}\n\n// markFrozen marks d frozen, unless it is marked already.\nfunc markFrozen(d **model.Deprecation) {\n\tif *d == nil {\n\t\t*d = &model.Deprecation{Notice: \"\"}\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestGeneratedFilesUpToDate$",
+        "./internal/parity/cmd/paritygen"
+      ],
+      "expect": "FAIL: TestGeneratedFilesUpToDate"
+    },
+    {
+      "id": "P2-43-term-elicit",
+      "phase": "P2",
+      "row": "S47",
+      "file": "load/plant_elicit.go",
+      "action": "create",
+      "content": "package load\n\n// plantedForm names an elicitation, a protocol term (P2-43).\nconst plantedForm = 0\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestEngineHasNoProtocol$",
+        "."
+      ],
+      "expect": "holds the protocol term \"elicit\""
+    },
+    {
+      "id": "P2-44-term-stopreason",
+      "phase": "P2",
+      "row": "S47",
+      "file": "model/plant_stop.go",
+      "action": "create",
+      "content": "package model\n\n// plantedEnd is a StopReason, a protocol term (P2-44).\nconst plantedEnd = 0\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestEngineHasNoProtocol$",
+        "."
+      ],
+      "expect": "holds the protocol term \"stopreason\""
+    },
+    {
+      "id": "P2-45-term-word-prompt",
+      "phase": "P2",
+      "row": "S47",
+      "file": "emit/plant_word.go",
+      "action": "create",
+      "content": "package emit\n\n// plantedTurn holds a protocol word in a Go name (P2-45).\nconst plantedSendPrompt = 0\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestEngineHasNoProtocol$",
+        "."
+      ],
+      "expect": "holds the protocol term \"word:prompt\""
+    },
+    {
+      "id": "P2-46-term-word-sdk",
+      "phase": "P2",
+      "row": "S47",
+      "file": "output/plant_sdk.go",
+      "action": "create",
+      "content": "package output\n\n// plantedLib is the SDK's name, a protocol word (P2-46).\nconst plantedLib = 0\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestEngineHasNoProtocol$",
+        "."
+      ],
+      "expect": "holds the protocol term \"word:sdk\""
     }
   ]
 }

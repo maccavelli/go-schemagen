@@ -50,3 +50,26 @@ func TestEnsureRefsCopiesUnstableDependency(t *testing.T) {
 		t.Errorf("combined %v; want Dep copied from the unstable schema", combined.Defs)
 	}
 }
+
+// TestPromoteSkipsHalfLinkedDefinition requires a stable definition with an
+// x-method but no x-side, or an x-side but no x-method, to be passed over even
+// when its method is a stable wire, so that only a definition linked to a
+// method on a side is promoted. The empty wire is given too: the guard, not
+// the wire lookup, is what skips a definition with no method. Merge never
+// produces a "" wire (addWireMethods, merge.go:159, skips it), so this leg pins
+// the guard's direct-call contract, as the owner ruled on 2026-12-27.
+func TestPromoteSkipsHalfLinkedDefinition(t *testing.T) {
+	t.Parallel()
+	def := func(side, method, desc string) *load.Definition {
+		return &load.Definition{Type: "object", Extensions: Link(side, method), Description: desc}
+	}
+	stable := &load.Schema{Defs: map[string]*load.Definition{
+		"MethodOnlyRequest": def("", "m", "old"), "SideOnlyRequest": def("agent", "", "old")}}
+	unstable := &load.Schema{Defs: map[string]*load.Definition{
+		"MethodOnlyRequest": def("", "m", "new"), "SideOnlyRequest": def("agent", "", "new")}}
+	combined := &load.Schema{Defs: map[string]*load.Definition{}}
+	got := promoteChangedSharedDefs(combined, stable, unstable, map[string]struct{}{"m": {}, "": {}})
+	if len(got) != 0 || len(combined.Defs) != 0 {
+		t.Errorf("promoted %v, combined %v; want neither half-linked definition promoted", got, combined.Defs)
+	}
+}

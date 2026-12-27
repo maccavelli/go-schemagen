@@ -20,11 +20,19 @@ var Layout = emit.Layout{
 }
 
 // text is ACP's wording of its generated docs: the deprecation notice names
-// the ACP schema, and absentIfNull cites ACP v1's rule (0001-MADR, SM18).
+// the ACP schema, absentIfNull cites ACP v1's rule, a closed enumeration's
+// doc names the messages the SDK sends, and a union's Unknown doc names what
+// the SDK knows (0001-MADR, SM18).
 var text = emit.Text{
 	Schema: "the ACP schema",
 	AbsentIfNull: []string{"absentIfNull returns raw, or nil when raw is the JSON null: a null raw value",
 		"is an absent one, as ACP v1 defines it for rawInput and rawOutput."},
+	ClosedEnum: []string{
+		"Its values are the constants below: Validate, and every message the SDK sends,",
+		"refuses another. One received is kept as it was, or read as absent where the",
+		"schema lets a malformed value default.",
+	},
+	Unknown: "this SDK knows",
 }
 
 // newFile is a new file of ACP's, with ACP's text.

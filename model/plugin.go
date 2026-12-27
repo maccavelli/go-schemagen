@@ -108,7 +108,7 @@ type Rules struct {
 	// KeyOrders lists the typed map properties whose key order the protocol
 	// gives meaning, which the schema does not state: each struct gains
 	// Field, the order of the map's keys, read when decoded and written when
-	// encoded (0022-MADR-keep-elicitation-property-order-before-v1-15-0.md).
+	// encoded (upstream 0022-MADR).
 	KeyOrders []OrderRule
 	// DocNotes adds lines to the doc comment of the type a definition becomes,
 	// and of its inline variants' types when it is a union, for what its schema

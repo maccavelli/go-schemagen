@@ -1,0 +1,23 @@
+# Cases of how a protocol term of protocol-terms.txt matches a line (row S47
+# of docs/decisions/0001-MADR-shared-go-stdlib-schema-generator.md, as amended
+# 2026-12-26). TestTermRules, in engine_test.go, reads this file. Each case is
+# three fields separated by tabs: "match" or "no", the term as
+# protocol-terms.txt writes it, and the line. A line starting with # is a
+# comment. The cases live here, not in a Go file, because the sweep reads
+# every Go file of the engine.
+match	stopreason	type ErrorStopReason struct{}
+no	stopreason	a stop, then a reason
+match	word:prompt	// the prompt result
+match	word:prompt	type PromptRequest struct{}
+match	word:prompt	sendPrompt(x)
+match	word:prompt	"session/prompt"
+match	word:prompt	PROMPT
+no	word:prompt	// the owner prompted it
+no	word:prompt	// prompts
+no	word:prompt	impromptu
+match	word:sdk	import "example.com/sdk"
+match	word:sdk	// the SDK sends
+match	word:sdk	widgets-go-sdk2
+match	word:sdk	sdkVersion
+no	word:sdk	sdks
+no	word:sdk	nosdk

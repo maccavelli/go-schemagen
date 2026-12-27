@@ -36,10 +36,15 @@ type Layout struct {
 // Text is the wording a plug-in gives a file's generated doc comments (SM18):
 // Schema names the schema in a deprecation notice, "Deprecated: <Schema>
 // marks <place> deprecated."; AbsentIfNull is the doc of the absentIfNull
-// helper. An empty field takes the engine's neutral text.
+// helper; ClosedEnum is the doc paragraph of a closed enumeration's type; and
+// Unknown ends the first sentence of a union's Unknown field doc, after
+// `Unknown holds a payload whose "<key>" names no variant`. An empty field
+// takes the engine's neutral text.
 type Text struct {
 	Schema       string
 	AbsentIfNull []string
+	ClosedEnum   []string
+	Unknown      string
 }
 
 // schema is t's name for the schema.
@@ -57,6 +62,26 @@ func (t Text) absentIfNull() []string {
 			"is an absent one."}
 	}
 	return t.AbsentIfNull
+}
+
+// closedEnum is t's doc paragraph of a closed enumeration's type.
+func (t Text) closedEnum() []string {
+	if len(t.ClosedEnum) == 0 {
+		return []string{
+			"Its values are the constants below: Validate refuses another. One received",
+			"is kept as it was, or read as absent where the schema lets a malformed",
+			"value default.",
+		}
+	}
+	return t.ClosedEnum
+}
+
+// unknown is t's end of the first sentence of a union's Unknown field doc.
+func (t Text) unknown() string {
+	if t.Unknown == "" {
+		return "this package declares"
+	}
+	return t.Unknown
 }
 
 // Helper is a plug-in's own unexported helper function, which its code calls:

@@ -102,3 +102,22 @@ func TestRenderDefaultsRefuses(t *testing.T) {
 		}
 	}
 }
+
+// TestPointerScalarDefaultOfGoFloat requires an optional number field whose
+// default is a float64, as a definition written as a Go value holds it rather
+// than the loader's json.Number, to be a pointer's like the loaded one, so its
+// zero value can be sent (0049-MADR, G6; row S50).
+func TestPointerScalarDefaultOfGoFloat(t *testing.T) {
+	t.Parallel()
+	s := schemaOf(t, `{"Opts":{"type":"object","properties":{"f":{"type":"number","format":"double","default":1.5}}}}`)
+	s.Defs["Opts"].Properties["f"].Default = 1.5
+	m, err := Build(Input{Schema: s})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := fieldByKey(t, m.Type("Opts").Fields, "f")
+	want := Value{Kind: ValuePointer, Type: Named(goFloat64), Items: []Value{{Kind: ValueNumber, Text: "1.5"}}}
+	if f.Type.Kind != RefPointer || f.Default == nil || !reflect.DeepEqual(f.Default.Value, want) {
+		t.Errorf("field f: type %+v, default %+v; want a pointer type and %+v", f.Type, f.Default, want)
+	}
+}

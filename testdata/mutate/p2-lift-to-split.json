@@ -1,19 +1,19 @@
 {
-  "comment": "G-mutate allow file for phase P2 (row S48 of docs/decisions/0001-MADR-shared-go-stdlib-schema-generator.md), read by scripts/mutate_parity.py. Lift sites are those of the verbatim lift (acp-go-sdk2 cmd/generate at 10a80569eb84, laid out as this module's packages); split sites are those of the split engine and the ACP plug-in at the P2 pass 3 tree, after the removal of 9 unreachable guards (PLAN deviation entries of 2026-12-26), with the run's results carried over to it; from the review fix pass of 2026-12-26 on, the split sites are those of the review-fix tree (ACP out of the engine, the generated runtime, exact defaults), with unchanged functions' results carried over and every other site re-run (PLAN, 'P2, review fix pass'). 'map' pairs a line the split rewrote with its counterpart; 'allow' names a lift site whose comparison the split removed, with the reason.",
+  "comment": "G-mutate allow file for phase P2 (row S48 of docs/decisions/0001-MADR-shared-go-stdlib-schema-generator.md), read by scripts/mutate_parity.py. Lift sites are those of the verbatim lift (acp-go-sdk2 cmd/generate at 10a80569eb84, laid out as this module's packages); split sites are those of the split engine and the ACP plug-in at the P2 pass 3 tree, after the removal of 9 unreachable guards (PLAN deviation entries of 2026-12-26), with the run's results carried over to it; from the review fix pass of 2026-12-26 on, the split sites are those of the review-fix tree (ACP out of the engine, the generated runtime, exact defaults), with unchanged functions' results carried over and every other site re-run (PLAN, 'P2, review fix pass'); from review fix pass 2 on, they are those of its tree, the map entries moved by a line diff and the re-run sharded across hosts (PLAN, 'P2, review fix pass 2'). 'map' pairs a line the split rewrote with its counterpart; 'allow' names a lift site whose comparison the split removed, with the reason.",
   "map": [
     {
       "lift": "emit/file.go:89:23",
-      "split": "emit/file.go:155:23",
+      "split": "emit/file.go:180:23",
       "reason": "rootName compares with the layout's root package (f.rootPkg), not ACP's fixed sdkPackage (SM08 SetRoot)"
     },
     {
       "lift": "emit/file.go:181:10",
-      "split": "emit/file.go:248:10",
+      "split": "emit/file.go:273:10",
       "reason": "renderFiles became Render, which takes the plug-in's layout (SM07)"
     },
     {
       "lift": "emit/types.go:1629:4",
-      "split": "emit/types.go:1580:4",
+      "split": "emit/types.go:1573:4",
       "reason": "emitUnion exported as Union (SM10)"
     },
     {
@@ -178,7 +178,7 @@
     },
     {
       "lift": "emit/types.go:216:7",
-      "split": "emit/types.go:170:7",
+      "split": "emit/types.go:163:7",
       "reason": "the split line was rewritten in the review fix pass 2026-12-26, ruling 1 (ACP out of the engine): WithNotice is a GoFile method carrying the plug-in's text (SM18)"
     },
     {

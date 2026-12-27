@@ -3,7 +3,12 @@
 # docs/decisions/0001-MADR-shared-go-stdlib-schema-generator.md, as amended
 # 2026-12-26). TestEngineHasNoProtocol, in engine_test.go, reads this file and
 # sweeps every Go file of the module outside internal/parity/. A line starting
-# with # is a comment.
+# with # is a comment. A term written word:<term> is matched as a whole word
+# of the line instead, with case folded: words are split at every character
+# that is not a letter or digit, at a change between a letter and a digit,
+# and at a change from a lower-case to an upper-case letter. A word rule keeps
+# a term that is part of neutral words, such as "prompted", from matching
+# them; testdata/term-rules.txt holds its cases.
 acp
 agent
 client
@@ -20,3 +25,7 @@ session
 notification
 request
 response
+elicit
+stopreason
+word:prompt
+word:sdk
