@@ -1,0 +1,367 @@
+---
+status: "proposed"
+date: 2026-12-26
+decision-makers: owner
+consulted: the P2 G-mutate run reports and logs, acp-go-sdk2's `cmd/generate/internal/mutate`
+---
+# Make G-mutate runs fast: staged test selection over each mutant's reverse test dependencies, sharded runs, and every FAIL confirmed by the reference method
+
+## Context and Problem Statement
+
+G-mutate is the mutation gate of
+[0001-PLAN-shared-go-stdlib-schema-generator.md](0001-PLAN-shared-go-stdlib-schema-generator.md), decided by row S48 of
+[0001-MADR-shared-go-stdlib-schema-generator.md](0001-MADR-shared-go-stdlib-schema-generator.md): "The split passes
+when it kills every mutant the lift kills". S48 also fixes how both sides run: one dedicated host, the same seed, a
+20-minute per-mutant timeout and the same `-j`. The gate runs once on the verbatim lift and once on the split. Then
+`scripts/mutate_parity.py` maps the two runs' mutants site by site. P3 and every later phase run G-mutate again,
+because each phase's gates include P2's.
+
+The runner is `internal/mutate`, lifted from acp-go-sdk2's `cmd/generate/internal/mutate`. Its non-test files are
+byte-identical to that copy; only `mutate_test.go` differs, rewritten in P2's review fix. For each mutant it runs
+one `go test -overlay=<file> -count=1 -failfast -json -timeout=<t> [-skip=<re>] <pkgs>` (`internal/mutate/exec.go`
+lines 83 to 87), with `-pkgs` defaulting to `./...` (`main.go` line 67). Each mutant therefore tests the whole module,
+inside one deadline of the timeout plus a two-minute grace (`exec.go` lines 51 and 81). The overlay means the tree is
+never written, and the build cache is the host's shared one. Today's G-mutate command is `go run ./internal/mutate
+-seed 1 -j 20 -timeout 20m -dir . -skip "^TestGeneratedFilesUpToDate$" -files <globs>` on `<bench-host>` (the first
+Windows laptop, 32 CPUs).
+
+### What a run costs today (measured)
+
+| Measure | Value | Source |
+| :--- | :--- | :--- |
+| Clean `go test -count=1 ./...`, `<bench-host>` | 99 s (P2 pass 3); 121 s elapsed (2026-12-26) | 0001 PLAN, "Phase P2, pass 3"; the Windows test log of the review fix |
+| Clean time per package, `<bench-host>` | `paritygen` 116.1 s; `internal/mutate` 19.0 s; `output` 12.1 s; `acpemit` 9.3 s; `emit` 9.3 s; every other package under 1 s | the same log |
+| Clean `paritygen`, other hosts | 26 to 27 s on this macOS machine (10 CPUs); 45 s on the Linux host (4 CPUs) | the review fix's macOS and Linux test logs |
+| One mutant at `-j 20`, `<bench-host>`, full split run (2,128 progress lines) | killed: median 391 s, p90 694 s; survived: median 632 s; timeout: 22, at 1,204 to 1,242 s; invalid: median 3 s | the second full split run's log in `<scratch>/schemagen-combine/` (its file name carries the host alias) |
+| One mutant at `-j 20`, the 917-site re-run (first 52) | killed: median 252 s; survived: median 548 s; all: median 276 s | `<scratch>/schemagen-p2-fix/mutate-rerun2.log` |
+| Merged P2 split report, 2,929 mutants | killed 2,491; survived 370; timeout 38; invalid 30. Worker time 1,275,084 s (killed 78 %, survived 18 %, timeout 3.7 %), about 17.7 h at `-j 20` | `<scratch>/schemagen-combine/merged-split.json` |
+| Throughput | about two mutants a minute; two runs (lift and split) about 32 h | 0001 PLAN, "P2, review fix pass" and pass 3 |
+| Load artefacts | the 9 split timeouts, re-run alone, were killed in 62 to 134 s; one lift kill (`model/schema.go:282:39`) was a failure under load; P0's 2,848 kills all name `TestEngineBehaviour`, which passes unmutated | 0001 PLAN deviation entries of 2026-12-23 and 2026-12-26 |
+
+Two properties of `go test` explain the numbers. `-failfast` is a flag of each test binary: it stops one package's
+binary, but the go command still waits for every other package. So a mutant killed by `model`'s 0.3-second tests
+still waits for `paritygen`'s 116 seconds, plus `internal/mutate`'s 19, whose tests cannot contain engine code. And
+the go command runs up to `-p` test binaries at once, `-p` defaulting to the CPU count. At `-j 20`, twenty go
+commands each run up to 32 binaries, and `paritygen` and `output` start nested go commands of their own. A survivor
+then takes about 630 s against 99 to 121 s alone.
+
+### Which tests kill (replayed from the P2 split report)
+
+Each failed test name in the merged report was mapped to the package that declares it at the current tree. The tree
+has 247 top-level test names and no name in two packages. P2's review fix moved some tests, so the split below is
+approximate. "Closure" is the set of test packages whose test binary depends on the mutated package (next table).
+
+| Kills (of 2,491) | First place a failing test sits |
+| ---: | :--- |
+| 1,636 (66 %) | the mutated package's own tests |
+| 530 (21 %) | another package of the closure, not `paritygen` |
+| 324 (13 %) | only `paritygen` (173 of them only `TestEngineBehaviour`) |
+| 1 | no test name recorded (a package-level failure) |
+
+Six kills also name `internal/mutate` tests (`TestRun`, `TestOnly`, `TestRunAllInterrupted`). Those binaries contain
+no engine code, so they were failures under load, and every one of the six also had a failing test inside its
+closure. No kill had failing tests only outside its closure.
+
+### Reverse test-dependency closures (`go list -test -deps ./...` at the review-fix tree)
+
+| Mutated package | Test packages whose binary contains it |
+| :--- | :--- |
+| `model` | `model`, `emit`, `output`, `acpemit`, `acpload`, `acpmodel`, `paritygen` (7 of 12) |
+| `load` | those 7 and `load` |
+| `emit` | `emit`, `output`, `acpemit`, `paritygen` |
+| `output` | `output`, `paritygen` |
+| `acpload` | `acpload`, `acpmodel`, `acpemit`, `paritygen` |
+| `acpmodel` | `acpmodel`, `acpemit`, `paritygen` |
+| `acpemit` | `acpemit`, `paritygen` |
+
+`paritygen` sits in every closure, so selection alone does not remove the 116-second package. Stopping at the first
+stage that kills does.
+
+### What the gate can and cannot absorb
+
+S48 compares two sides. The reference side (the lift, or any baseline whose kills the other side must keep) defines
+what must be killed. The candidate side (the split) must match it. The direction of an error decides whether it
+weakens the gate:
+
+* a technique that can only *lose* candidate kills produces extra FAIL lines, never a false pass, and each FAIL can
+  be re-run with the reference method;
+* a technique that can lose *reference* kills weakens the gate, because fewer kills have to be kept;
+* a technique that can *add* candidate kills the reference method would not report can hide a weakening.
+
+The decision below keeps every technique on the first side of that line, or puts the case to the owner.
+
+## Decision Drivers
+
+* S48 must not weaken: every kill the lift makes must still be checked against a candidate result that the
+  reference method would also give, or a stricter one.
+* Future runs (P3 onward) should take minutes to about an hour, not 7 to 32 hours.
+* The method must be exact by construction where possible. Where it is not, it must be checked against the
+  reference method on real sites, and that check must have been seen to fail.
+* The progress-log format must stay the same: `mutate_parity.py`, the allow file and the P2 history parse it.
+* Fleet hosts differ by a factor of four on the dominant package. Spreading work must not make results depend on
+  the host without saying so.
+* Collecting, merging and carrying results are recurring work. That tooling belongs in `scripts/` with tests, not
+  in a session's scratch directory.
+* Token and host cost: no new reference runs where existing results answer the question.
+
+## Considered Options
+
+* Staged per-mutant test selection over the reverse test-dependency closure, cheapest first, stopping at the first kill
+* Coverage-guided skipping of sites no test executes
+* A shorter per-mutant timeout, scaled to clean test time
+* Build-cache work: a per-run cache, pre-warmed, with the overlay kept
+* Sharding across hosts as a standard step, with committed shard, merge and confirmation tools
+* Incremental re-runs keyed by enclosing function (P2's `carry.py` method)
+* Per-host concurrency calibration (`-j`)
+* Narrower selection: the mutated package only, or the closure without `paritygen`, or `-short`
+* Mutant schemata: every mutant compiled into one binary behind a runtime switch
+* Keep today's method
+
+## Decision Outcome
+
+Chosen option: "Staged per-mutant test selection over the reverse test-dependency closure, cheapest first,
+stopping at the first kill", combined with the build-cache work, sharding with committed tools, and per-host `-j`
+calibration (the last two as row F26 rules), with every candidate FAIL confirmed by the reference method, because
+this combination is exact by construction for the work it skips: a test binary outside the closure is the same
+binary as for the unmutated tree. It removes the dominant cost, `paritygen` plus whole-module overload, from the
+roughly 74 % of mutants that cheaper tests kill. The techniques that change S48's fixed method or carry results
+forward were put to the owner and ruled on 2026-12-26 (see "Owner rulings"): a scaled timeout (F12), sharding over
+four hosts (F26), carry by function and killing test (F30), a measured coverage skip (F31), reproduction of
+paritygen-only kills (F32), and the one case where staging classifies a mutant differently from the reference
+method (F10). Two lessons of the P2 run are rows too (F40, F41). Narrower selection, mutant schemata and today's
+method are rejected.
+
+The decided design:
+
+1. **Selection.** `internal/mutate` gains `-select=closure`. The default stays `-select=module`, today's behaviour,
+   so existing callers and the reference side are unchanged. Under `closure`, a mutant of package P is tested only
+   by the test packages whose test binary (internal and external tests) depends on P. The closure is computed once
+   per run from `go list -test -deps -json`, intersected with `-pkgs`.
+2. **Stages.** Stage 1 is P's own tests. Stage 2 is the rest of the closure except the packages named by `-last`.
+   Stage 3 is the closure's `-last` packages; G-mutate passes `-last ./internal/parity/cmd/paritygen`. The first
+   stage whose go command reports a kill ends the mutant. A mutant survives only when every stage passes. One
+   deadline (the timeout plus grace) spans all stages.
+3. **Pre-flight.** Before any mutant, the tool runs the union of the closures unmutated, with the run's flags. It
+   refuses to start (exit 1, no report) if that run fails, because a failing tree would credit every mutant with a
+   kill. The run also records each package's clean time and pre-warms the cache.
+4. **Cache and disk.** `GOCACHE` is a per-run directory under the work directory, warmed by the pre-flight and
+   removed at the end. Before each mutant, free space on that volume is checked against `-min-free` (default 5 GiB).
+   Below the floor the run stops like an interrupt: no report, exit non-zero. An earlier P2 attempt lost 421 results
+   to a full disk, and a test that cannot write its temporary files fails, which would be a false kill.
+5. **Identity and lists.** The log's first line becomes `mutate: method select=... last=... j=... timeout=...
+   skip=... tree=<sha256> goos=... go=...`; `LINE_RE` ignores it. The JSON report gains the same `method` object and
+   a per-mutant `stage` (0 when no stage ran). Progress lines are unchanged. `-list` prints the site list without
+   running anything. `-only-file` reads sites from a file, replacing the 300-site chunks that Windows' command-line
+   limit forced in P2.
+6. **Committed tools** (Python 3.12, standard library, each with a `test_*.py` run by `make test-scripts`):
+   * `scripts/mutate_shard.py` splits a `-list` site list into weighted `-only-file` shards and chunks, writes a
+     manifest of them, and with `--redeal` re-deals a pulled host's sites over the remaining hosts (F23, F41);
+   * `scripts/mutate_run_shard.py` runs all of one host's chunks, in order, inside one process that is started
+     detached on that host, and writes a status file per chunk (F40);
+   * `scripts/mutate_merge.py` merges shard reports into one complete log and report, refusing a tree or method
+     mismatch, a missing or duplicated site, a missing chunk named in the manifest and an incomplete shard, and
+     flagging a host whose invalid rate is anomalous (F25, F40, F41);
+   * `scripts/mutate_equiv.py` compares a candidate run with a reference run of the same tree, with a FAIL for each
+     reference kill the candidate lacks;
+   * `scripts/mutate_parity.py` gains `--fail-sites FILE`, writing the split sites of every FAIL as an `-only-file`.
+     It also FAILs on a lift log whose method line names anything but `select=module`.
+7. **Confirmation.** Every split site that `mutate_parity.py` FAILs is re-run with `-select=module` and G-mutate's
+   reference flags on the S48 host. The newest result decides, as P2's rulings did. The gate's verdict is
+   `mutate_parity.py` over the merged log after confirmation.
+
+### Expected speed-up (estimates; FM2 measures the real figure)
+
+Serial seconds per mutant on `<bench-host>` with nothing else running: stage 1 about 5 s, stage 2 about 20 s, stage
+3 about 120 s. These come from the clean per-package times plus build and link. The whole module takes 99 to 121 s.
+
+| Mutants (P2 split, 2,929) | Reference method | Staged |
+| :--- | ---: | ---: |
+| 1,636 killed in stage 1 | 110 s each | 5 s |
+| 530 killed in stage 2 | 110 s | 25 s |
+| 325 killed in stage 3 | 110 s | 145 s |
+| 370 survived | 110 s | 145 s |
+| 30 invalid | about 3 s | about 3 s |
+| Total, timeouts aside | about 322,000 s | about 122,000 s (2.6 times less work) |
+
+At today's effective parallelism on `<bench-host>` (about 5), a staged split run there alone is about 6.7 h, against
+about 17.7 h. The same work on this macOS machine is about 3 h (`paritygen` 27 s). With the candidate side sharded
+over all four hosts (row F26, ruled), a full run is about 80 minutes. That is the sum of the four hosts' rates, the
+Linux host's included, and timeouts are left aside. Survivors are 44 % of the staged work, so rows F30 and F31 cut a
+phase's re-run further. P2's carry kept 2,098 of 3,015 sites, leaving about 25
+minutes.
+
+### Owner rulings
+
+Recorded 2026-12-26, verbatim, each as the owner's answer to one question. The rows below carry the outcomes.
+
+* **F26:** "Shard across 4 hosts (Recommended)". S48 is amended (in phase FM4) so the split run is sharded across
+  four hosts with the committed merge tool; the reference lift run stays on one host.
+* **F12:** "10x clean time, 2-20 min (Recommended)". The per-package timeout is 10 times the clean test time, at least
+  2 minutes and at most 20. Every FAIL is re-checked at the flat 20 minutes.
+* **F10:** "Count killed, list it (Recommended)". A stage kill counts as killed even if a later, unrun stage would
+  have timed out; the report lists such sites.
+* **F30:** "By function + killing-test check (Recommended)". A site's result is carried only if its enclosing function
+  is unchanged and the tests that killed it are unchanged.
+* **F31:** "Measure first, build if >=10% (Recommended)". FM0 measures the uncovered sites; the coverage skip is built
+  only if it saves 10 % or more.
+* **F32:** "Re-check paritygen-only kills (Recommended)". The kills that only `paritygen` made (about 325) are re-run,
+  unloaded.
+
+Two lessons of the P2 relaunch (2026-12-26) are recorded as rows F40 and F41:
+
+* An ssh drop mid-run killed one Windows shard's second chunk; its first chunk survived. Sharded launches must
+  survive dropped connections, and the merge tool must detect missing chunks (F40).
+* One Windows host returned spurious `invalid` results (6 of 14) and was pulled, and its sites were re-dealt. The
+  tool must flag a host whose invalid rate is anomalous, and the shard script must support re-dealing (F41).
+
+**Status.** The MADR stays `proposed` with no open row. It awaits the missing-case record review before acceptance.
+
+### State table
+
+| Row | Case | State | Outcome | Test or plant |
+| :--- | :--- | :--- | :--- | :--- |
+| F01 | Which packages test a mutant under `-select=closure` | decided | The test packages whose test binary, internal and external tests included, depends on the mutated package (`go list -test -deps`). A package outside that set builds the same binary as for the unmutated tree, so its result cannot change | `TestClosure` on a fixture module: `a`; `b` imports `a`; `c` imports `b` only in an external test; `d` unrelated. The closure of `a` is `a`, `b`, `c`. Plant FM2-01: the closure computed without `-test` drops `c`, and `TestClosure` and `TestStagedRun` fail |
+| F02 | Stage order and stopping | decided | Stage 1 is the own package; stage 2 the rest of the closure less `-last`; stage 3 the `-last` packages in the closure. The first stage that kills ends the mutant, and the report's `stage` names it; survived needs every stage passing | `TestStagedRun`: a mutant killed by `a`'s own test is decided in stage 1, and the stage 2 and 3 tests never run (marker files absent); a mutant killed only by the `-last` package is decided in stage 3. Plant FM2-02: stop after stage 1 whatever its result, and the stage 3 kill is reported survived |
+| F03 | The mutated package is named by `-last`, or has no tests of its own | decided | `-last` wins and stage 1 is empty; an empty stage is skipped | `TestStagedRun` case with `-last ./a` and a test-less package `e` |
+| F04 | No test binary contains the mutated package | decided | survived, `stage` 0, no go test run. The reference method would also report survived, because every binary it runs passes as it does unmutated | `TestStagedRun` case: package `f` with no dependents' tests |
+| F05 | `-pkgs` narrower than `./...` | decided | The closure is intersected with the packages `-pkgs` names | `TestClosure` case with `-pkgs ./a/... ./b/...` |
+| F06 | Can a mutant change the import graph? | decided | No. The operators (`sites.go` lines 26 to 34) swap tokens and identifiers or add the standard `errors` import, so the closure is computed once per run | `TestSites` (existing) pins the operator set; `TestClosure` asserts one `go list` call per run through the test seam |
+| F07 | Tests that read sources from disk, or start nested go commands | decided | The same outcome under both methods. The overlay reaches only the mutant's own go command, so `os.ReadFile` and nested commands see the unmutated file either way. `TestEngineBehaviour`'s nested `go test` builds generated code, and its runtime files come from `testdata/sdk`; `output.Check` builds generated code | pinned by F21's equivalence check on real sites |
+| F08 | The P2 kills credited only outside the closure | decided | None exist. The 6 kills naming `internal/mutate` tests each had an in-closure killer; those binaries cannot contain engine code, so their failures were load failures, which closure selection removes | F21's check reports any reference kill lost; F22 triages it |
+| F09 | A stage ends invalid (build failure) or timeout before any kill | decided | The mutant takes that outcome, and later stages do not run. The reference method gives the same: `classify` makes any build failure invalid and any timeout a timeout (`exec.go` lines 133 to 141) | `TestStagedRun`: a mutant that does not compile is invalid in stage 1; a hanging own-package test is a timeout in stage 1 |
+| F10 | A stage kills, and a later stage that never runs would have timed out or failed to build | decided | **Owner ruling 2026-12-26:** count it killed. The reference method reports timeout or invalid (`classify` puts both ahead of a kill) and staging reports killed, because a test failed with no timeout panic. The merge and equivalence summaries list every site whose candidate outcome is killed and whose reference outcome (where one exists) is timeout or invalid. Cost: none at run time; it can turn a reference-method FAIL into a pass only where a split test really fails | `TestStagedRun` case with a kill in stage 1 and a hanging `-last` test: the mutant is killed, stage 1, and the hanging test never runs; `test_mutate_equiv.py` case: a candidate kill against a reference timeout is listed in the summary. Plant FM2-06: after a stage kill, run the remaining stages to classify, and the hanging-stage case reports timeout |
+| F11 | The deadline across stages | decided | One context of the timeout plus grace per mutant spans every stage; `-timeout` reaches each test binary as today | `TestStagedRun`: a slow stage 2 that uses up the deadline gives a timeout, and stage 3 does not start |
+| F12 | Timeout length | decided | **Owner ruling 2026-12-26:** for each stage's go command, the timeout is 10 times the clean time of the packages it tests (from the pre-flight, on the same host), at least 2 minutes and at most 20 minutes. `go test` takes one `-timeout` per command, so a stage with several packages gets the largest of their bounds. Every FAIL whose split outcome is timeout is re-checked at the flat 20 minutes (F24). Amends S48's fixed 20 minutes (FM4). Cost: a kill slower than the bound becomes a timeout, which the F24 confirmation re-runs. Even at `-j 20` overload P2's slowest kills took 9.8 times (split) and 10.9 times (lift remainder) the 110-second clean time; a true hang on a fast host holds a slot about 5 minutes, not 22 | `TestScaledTimeout`: a table of clean times gives the bound (below 2 minutes gives 2, above 20 gives 20, between gives 10 times), asserted on the `-timeout` flag handed to the stage's go command through the test seam; a fixture package with a hanging test ends as timeout. No wall-clock deadline decides. Plant FM2-07: the flat 20 minutes used, and the table case fails |
+| F13 | Pre-flight on an unmutated tree that fails | decided | The run refuses before any mutant: exit 1, no report, the failing packages named | `TestPreflightRefusesFailingTree`. Plant FM1-01: the pre-flight skipped, and the fixture reports every mutant killed |
+| F14 | Interrupt or SIGTERM during a staged mutant | decided | As D11 today: the running stage's go command ends, no other stage or mutant starts, the temporary files go, and no report is written | `TestRunAllInterrupted`, extended to `-select=closure` (event waits, as P2's ruling 4 requires). Plant FM2-03: the stage loop ignores the context, and the test fails rather than waiting out the go test timeout |
+| F15 | `-skip` | decided | It applies to the pre-flight and to every stage | `TestSkip` (existing), extended to `-select=closure` |
+| F16 | Log and report format | decided | Progress lines are unchanged byte for byte. A first `mutate: method ...` line and the JSON `method` object and `stage` field are added | `TestProgressLineFormat`: a fixture run's lines match `mutate_parity.py`'s `LINE_RE`, copied into the test. Plant FM1-02: append a space and `stage=N` to the progress line, and the test fails |
+| F17 | Tree identity | decided | sha256 over every file under `-dir` in sorted relative-path order, `.git` skipped, recorded in the method line | `TestTreeHash`: stable across file order; changes when a `testdata` file changes. Plant FM1-03: hash only `.go` files, and the `testdata` case fails |
+| F18 | Listing and reading sites | decided | `-list` prints `file:line:col op orig -> repl` for every site and runs nothing; `-only-file` takes sites separated by newlines or commas and means exactly what `-only` means | `TestListMatchesSites`, `TestOnlyFile` (the same mutants as `-only`). Plant FM1-04: `-only-file` drops a last line with no newline, and `TestOnlyFile` fails |
+| F19 | Default selection | decided | `-select=module`, today's behaviour, so `TestRun`, `TestOnly` and every existing caller are unchanged | `TestRun` and `TestOnly` (existing) pass unchanged |
+| F20 | Reference-side runs | decided | A run whose kills the other side must keep (the lift, or any later baseline) uses `-select=module`, no coverage skipping and no carry. `mutate_parity.py` FAILs on a lift log whose method line says otherwise; a log with no method line (the P2 lift) counts as `module` | `test_mutate_parity.py`: a lift log with `select=closure` gives a FAIL. Plant FM1-05: the check removed, and that case fails |
+| F21 | Proof that closure selection kills what the whole module kills | decided | `scripts/mutate_equiv.py` FAILs for each site the reference kills and the candidate does not. FM2 runs the staged method over the review-fix tree and compares the 917 sites the P2 re-run decided with the reference method. No new reference run is needed | `test_mutate_equiv.py`. Plant FM2-04: one candidate kill changed to survived in a copy of a log, and a FAIL line names the site |
+| F22 | A reference kill that the candidate loses in F21's check | decided | That site is re-run with `-select=module` at `-j 1` on the reference host. If it kills again, that is a blocker (a selection bug), and the work stops for the owner. If not, the original kill is recorded as a load failure in the execution record | the PLAN's FM2 procedure; F01's plant shows the check catching a real selection bug |
+| F23 | Shard planning | decided | `mutate_shard.py` splits a `-list` site list into one `-only-file` per host, in proportion to the given weights and interleaved in site order. Every site lands in exactly one shard | `test_mutate_shard.py`: union equals input, no duplicates, shares within one site of the weights. Plant FM1-06: the remainder dropped, and the union case fails |
+| F24 | Confirming FAILs | decided | `mutate_parity.py --fail-sites` writes the split sites of every FAIL. They are re-run with `-select=module` and G-mutate's reference flags on the S48 host, and `mutate_merge.py --rerun` lays the result over, newest deciding | `test_mutate_parity.py` (a FAIL whose split outcome is timeout is listed); `test_mutate_merge.py` (rerun precedence). Plant FM1-07: timeouts left out of `--fail-sites`, and the case fails |
+| F25 | Merging shards | decided | `mutate_merge.py` writes one complete log, renumbered `[i/N]` with a closing `mutate: N of M sites run` line, and one report. It FAILs on a tree hash or a method (other than `j`) that differs between shards, a site missing or duplicated against the `-list` list, or an incomplete shard | `test_mutate_merge.py`, one case each. Plant FM1-08: the tree-hash comparison removed; the mismatched shards merge, and the test fails |
+| F26 | Hosts, `-j` and sharding against S48's one host and one `-j` | decided | **Owner ruling 2026-12-26:** shard across four hosts. S48 is amended (FM4): the candidate (split) side runs sharded over this macOS machine, both Windows laptops and the Linux host, each at the `-j` FM2's sweep finds best, with `-select=closure`, and the shards are merged with `mutate_merge.py`. The reference side (the lift run) and every F24 confirmation stay on one host, `<bench-host>`, with `-select=module`, `-j 20` and the flat 20 minutes. Cost: one S48 amendment; a full run about 80 minutes | `test_mutate_merge.py`: shards that differ only in `j` and host merge; a shard that differs in tree hash or any other method field is refused (F25's plant FM1-08 covers the hash) |
+| F27 | Files with build constraints, and shards on different operating systems | decided | The engine and plug-in packages have none today (no `//go:build` line and no GOOS or GOARCH file suffix outside test data). `mutate_shard.py` FAILs when a site list names such a file and the shards' operating systems differ | `test_mutate_shard.py` case with a `_windows.go` site |
+| F28 | Build cache | decided | `GOCACHE` is per run, under the work directory, warmed by the pre-flight, removed at the end; nested go commands inherit it; the overlay is kept | `TestRunUsesOwnCache`: the fixture's test writes the `GOCACHE` it sees, which lies under the work directory, and the directory is gone afterwards. Plant FM1-09: `GOCACHE` not set, and the test fails |
+| F29 | Disk filling during a run | decided | Free space is checked before each mutant; below `-min-free` the run stops starting mutants and exits non-zero with no report, so `mutate_merge.py` refuses the shard as incomplete | `TestMinFreeStops`, through an injected free-space function that drops below the floor after the first mutant. Plant FM1-10: the check made only at start, and the test fails |
+| F30 | Carrying results from one phase's tree to the next | decided | **Owner ruling 2026-12-26:** carry by function with a killing-test check. `scripts/mutate_carry.py` (from the P2 session's `carry.py`) carries a site's result only if its enclosing function is unchanged and the tests that killed it are unchanged (each killing test's function body, by name). A changed body, a changed or removed killing test, or a site outside any function is re-run. Survivors and timeouts carry as in P2. Cost: about 20 to 30 minutes a phase. Residual risk: a change elsewhere, such as a caller that now returns early, can stop a carried kill from happening, unseen | `test_mutate_carry.py`: an unchanged function carries; a changed body, a changed killing test, a removed killing test and a site outside any function each re-run. Plant FM3-01: carry keyed on the function only, and the changed-killing-test case fails |
+| F31 | Coverage-guided skipping | decided | **Owner ruling 2026-12-26:** measure first, build if the saving is 10 % or more. FM0 takes one `-coverpkg` profile of the review-fix tree and counts the sites in zero-count blocks. FM3 builds the skip, on the candidate side only (outcome `uncovered`, a fifth outcome `mutate_parity.py` treats as not killed, confirmed by F24), only if those sites hold at least 10 % of a staged run's estimated work; otherwise FM3 strikes it and the execution record says so. Edge cases when built: package-level initialisers and sites outside any function always run; the profile is taken with the run's `-skip` and on the run's operating system. Cost: one coverage run (about 2 minutes on a fast host) | FM0: the recorded count and share. If built: `test_mutate_cover.py` (zero-count block skipped, counted block run, site outside every block run, no profile entry for the file runs it). Plant FM3-02: a site with no profile entry is skipped, and that case fails |
+| F32 | False kills under load on the candidate side | decided | **Owner ruling 2026-12-26:** re-check paritygen-only kills. A spurious split kill can hide a lift kill the split no longer makes (P0's 2,848 kills all named a test that passes unmutated; one lift kill was a load failure). Every split kill of a gated site (its lift counterpart killed) whose failing tests all sit in the `-last` stage (about 325 in P2) is re-run once with `-select=module` at `-j 1`, unloaded, and counts as survived if it does not kill again. Cost: about 325 runs, roughly 10 to 15 minutes of fleet time; it can only make the gate stricter | `test_mutate_parity.py` case for `--confirm-sites`: a gated kill with failing tests only in `-last` is listed; a kill with an earlier-stage failing test is not. Plant FM3-03: the listing drops the sites whose failing tests are all in `-last`, and the case fails |
+| F33 | Narrower selection | decided | Rejected. On P2's split, own-package-only selection would lose 855 of 2,491 kills, dropping `paritygen` would lose 325, and `-short` (which skips `TestEngineBehaviour`) at least 173 | none (not built) |
+| F34 | Mutant schemata | decided | Rejected: it changes the code under test at every site and means rewriting the runner, while staging reaches the goal with the runner as it is | none (not built) |
+| F35 | acp-go-sdk2's copy of the runner | decided | No upstream change. Its non-test files are identical (only `mutate_test.go` differs). acp-go-sdk2 deletes its engine and runner when it adopts go-schemagen (0001 PLAN, "Follow-on records in other repositories", row 1). Its `mutation-generated` target mutates generated files with `-pkgs .`, one package, where staging gains nothing. Where that target gets its runner after adoption is a follow-up for acp-go-sdk2's adoption record | none (no change) |
+| F36 | Which runs this applies to | decided | P3 onward, the next phase whose gates (P2's, plus its own) include G-mutate; FM1 and FM2 must land before P3's G-mutate run starts. Not the P2 relaunch: the owner has ruled "Stop run, fix, relaunch sharded" with today's runner and the session's collectors, and it starts before FM1 can land | none (scope) |
+| F37 | Waits in new tests | decided | Event waits throughout, as P2's ruling 4 requires. The timeout-outcome fixtures use a hanging test and a short `-timeout`, as `TestRun` does today | review of the FM1 and FM2 tests |
+| F38 | Ordering tests inside stage 3 | out of scope | Splitting `paritygen` (for example `TestEngineBehaviour` last) waits for FM0's per-test timings and a later amendment | none |
+| F39 | Windows hosts take four times as long on `paritygen` | out of scope | The cause is not established; file-system and scanner overhead is likely. Any host-configuration change is a host record, not this one | none |
+| F40 | A connection drops during a sharded run | decided | **Owner lesson 2026-12-26** (an ssh drop killed one Windows shard's second chunk; chunk 0 survived). Every host's chunks run in one detached remote process (`mutate_run_shard.py`), which runs the chunks in order, writes a status file per chunk (`done`, `failed` or `not started`), and goes on after a failed chunk. `mutate_shard.py` writes a manifest naming every chunk, and `mutate_merge.py` reads it: a chunk with no complete log, or a status other than `done`, is a named FAIL, never a silent gap. The other chunks' results are kept, and only the missing chunk's sites are re-run. Cost: one more small script | `test_mutate_run_shard.py`: a failing first chunk does not stop the second, and each status file is written; `test_mutate_merge.py`: a manifest chunk with no log is refused, naming the chunk. Plants FM1-11 (merge ignores a missing chunk) and FM1-14 (driver stops after the first failed chunk) |
+| F41 | One host returns anomalous invalid results | decided | **Owner lesson 2026-12-26** (one Windows host returned spurious `invalid` for 6 of 14 and was pulled, its sites re-dealt). `mutate_merge.py` flags a host whose invalid share exceeds three times the pooled invalid share of the other hosts, once that host has at least 5 results; a flagged host's results are not merged until the owner or the execution record rules on it (a FAIL with the host and its rate). `mutate_shard.py --redeal` takes the manifest, the pulled host and the sites it has not decided, and deals them over the remaining hosts by weight, each site exactly once. The thresholds are constants pinned by the tests. P2's baseline is 30 invalid of 2,929 (about 1 %) | `test_mutate_merge.py`: 6 of 14 invalid on one host among hosts at about 1 % is flagged; a host at the pooled rate is not; fewer than 5 results is not flagged. `test_mutate_shard.py`: a re-deal keeps every undecided site exactly once. Plants FM1-12 (the flag check removed) and FM1-13 (the re-deal drops the pulled host's last site) |
+
+## Consequences
+
+* Good, because about 74 % of mutants (those killed in stages 1 and 2) never wait for `paritygen`, and no mutant
+  runs `internal/mutate`'s 19-second tests, which cannot contain engine code.
+* Good, because the skipped work is exact by construction (F01, F07), checked on 917 real sites against the
+  reference method (F21), and every candidate FAIL is confirmed by that method (F24). A faster run can add work for
+  the owner, but it cannot turn a weakening into a pass, F10 aside.
+* Good, because the pre-flight closes a hole that exists today: a tree that fails unmutated would credit every
+  mutant with a kill.
+* Good, because shard, merge and equivalence tooling becomes committed, tested code instead of per-session
+  scratch.
+* Good, because lower load removes a known source of false kills (F08, F32).
+* Neutral, because `-select=module` stays the default, so the reference side and every existing caller run exactly
+  as now.
+* Bad, because staging alone leaves a run on `<bench-host>` at about 6.7 h. The hour-scale goal needs the S48
+  amendment (F26, ruled) and F30, with F31 if FM0 measures a 10 % saving.
+* Bad, because the runner and about six scripts grow, with tests and plants to maintain.
+* Bad, because a per-run cache pays a cold standard-library build at each run's start, about one to three minutes
+  a host (FM1 measures it).
+
+## Confirmation
+
+* FM1 and FM2 build every decided row with the test named in its row, each seen failing first, and every plant
+  caught (`python3 scripts/plants.py --phase FM1` and `--phase FM2`).
+* FM2's equivalence run: `mutate_equiv.py` over the staged run of the review-fix tree and the P2 re-run's 917
+  reference results exits 0, or each lost kill is triaged under F22 and none reproduces.
+* FM2 records the measured wall time of a full staged run and of each host's shard, and compares them with the
+  estimate above. A measured full run over 90 minutes under F26 is reported to the owner as a deviation.
+* The first later phase that runs G-mutate (P3) records its wall time, its confirmation re-runs and
+  `mutate_parity.py`'s exit after confirmation.
+
+## Pros and Cons of the Options
+
+### Staged per-mutant test selection over the reverse test-dependency closure
+
+* Good, because it is exact by construction: binaries outside the closure do not contain the mutant.
+* Good, because the stop at the first kill is what removes `paritygen` from 74 % of mutants, the larger part of
+  the 2.6-times cut in work.
+* Neutral, because survivors still pay every stage.
+* Bad, because the first-kill stop differs from the reference classification in one case (F10).
+
+### Coverage-guided skipping of sites no test executes
+
+* Good, because it is exact for code in a function body that no test reaches, and costs one coverage run.
+* Bad, because the gain is unknown until measured, and only survivors gain.
+* Bad, because flaky coverage can mark a reachable site uncovered. That is safe on the candidate side with
+  confirmation, and a weakening on the reference side (hence F20).
+
+### A shorter per-mutant timeout, scaled to clean test time
+
+* Good, because a true hang holds a slot minutes instead of 22.
+* Bad, because a kill slower than the bound becomes a timeout, which is safe only with confirmation, and because
+  it amends S48's fixed 20 minutes.
+
+### Build-cache work: a per-run cache, pre-warmed, with the overlay kept
+
+* Good, because it bounds disk use, keeps mutant artefacts out of the host's shared cache, and pairs with the
+  pre-flight.
+* Neutral, because the overlay is already in place; this is not a speed-up by itself.
+* Bad, because each run pays a cold standard-library build.
+
+### Sharding across hosts as a standard step, with committed shard, merge and confirmation tools
+
+* Good, because the fleet's four hosts together finish a staged run in about 80 minutes, and the P2 collectors
+  become tested code.
+* Bad, because it amends S48's one-host rule (ruled, F26), and the hosts differ in speed and operating system (F27),
+  and a dropped connection or a misbehaving host must be survivable (F40, F41).
+
+### Incremental re-runs keyed by enclosing function
+
+* Good, because a phase re-runs only about a third of the sites.
+* Bad, because a carried kill rests on the assumption that nothing outside its function changed whether it is
+  killed.
+
+### Per-host concurrency calibration (`-j`)
+
+* Good, because today's `-j 20` with `-p 32` overloads `<bench-host>` and produced timeouts and false kills.
+* Bad, because S48 fixes "the same `-j`" on both sides.
+
+### Narrower selection: the mutated package only, or the closure without `paritygen`, or `-short`
+
+* Good, because it would be faster still.
+* Bad, because on P2's data it loses 855, 325 or at least 173 kills: a weakening.
+
+### Mutant schemata: every mutant compiled into one binary behind a runtime switch
+
+* Good, because it removes per-mutant builds.
+* Bad, because it changes the code under test at every site, rewrites the runner, and is not needed for the goal.
+
+### Keep today's method
+
+* Good, because it needs no change.
+* Bad, because a split run takes about 17.7 h and a lift-plus-split pair about 32 h, and the overload it runs
+  under has produced timeouts and false kills.
+
+## More Information
+
+* Analysis scripts (session scratch, not committed): a log-timing summary, a kill-attribution replay over the merged
+  P2 split report, and a reverse-dependency listing from `go list -test -deps -json ./...`. Their figures are
+  quoted above. FM0 re-takes the per-package and per-test figures on every host.
+* The runner's interrupt behaviour (D11) and operators (D5) come from acp-go-sdk2's records, as cited in
+  `internal/mutate/main.go`.
+* Implementation: [0003-PLAN-fast-mutation-runs.md](0003-PLAN-fast-mutation-runs.md).
