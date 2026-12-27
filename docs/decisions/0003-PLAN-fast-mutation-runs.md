@@ -1,5 +1,5 @@
 ---
-status: "proposed"
+status: "in-progress"
 date: 2026-12-27
 associated-madr: "0003-MADR-fast-mutation-runs.md"
 ---
@@ -303,8 +303,91 @@ any push.
 
 ## Execution Record
 
-Not started. The MADR is `accepted` (2026-12-27) with no open row, after the missing-case record review. This PLAN
-stays `proposed`, awaiting the owner's approval.
+The MADR is `accepted` (2026-12-27) with no open row, after the missing-case record review.
+
+### Approval (2026-12-27)
+
+The owner approved this PLAN on 2026-12-27. Question: the PLAN is ready (FM0 measure, FM1 tool plumbing and scripts,
+FM2 staged selection plus a check against P2, FM3, FM4 records), sharded runs (FM2 step 7) wait on a small
+host-lock record in the dev-hosts skill; approve and start? Answer, verbatim: "Approve; start FM0 (Recommended)".
+Option text: fresh agent per phase; FM0 measures (including the coverage skip savings), FM1 builds the tools, and the
+host-lock record is drafted in parallel. The approval starts FM0. FM1 and later phases each wait for the owner's
+`do phase FMn`; sharded runs still wait for F46's record. This PLAN is `in-progress` from this entry.
+
+### FM0, pass 1 (2026-12-27)
+
+No product code changed; every measurement ran on a scratch copy of HEAD (`git archive HEAD`, tree e50e3af) and its
+scripts stay in the session scratch (`<scratch>/fastmut/`), as the PLAN names none for the repository.
+
+**Step 1, re-ground.** Every cited line re-read at e50e3af: `internal/mutate/exec.go` line 51 (`const grace`), 81 to 87
+(the deadline, the `go test` arguments, `-skip`, the packages), 101 to 142 (`classify`); `main.go` line 67 (`-pkgs`) and
+73 (`-timeout`); `sites.go` lines 26 to 34 (the operator constants); `scripts/mutate_parity.py` lines 47 to 52
+(`OUTCOMES`, `LINE_RE`, `SUMMARY_RE`). All hold. Row S48 of the 0001 MADR (line 595) and the G-mutate gate row of the
+0001 PLAN (line 166) hold as the MADR quotes them. Two count drifts, neither changing a row: (a) HEAD's walk has 3,017
+sites (`internal/mutate`'s own `sites` over the seven globs, listed by a scratch test), not the 3,015 this PLAN's step 7
+and the MADR's carry text name, and the P2 re-run reports hold 919 unique sites, not 917; the 0001 PLAN's final P2
+record explains the two extra sites (the empty-field checks of the final tree), so FM2's reference results are the final
+tree's, and step 7's "3,015" and step 8's "917" read 3,017 and 919 there. F42's reference-commit proof still applies
+unchanged. (b) The `-list` flag does not exist yet (FM1), so the site list came from a scratch test in a scratch copy.
+`internal/mutate`'s own test-time bound (16 to 26 s a run) is not a mutated package.
+
+**Step 2, clean times** (`go test -json -count=1 -skip "^TestGeneratedFilesUpToDate$" ./...`, exit 0 on each; this
+macOS machine through `run-heavy`, the other three through `run-on-host --host <alias>`, one at a time; the `-json`
+streams are in the scratch). Per-package elapsed, seconds, slowest packages:
+
+| Package | macOS | Linux | Windows laptop 1 | Windows laptop 2 |
+| :--- | ---: | ---: | ---: | ---: |
+| `internal/parity/cmd/paritygen` | 26.8 | 44.5 | 119.3 | 141.2 |
+| `internal/mutate` (not mutated) | 16.3 | 13.2 | 18.6 | 25.8 |
+| `output` | 2.4 | 2.4 | 11.5 | 17.4 |
+| `emit` | 2.3 | 1.2 | 8.8 | 15.2 |
+| `internal/parity/acp/acpemit` | 2.6 | 2.3 | 8.7 | 16.9 |
+| `internal/parity/acp/acpmodel` | 1.2 | 0.8 | 0.8 | 3.1 |
+| `internal/parity/acp/acpload` | 0.7 | 0.2 | 0.5 | 1.7 |
+| `model` | 0.5 | 0.2 | (below 1) | (below 1) |
+| `load` | 0.4 | (below 1) | (below 1) | (below 1) |
+
+`paritygen` is one test: `TestEngineBehaviour` takes 19.1 s (macOS), 35.3 s (Linux), 66.0 s and 91.9 s (the two Windows
+laptops) of the package's time; the other nine of the ten slowest are its `generate/accept-*` subtests, 2.4 s each on
+macOS and 17 to 28 s each on the Windows laptops; the next test outside it, `TestGoldenDeterministic`, takes 2.5 s on
+Linux. F12's input: the slowest package is `paritygen`, 27 s on macOS and 141 s on the slowest laptop, so 10 times its
+clean time is 268 s on macOS, 445 s on Linux, and on the laptops 1,193 s and 1,412 s, which the 20-minute cap (1,200 s)
+clamps at or near; every other package is
+under 26 s even on a laptop, which the 2-minute floor covers. This agrees with the MADR's 110-second clean time of the
+P2 split run; no F12 premise changes.
+
+**Step 3, stage split** (`go list -test -deps -json ./...` once at HEAD, exit 0: the reverse test dependencies equal the
+`CLOSURE` table the drafting replay used; each mutated package's closure is as in F01). Kill attribution over the P2
+re-run's eight reports, unioned by site (919 unique sites; 784 killed, 103 survived, 31 invalid, 1 timeout), each kill
+credited to the first stage holding one of its failed tests (stage 1 the mutated package's own tests, stage 2 the rest of
+its closure but `paritygen`, stage 3 `paritygen`): stage 1 506 (64.5 %), stage 2 192 (24.5 %), stage 3 86 (11.0 %), none
+lost, none credited only to a package outside the closure. The same replay over the older pass-3 split log (2,929 sites,
+2,491 kills): stage 1 1,636 (65.7 %), stage 2 530 (21.3 %), stage 3 324 (13.0 %), one kill with no recorded failed test
+(not attributable), six kills whose failed tests also name `internal/mutate`'s same-named tests (credited to the closure
+package as well). The stage split matches the MADR's estimate.
+
+**Step 4, F31 coverage skip** (one `go test -count=1 -coverpkg=<the seven mutated packages> -coverprofile=<scratch>
+-skip "^TestGeneratedFilesUpToDate$" ./...`, exit 0, on this macOS machine through `run-heavy`, 28 s). A site is
+uncovered when every profile block holding its line and column has count 0. Of the 3,017 sites: **79 uncovered (2.62 %)**,
+2,658 covered, 280 with no containing block (package-level initialisers and similar, which F31 says always run, counted
+as covered). In the P2 re-run's 919 sites, 36 rows fall at uncovered sites; all 36 survived (a consistency check: no
+kill at a never-executed block), and they hold 8.52 % of the reference run's recorded seconds. Share of the staged
+estimate, with each mutant costing the clean time of the packages of the stages it runs (this macOS machine's times
+above) plus B seconds of build per stage, a kill stopping at its stage and every other valid outcome running all stages:
+extrapolated to all 3,017 sites with the 919-row averages, the 79 uncovered sites hold 10.00 % at B = 0, 7.60 % at
+B = 5 s, 6.73 % at B = 10 s and 6.02 % at B = 20 s; the 919-row sample alone (which holds more uncovered sites than the
+walk, 3.9 % against 2.6 %) gives 14.4 %, 11.1 %, 9.9 % and 8.9 %. Cost is dominated by survivors, which a coverage skip
+does not speed up elsewhere. **F31 verdict: do not build.** The share is below the owner's 10 % bar for every
+build cost above zero, and reaches it only in the limit of free builds; the bar's hardest reading (the full walk, B = 5 s,
+7.6 %) is well under. FM3 step 2 and plant FM3-02 are struck on this measurement; FM3 builds F30, F32 and F44. A strike
+is recorded in the FM3 exit as the PLAN says. If the owner reads the measurement differently, the skip is a one-script
+addition (`mutate_cover.py`, the profile and the `-list`), not a redesign.
+
+**Exit:** every cited line re-read; numbers recorded; the two count drifts recorded above (3,017 and 919 for 3,015 and
+917), neither a row change. No blocker.
+
+**Gates:** `python3 scripts/check_records.py --check-all` and markdownlint over the two changed files: see the hand-back;
+G-ident: this entry names no host, account or real path.
 
 ### Amendment 2026-12-26 (owner rulings and P2-run lessons)
 
