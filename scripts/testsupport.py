@@ -8,6 +8,7 @@ from __future__ import annotations
 import atexit
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -33,6 +34,17 @@ def git(repo: Path, *args: str, stdin: str | None = None) -> str:
     if proc.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)}: {proc.stderr.strip()}")
     return proc.stdout
+
+
+def _clear_read_only(func, path, _exc) -> None:
+    """shutil.rmtree onexc handler: clear the read-only bit (git object files on Windows) and retry."""
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
+
+
+def remove_tree(path: Path) -> None:
+    """Remove a directory tree, git object files included, on every OS."""
+    shutil.rmtree(path, onexc=_clear_read_only)
 
 
 def init_repo(path: Path, files: dict[str, str]) -> str:

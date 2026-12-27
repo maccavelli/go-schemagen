@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 
 import parity
-from testsupport import REPO, commit_all, fail_lines, git, make_stub_go, run_script
+from testsupport import REPO, commit_all, fail_lines, git, make_stub_go, remove_tree, run_script
 
 SDK = REPO / "internal" / "parity" / "acp" / "testdata" / "sdk"
 
@@ -55,7 +55,7 @@ class ParityRunTest(unittest.TestCase):
                       fail_lines(proc.stdout))
 
     def test_clone_that_is_not_a_work_tree_fails(self) -> None:
-        shutil.rmtree(self.clone / ".git")
+        remove_tree(self.clone / ".git")
         proc = self.run_parity()
         self.assertEqual(proc.returncode, 1, proc.stdout)
         self.assertTrue(any(line.startswith("FAIL source commit: the clone is not a git work tree")

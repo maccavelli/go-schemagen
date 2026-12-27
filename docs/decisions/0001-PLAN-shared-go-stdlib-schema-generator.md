@@ -2363,3 +2363,17 @@ ruling. Nothing staged or committed; the coordinator commits.
 * **Pass gates** (this macOS machine, one host): `make test` exit 0; `make pre-add-check` exit 0; `gofmt -l .` empty;
   `go vet ./...` exit 0; records check and markdownlint inside `pre-add-check`, run again after this entry.
 
+### P2 follow-up: Windows CI "script tests" failure (2026-12-27)
+
+* **Failure.** CI runs 52134112738, 52136854138 and 52141518309, job `validate (windows-2025, 1.27.5)`, step "script
+  tests" (`make test-scripts`): `ERROR: test_clone_that_is_not_a_work_tree_fails` in `scripts/test_parity.py`, a
+  `PermissionError: [WinError 5]` from `shutil.rmtree(self.clone / ".git")`. Git object files are read-only on Windows.
+  The `FAIL line endings`, `FAIL inventory` and `FAIL bytes` lines above it are other tests' expected negative-case
+  output; the run ended `Ran 95 tests ... FAILED (errors=1)`, that one error.
+* **Fix.** `scripts/testsupport.py` gains `remove_tree`, `shutil.rmtree` with an `onexc` handler that clears the
+  read-only bit and retries; `scripts/test_parity.py` uses it. The assertions are unchanged. It was the only `rmtree`
+  of a git tree in `scripts/test_*.py`.
+* **Lesson.** The pre-push Windows run must include `make test-scripts` (the CI "script tests" step), not only
+  `go test`. The P2 Windows run on the second laptop covered `scripts/plants.py` only, so no Windows run covered the
+  whole of `make test-scripts` before the push.
+
