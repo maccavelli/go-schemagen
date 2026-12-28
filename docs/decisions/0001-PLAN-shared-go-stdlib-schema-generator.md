@@ -1,6 +1,6 @@
 ---
 status: "in-progress"
-date: 2026-12-27
+date: 2026-12-28
 associated-madr: "0001-MADR-shared-go-stdlib-schema-generator.md"
 ---
 # Implement the shared Go-stdlib schema generator
@@ -183,7 +183,7 @@ Every decided row maps to one named test and one plant. Plants run in a scratch 
 `scripts/plants.py`, never in the working tree. Each plant is declared in `testdata/plants.json` (row, file, an
 anchor that must occur once, the replacement, the command, the expected failure). Rows S16 and S33 are out of
 scope, so they have no test. Rows S17 and S41 are pinned in adopter repositories, as the MADR's "Pinned by" column
-says. They are carried by the follow-on records.
+says. They are carried by the follow-on records. Row S54 (added 2026-12-28) is mapped in P4 step 7.
 
 ### State-table rows
 
@@ -209,7 +209,7 @@ says. They are carried by the follow-on records.
 | S18 | P1 | `scripts/test_check_module.py` no-`require` case for the root `go.mod`, and `bench/go.mod` allowed only its one named requirement | a `require` line added to the root `go.mod`: G-mod fails; a second requirement in `bench/go.mod`: G-mod fails |
 | S19 | P5 | `model.TestPolicyBothDirections`: loader, reflector and table agree | reflector emits a refused keyword: the test fails |
 | S20 | P5 | `reflector.TestInexpressibleKinds`: channel, function, complex, interface without a rule | channels allowed: that case fails |
-| S21 | P2 | `model.TestBooleanSchema`, acp's cases lifted | `false` read as permissive: the case fails |
+| S21 | P2 | `model.TestBooleanSchema`, acp's cases lifted *(Pointer, 2026-12-28: the test's `false` half is inverted by row F2 of 0005-MADR-public-engine-fidelity-confinement-and-bounds.md, built in 0005-PLAN-public-engine-fidelity-confinement-and-bounds.md phase EH1; P4 does not build it again.)* | `false` read as permissive: the case fails |
 | S22 | P2, P3 | `scripts/test_parity.py`: any difference exits non-zero and lists every differing file | one golden byte changed: exit 1 naming the file |
 | S23 | every phase | `scripts/test_check_sources.py` | a scratch source clone dirtied: G-sources fails |
 | S24 | P6 | `toolschema.TestProfileByTargetSet`: default intersection and a declared OA-S plus xAI profile | default profile hand-coded with one extra keyword: the intersection case fails |
@@ -231,7 +231,7 @@ says. They are carried by the follow-on records.
 | S40 | P7 | `scripts/test_check_tag.py`, `scripts/test_check_pin.py` | `v1.0.0` without both parity REPORTs; a `replace` added: each refused |
 | S41 | follow-on | acp-go-sdk2 adoption record | none here |
 | S42 | P1 | `scripts/test_check_module.py` licence cases | one `NOTICE` entry deleted: G-mod fails |
-| S43 | P4, P7 | `load.TestCaps` (each cap, at and one past, lower-only overrides), `load.TestRefConfinement` (`../x.json`, absolute, symlink out, symlink in), `emit.TestValidateRecursionCap` (65 deep), `scripts/test_bench_gate.py` | symlink check dropped; a corpus digest changed; a baseline entry deleted; two noisy sets: each fails |
+| S43 | P4, P7 *(Pointer, 2026-12-28: rows B1, B7, B8, B13 and B15 of 0005-MADR-public-engine-fidelity-confinement-and-bounds.md bring forward the load caps, namely 16 MiB a file, 64 MiB a run, nesting 128, 10,000 `enum` entries per keyword and 64 `$ref` hops, with `load.TestCaps`, built in phase EH3 of 0005-PLAN-public-engine-fidelity-confinement-and-bounds.md. The `pattern` cap, B17, stays with P4; the generated `Validate` depth, B3, stays with P4's `emit` recursion-cap work at line 533, not P7.)* | `load.TestCaps` (each cap, at and one past, lower-only overrides), `load.TestRefConfinement` (`../x.json`, absolute, symlink out, symlink in), `emit.TestValidateRecursionCap` (65 deep), `scripts/test_bench_gate.py` | symlink check dropped; a corpus digest changed; a baseline entry deleted; two noisy sets: each fails |
 | S44 | P6 | `toolschema.TestToolNameRule`: 64 characters passes; 65, `.`, `:`, a space, empty and a non-ASCII name each fail naming the tool; a declared profile does not widen it | pattern widened to `{1,128}`: the 65-character case fails |
 | S45 | P2 | `model.TestRefCycleNoIndirectionFails` (added 2026-12-23) | the cycle check returns nil: the cycle-path case fails |
 | S46 | P2 | `model.TestOpenEnumMarked`, `model.TestEnumClosedByDefault` (added 2026-12-23) | `x-open-enum` ignored: the open case fails |
@@ -532,7 +532,7 @@ caps with lower-only overrides, the pattern allow-list scanner); `emit` (`Valida
 lengths, `not` sets, `propertyNames`, `if`/`then`, `minItems`/`maxItems` any bound, `minProperties`/
 `maxProperties`, the recursion cap of 64); HFSC fixture schemas under `load/testdata/hfsc/` at the P0 commit.
 
-**Rows:** S1, S6, S12, S13, S14, S32, S39, S43 (caps and confinement), KP01–KP38; E3 baseline.
+**Rows:** S1, S6, S12, S13, S14, S32, S39, S43 (caps and confinement), S54 (strict decode, added 2026-12-28), KP01–KP38; E3 baseline.
 
 1. Write the policy table, and make the loader read only it. Replace `TestKeywordRegistryMatchesLoader` with
    `model.TestKeywordPolicy`.
@@ -546,9 +546,10 @@ lengths, `not` sets, `propertyNames`, `if`/`then`, `minItems`/`maxItems` any bou
 5. Re-run both parity runs. A changed byte is a deviation (row S22).
 6. Add `BenchmarkValidate`, and record its baseline. If a valid value allocates, record the gap as a deviation
    for the owner (E3).
+7. Build strict decode of a closed object (row S54, added 2026-12-28 on the owner's word "Add strict decode to go-schemagen (Recommended)"). First probe, on a scratch copy, whether acp-go-sdk2's schema holds an object with `additionalProperties: false`, and record the answer. In `emit`, make the generated decoder of a closed definition, inline object property and union variant refuse an unknown member with an error naming the Go type and the member, and leave an object with no `additionalProperties` dropping unknown keys. If the probe shows strict decode would change an ACP byte, make it a generation option that is off for ACP; step 5's rule stands (a changed ACP byte is a deviation). Test `emit.TestStrictDecodeRefusesUnknown` for the three placements, the open-object case and the error text. Plant: delete the refusal; the test fails. [0005-PLAN-public-engine-fidelity-confinement-and-bounds.md](0005-PLAN-public-engine-fidelity-confinement-and-bounds.md) EH1's `model.TestClosedObjectContract` pins the model half only (no `KeepExtra`) and stays green.
 
-**Tests:** the S-row and KP-row tests mapped to P4.
-**Plants:** those mapped to S1, S6, S12, S13, S14, S32, S39, S43 (caps and confinement) and KP01–KP38.
+**Tests:** the S-row and KP-row tests mapped to P4; S54's `emit.TestStrictDecodeRefusesUnknown`.
+**Plants:** those mapped to S1, S6, S12, S13, S14, S32, S39, S43 (caps and confinement), S54 and KP01–KP38.
 **Gates:** P3's gates, with G-fuzz over `FuzzBuild` and a new `FuzzPatternAllowList`, and G-mutate over `load`,
 `model` and `emit`.
 **Exit:** no blocker; parity holds; every phase row tested; every plant caught.
@@ -644,6 +645,8 @@ and `GOOS`/`GOARCH`, never a host name); `scripts/check_tag.py`, `scripts/check_
 run; G-bench passes; the owner has the tag hand-off.
 **Docs:** `CHANGELOG.md` for `v0.1.0`; `README.md` (install, pin, adopter guide links); `docs/architecture.md`;
 `docs/README.md`.
+
+**`v0.1.0` contents (added 2026-12-28).** go-mcp-lib's record `0030-MADR-define-a-canonical-server-identity-and-peer-endpoint-schema.md` (repository go-mcp-lib), rows S14 and S22, waits for this tag. It needs from `v0.1.0`: generated Go types for its identity schema (every object closed with `additionalProperties: false`); strict decode of that schema, so an unknown member is refused (row S54, P4 step 7); and the forms it uses, a `boolean` with a `default` and an array of closed objects for `peers`. P7's exit checks that a scratch schema with those forms renders, builds and decodes strictly with the released engine; a missing item blocks the hand-off.
 
 ## Delegation
 
@@ -2377,3 +2380,6 @@ ruling. Nothing staged or committed; the coordinator commits.
   `go test`. The P2 Windows run on the second laptop covered `scripts/plants.py` only, so no Windows run covered the
   whole of `make test-scripts` before the push.
 
+### Amendment, 2026-12-28 (strict decode and the `v0.1.0` contents)
+
+Owner ruling, 2026-12-28, verbatim: "Add strict decode to go-schemagen (Recommended)". Cause: go-mcp-lib `0030-MADR-define-a-canonical-server-identity-and-peer-endpoint-schema.md` S14 needs generated decoders that refuse unknown members, and no phase here built it (0005 F3 keeps drop-on-decode and leaves strict decode to P4). Edits: row S54 and an amendment bullet in the MADR; P4 gets step 7, S54 in its Rows, Tests and Plants lines; P7 gets the "`v0.1.0` contents" paragraph; the Row-to-test map note names S54. Lines inserted only after P4 step 6 (0001 PLAN line 548), so the lines the 0005 pair cites (212, 234, 530 to 546) did not move. Nothing is built yet; P4 is not started.

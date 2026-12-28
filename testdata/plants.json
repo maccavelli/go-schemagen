@@ -2269,6 +2269,19 @@
         "./internal/mutate"
       ],
       "expect": "--- FAIL: TestBuildStage"
+    },
+    {
+      "id": "EH0-01-plan-without-madr",
+      "phase": "EH0",
+      "row": "X4",
+      "file": "docs/decisions/0005-MADR-public-engine-fidelity-confinement-and-bounds.md",
+      "action": "delete",
+      "command": [
+        "{python}",
+        "scripts/check_records.py",
+        "--check-all"
+      ],
+      "expect": "number 0005 has a PLAN but no MADR"
     }
   ]
 }

@@ -1,0 +1,1311 @@
+---
+status: "in-progress"
+date: 2026-12-28
+associated-madr: "0005-MADR-public-engine-fidelity-confinement-and-bounds.md"
+---
+# Implement value-schema fidelity, output-path confinement and the decided load caps in the public engine
+
+Associated MADR: [0005-MADR-public-engine-fidelity-confinement-and-bounds.md](0005-MADR-public-engine-fidelity-confinement-and-bounds.md)
+
+~~This PLAN is proposed. It approves no implementation until the owner approves it; then `proceed`, `execute the plan`
+or `do phase EHn`.~~ *(Approved 2026-12-28. The owner approved this PLAN on 2026-12-28: "Approve; start after FM2
+lands (Recommended)", then "approved to start go-schemagen 0005 plan whenever possible". Phase EH0 ran on that word
+in pass 1, 2026-12-28, and left its own artifacts uncommitted and its exit incomplete; it is not closed.)*
+
+*(Re-grounded 2026-12-28 at `cc661a0`: FM2 is committed as `cc661a0`, passes 4 to 6; the prerequisite below is met, and EH1 still waits for the EH0 closure commit.)* *(Status and review note, 2026-12-28: as of the pre-EH1 review, FM2 pass 4 is still uncommitted and EH0's closure
+commit has not landed. Phases EH1 to EH6 start only after both the FM2 pass 4 commit and the standalone EH0 closure
+commit; see "Prerequisites" and EH0 step 10. Pre-EH1 review amendment, 2026-12-28: aligned EH3's loader and ACP
+run-input design with B8, B9 and B14 so direct `ParseManifest`/`parseMeta` duplicate checks survive and physical
+inputs are read once per run; threaded the held generation's `FileSet` and router through EH5's helpers so
+non-GOROOT imports never reach a shared importer while every host-check pass uses one source importer; made plants
+EH4-05 and EH4-06 deterministic; added EH0 closure step 10. MADR rows F14, B4, B5, B8, B9, B12, B13, B14 and B16 and
+C4 were amended in the same change.)*
+
+It was drafted on 2026-12-28 on the owner's word "yes commit them and draft the 0005 plan". Phase names are `EH0`
+to `EH6` (engine hardening), chosen so they collide with neither the 0001 PLAN's `P1` to `P7` nor the 0003 PLAN's
+`FM0` to `FM4`; `testdata/plants.json` uses them as the `phase` field.
+
+## Grounding Reference
+
+- The MADR above: accepted 2026-12-28, with 49 state-table rows: 35 `decided`, 14 `out of scope`, none `open`. The
+  owner's rulings on F3, C10, B9, B12 and B15 are quoted in its "Owner rulings, 2026-12-28". Its "What a later PLAN
+  has to re-ground" is this PLAN's phase EH0.
+- [0004-REPORT-engine-performance-and-hardening-assessment.md](../reports/0004-REPORT-engine-performance-and-hardening-assessment.md):
+  the observations the MADR assessed. Its percentage cuts (30% fewer E2 allocations, 20% fewer E2 bytes, 20% less
+  cold E1 time) are not gates here: the MADR rules them unmeasured under S43 (decision drivers; rows B10, B11, X1).
+- [0001-MADR-shared-go-stdlib-schema-generator.md](0001-MADR-shared-go-stdlib-schema-generator.md): rows S11 (line
+  558), S21 (568), S22 (569), S38 (585), S40 (587), S43 (590), S47 (594), S49 (596) and S50 (597); the keyword table's
+  `additionalProperties` entry (line 169) and `unevaluatedProperties` entry (line 174); E1's accepted target (line
+  454) and the corpus, runs and noise rule (line 463).
+- [0001-PLAN-shared-go-stdlib-schema-generator.md](0001-PLAN-shared-go-stdlib-schema-generator.md): the gate table
+  (lines 154 to 175, G-test to G-bench), whose names this PLAN reuses, and its S21 and S43 rows (lines 212 and 234).
+- [0003-PLAN-fast-mutation-runs.md](0003-PLAN-fast-mutation-runs.md): the phases that share files with this PLAN (see
+  "Interactions").
+- Tree: `HEAD` `dfdfcf2`. *(Re-grounded 2026-12-28 at `cc661a0`: `git diff --quiet dfdfcf2 cc661a0 --` over the engine, ACP plug-in, stub, build files, root `README.md` and both 0001 records exits 0, so every engine citation stands as EH0 read it.)* Between the MADR's baseline `6d7a4e9` and `dfdfcf2` only three documentation files changed
+  (`git diff --stat 6d7a4e9 dfdfcf2`: `docs/README.md`, the MADR, the report), so every engine line the MADR cites
+  stands at `dfdfcf2` as the MADR read it. Checked while drafting on 2026-12-28; EH0 checks again at its own `HEAD`.
+- Facts found while drafting, which EH0 confirms and the phases named below act on:
+  - The stub `go` at `testdata/stubgo/main.go` answers only `go env GOVERSION` and a `noop` mode; it records no call
+    and starts no helper (lines 1 to 12 and 33 to 39). Rows C4, C10 and B5 assume a stub that records its calls and
+    one that starts a helper. EH2 adds a recording mode and EH4 a helper mode; the existing modes do not change.
+  - The MADR's word "session" (B8) is a protocol term: `testdata/protocol-terms.txt` line 24, matched as a substring
+    with case folded over every Go file of the module outside `internal/parity/` by `TestEngineHasNoProtocol`
+    (`engine_test.go` line 112, row S47). The B8 object therefore takes a neutral name in engine code. This PLAN calls
+    it `load.Loader`; a builder who picks another name records it. The same sweep refuses `request`, `response` and
+    `client` in engine comments, so new engine text says "caller".
+  - `output.TestCheckConcurrently` starts at `output/check_test.go` line 156 and `model.TestBooleanSchema` at
+    `model/rows_test.go` line 184; the MADR's ranges (154 and 182) start at their doc comments. Not drift.
+
+## Prerequisites
+
+- The MADR is `accepted` (done). The owner approves this PLAN.
+- Record 0003's FM2 pass 4 is committed *(met 2026-12-28: `cc661a0`, FM2 passes 4 to 6)* (at the 2026-12-28 pre-EH1 review it is still uncommitted in `internal/mutate/*`,
+  `scripts/mutate_*`, `testdata/plants.json`, `docs/README.md`, `docs/architecture.md` and the 0003 records). Until then
+  another agent edits shared files in this tree.
+- **EH0 closure is complete and committed** (`EH0` marked closed in "Execution Record" with its commit hash). Closing
+  EH0 includes its `testdata/plants.json` entry and `make plants PHASE=EH0` green, the `docs/README.md` rows, and
+  `make pre-add-check` exit 0, committed by itself (EH0 step 10) after FM2 pass 4's commit. No phase EH1 to EH6 starts
+  before that commit exists.
+- One agent works in the tree at a time. The coordinator serialises 0005's phases with 0003's FM3 and FM4. Staging for
+  any 0005 commit names the phase's paths explicitly; never `git add -A` or `git add .`, and never stage an FM2 path.
+- A scratch clone of acp-go-sdk2 at the commit `testdata/sources.json` records, for G-parity
+  (`make parity ACP_CLONE=<scratch clone>`), outside the tree.
+- The benchmark host for EH0 and EH5, written `<bench-host>` here, is the same host for both phases: this macOS
+  machine, darwin/arm64, Apple M1 Pro (10 logical CPUs, Go 1.27.5). The execution record names it by GOOS, GOARCH
+  and CPU model and its 1/5/15-minute load averages, never by host name. EH5's E1 comparison runs on `<bench-host>`,
+  not on the per-pass `pick-host` test host, through the same runner mode (`run-heavy` locally on `<bench-host>`) as EH0.
+
+## Goal
+
+Build the MADR's 35 decided rows in the public engine (`load`, `model`, `emit`, `output`) and the ACP plug-in's call
+sites: new behavior seen failing first, unchanged behavior pinned green and proven by its plant, every plant caught,
+ACP output byte-identical, and the path and cancellation cases green on macOS, Linux and native Windows before the push. Then the public engine refuses value
+schemas it would have widened, writes only inside its output root, applies S43's load caps with a location, and
+takes a context on every public operation, before P3 or an adopter uses it.
+
+## Scope
+
+**In:**
+
+- `load`: presence of `const` and `default` (F5, F6, F12); S43's load caps in the existing token walk (B1, B7, B9,
+  B15); one run-owned loader (`load.Loader`), `Loader.Acquire` and `Loader.DecodeSchema`, and byte budget (B8); a context on
+  `ParseSchema` and the loader methods (B4, B18). Exported `ParseSchema` and `DuplicateKey` self-check as today; `Loader`
+  decode helpers never re-walk bytes `Acquire` already walked.
+- `model`: the value-schema refusals and the null placements (F2 to F6, F11 to F14); memoized `$ref` hops and the
+  on-path pointer-cycle/depth bounds (B13, B16); a context on `Build` (B4, B18, B19).
+- `emit`: a context on `Render` and `RenderFile` (B4, B14, B18). Emit's generated output does not change.
+- `output`: the path contract and its sentinels (C1, C10), rooted `Write` (C2, C3), `Check`'s preflight, overlay keys
+  and scratch names (C4, C5), cancellation (B4 to B6), the importer generation (B12, B19).
+- The ACP plug-in and its command, for call sites and the shared loader only: `internal/parity/acp/acpload`
+  (`meta.go` including `parseMeta`/`decodeMeta` and `inputs` run-input cache, `manifest.go` including `ParseManifest`/`decodeManifest`
+  and `buildManifest`/`ManifestReproduces`/`readRawDefs` cache reuse, `promote.go`), `internal/parity/acp/acpmodel/plugin.go`,
+  `internal/parity/acp/acpemit` (`layout.go`, `unstable.go`), `internal/parity/cmd/paritygen/main.go` (one shared input
+  object across `loadSchema` and `renderUnstable`), and their tests (existing `acpload` unit tests keep their signatures
+  through compatibility wrappers); one new engine case, `accept-null-const-member.txtar`.
+- Test tooling: `testdata/stubgo/main.go` (new modes only), `testdata/plants.json` (phases EH0 to EH5),
+  `testdata/goos-gated-tests.txt` (entries for OS-gated tests the phases add), and a benchmark runner,
+  `scripts/bench_runs.py` with `scripts/test_bench_runs.py` (EH0).
+- Records and documents: dated pointers into the 0001 MADR and PLAN (EH0); doc comments, `docs/architecture.md`,
+  `docs/README.md`, the root `README.md` (X3) and `CHANGELOG.md` (every phase's docs step).
+
+**Out:**
+
+| Row or item | Why it is out |
+| :--- | :--- |
+| F9 | No uninhabited Go type; F2's refusal is the contract until a later record designs one |
+| F10 | No JSON Schema Test Suite run; the suite covers keywords the generator refuses by policy |
+| C6 | A plug-in runs as the process; confinement is a path contract, not a sandbox |
+| C7 | Two `Write` calls on one directory get no new atomicity guarantee |
+| C8 | P3's journaled publish: P3 reuses C1 to C3 and C10 and extends their tests when its PLAN is amended; nothing is built here |
+| C9 | External `$ref` files stay refused (`model/schema.go` lines 507 to 511); no file loader is added |
+| C11 | `enginetest.CopyRuntime` and `enginetest.LoadPackage` are test support with adopter-chosen names |
+| B2 | No node-count or definition-count cap: S43 set no such number |
+| B3 | Generated `Validate` recursion cap changes generated bytes (S38); it stays on the 0001 plan |
+| B10 | One formatting pass: a render change can move bytes; revisit after an S43 baseline |
+| B11 | Export-data importer: no differential shown; not a gate |
+| B17 | The 4,096-byte `pattern` cap lands with P4's `pattern` keyword |
+| B20 | `enginetest`'s own importer hands packages across calls; a reset would split type identity |
+| X1 | `foldKeys`, map-validation sorting and streaming `skipInvalid` change generated source (S38) |
+| X2 | Sealing `*Model` needs its own record (S47 keeps hooks mutable) |
+| other | `internal/mutate`, `scripts/mutate_*`, the 0003 records; any tag; any change to generated bytes (S22) |
+
+## How ACP output stays byte-identical
+
+The MADR promises that ACP output and inventory do not move (row F8; rows S11, S38). It holds by construction: the
+pinned ACP schemas contain no form this PLAN changes (no schema-position `false`, no `const: null`, no `default: null`,
+no `additionalProperties: false`, no `unevaluatedProperties: false`, nesting at most 11, 7 `enum` lists of one entry,
+five files of 853,727 bytes; measured in the MADR). Every phase proves it, and a difference in any check is a stop
+(S22), never a fix inside the phase:
+
+1. `TestGeneratedFilesUpToDate` and `TestGoldenDeterministic` (`internal/parity/cmd/paritygen`) pass inside
+   `make test`: the committed `*_gen.go` files and their inventory compare byte for byte with an in-memory render.
+2. `make parity ACP_CLONE=<scratch clone>` exits 0 on the phase host: G-parity, row S38's bytes, inventory, no
+   carriage return and the toolchain gate.
+3. `git diff --stat HEAD -- '*_gen.go'` prints nothing, and `git status --porcelain --
+   internal/parity/cmd/paritygen/testdata/engine` lists only new (`??`) case files. No existing engine case changes:
+   F3 and F6 name `accept-additional-properties.txtar` and `accept-default-null.txtar` unchanged.
+4. Plant EH1-08 changes one ACP output byte and must be caught, so the gate is seen to fail.
+
+The pre-push run repeats checks 1 and 2 on macOS, Linux and native Windows (G-3os).
+
+## Phase order and why
+
+| Order | Phase | Rows | Why here |
+| :--- | :--- | :--- | :--- |
+| 1 | EH0 re-ground, baseline, records | X4, and B9's baseline | B9 requires the E1 and E2 baseline before any loader or importer change; drift must be named before any edit; the 0001 pointers are the MADR's "first records step" |
+| 2 | EH1 fidelity | F1 to F8, F11 to F14 (F14's model half) | The silent wrong-code bugs, the most severe class; `model` and `load`'s presence path only, so the smallest diff and no signature change |
+| 3 | EH2 confinement | C1 to C5, C10 | Writes and deletes outside the output root, the next most severe; `output` only, disjoint from EH1's files |
+| 4 | EH3 bounds | B1, B7, B8, B9, B13, B15, B16, F14's load half, B14's loader half | Changes `load`'s acquisition and walk and the ACP plug-in's reads; after EH1 because both edit `load/load.go` (EH1 `splitNode`, EH3 `DuplicateKey` and `ParseSchema`) and both are serial |
+| 5 | EH4 context | B4, B5, B6, B14's `RenderFile` half, B18, B19's model half | Every public signature and every call site changes; after EH2 and EH3 so each checkpoint is placed once, in the rooted `Write` (B6) and the capped walk and loader (B4), rather than placed and moved |
+| 6 | EH5 importer | B12, B19's `Check` half | Needs `Check`'s context and the pause hook; its E1 comparison is against EH0's baseline on the final engine, so it lands last of the code |
+| 7 | EH6 documents and close | X3 | Corrects the false sentences once the engine's contracts are final; ~~`docs/README.md` and `docs/architecture.md` are 0003's files until FM2 pass 4 lands~~ FM2 landed at `cc661a0`; FM4 still edits both files and the 0001 records, so it runs after 0005 or with a re-ground of 0005's 0001 citations *(2026-12-28)* |
+
+EH1 and EH2 touch disjoint source files and could run in two worktrees, but both append to `testdata/plants.json`
+and both write `docs/architecture.md`; the PLAN runs them in order. Each phase is one commit after its gates pass.
+
+## Row-to-test map
+
+Every decided row maps to its named test and the phase that builds it. A test named "existing" is kept or amended as
+stated, in the same commit as the code. Plant identifiers are detailed under "Plants".
+
+| Row | Phase | Test | Plants |
+| :--- | :--- | :--- | :--- |
+| F1 | EH1 | existing `model.TestBooleanSchema`, true half kept; existing engine case `accept-additional-properties.txtar` (`TestOpenKeepsExtra`) unchanged | EH1-01 |
+| F2 | EH1 | `model.TestFalseSchemaRefused`: a `false` case per position (definition, property, `items`, `anyOf`, `oneOf` and `allOf` member, at depth, under `not`, a fragment passed straight to `Build`) and literal `false` in a valid default, which builds; existing `model.TestBooleanSchema` false half inverted | EH1-02 |
+| F3 | EH1 | `model.TestClosedObjectContract`: definition, inline object property and union variant with `additionalProperties: false` build the same model as without it; existing `TestClosedAndPlainDropExtra` (`accept-additional-properties.txtar` lines 100 to 111) unchanged | EH1-03 |
+| F4 | EH1 | `model.TestNotFalseRefused`: on a definition and on a catch-all; an S32 `not` of an enum still builds | EH1-04 |
+| F5 | EH1 | `model.TestNullConstMember`; new engine case `accept-null-const-member.txtar` (decode, `Validate`, routing and marshal of the null branch; a duplicate or overlapping null branch fails `Build`) | EH1-05 |
+| F6 | EH1 | `model.TestNullDefaultPlacement` (absence, explicit null, supplied value; a non-nullable string and a nullable type with a non-null const refused); existing `load.TestDefaultKeepsDigits` amended to assert presence with the nil value; `accept-default-null.txtar` unchanged | EH1-06 |
+| F7 | EH1 | existing engine cases `accept-null-variant.txtar`, `accept-null-member.txtar`, `accept-nullable.txtar` unchanged | EH1-07 |
+| F8 | every phase | the four checks of "How ACP output stays byte-identical" | EH1-08 |
+| F11 | EH1 | `model.TestUnevaluatedFalseRefused` (at a catch-all and outside one; the `true` catch-all of `accept-catch-all-variant.txtar` still builds); existing `load.TestParseSchemaKeepsModeledKeywords` unchanged | EH1-09 |
+| F12 | EH1 | `model.TestNullPlacementsRefused`: unsupported placements and assertion conflicts, through direct `Build` and loaded input, and a const or default copied through `load.DeepCopyDefinition` and `acpload.MergeManifest` | EH1-10 |
+| F13 | EH1 | `model.TestClosedEmptyObjectNotMap`: property, `items` and map-value cases refused; the definition case builds | EH1-11 |
+| F14 | EH1, EH3 | `model.TestRefusalOrderDeterministic` (EH1) and `load.TestLimitErrorOrder` (EH3, refusals from the token walk only; existing `refuse-keyword-case.txtar` pins `exactKeys`'s sorted-key order): two walk violations, the same one reported across 20 runs; OS sameness by G-3os | EH1-12, EH3-11 |
+| C1 | EH2 | `output.TestPathContract` (valid root and child paths; non-canonical forms; Unix and Windows spellings, asserted identically on every OS; a rejected layout reported before the root is opened); existing `output.TestWriteStagingFailureReplacesNothing` `sub/x_gen.go` case amended to a boundary rejection before any read | EH2-01 |
+| C2 | EH2 | `output.TestRootPreflight` (root symlink; existing and missing child; in-root, outside and dangling child links; nonregular file; wrong kind; permission errors); its junction case in a `_windows_test.go` file, listed in `testdata/goos-gated-tests.txt` | EH2-02 |
+| C3 | EH2 | `output.TestWriteRooted`, through the rooted-operation seam that replaces `writeWith` | EH2-03 |
+| C4 | EH2 | `output.TestCheckPreflightNoToolLaunch` and `output.TestCheckOverlayKeys`, on fixtures containing `only_linux.go` so cross-compilation runs if preflight is bypassed (the recording stub `go` logs argv and copies `-overlay` to an evidence file before exit 0, since `compileFor` deletes scratch on return): no call on lexical, link or wrong-kind failure; exact replacement/deletion keys and index-only backing names on an accepted fixture | EH2-04, EH2-05 |
+| C5 | EH2 | `output.TestLayoutDirsAllValidated` | EH2-06 |
+| C8 | none | none in this PLAN: nothing is built; P3's PLAN extends `output.TestPathContract`, `output.TestRootPreflight`, `output.TestWriteRooted` and `output.TestPathCollisions` | none (MADR C8: no plant covers unwritten code) |
+| C10 | EH2; cross-OS leg in the pre-push run | `output.TestPathCollisions`, through `Write` and `Check`, every case the MADR lists, each refusal by `errors.Is` on `output.ErrInvalidPath` or `output.ErrPathCollision` and its exact message, fixture listing and contents unchanged, stub `go` uncalled | EH2-07, EH2-08 |
+| B1 | EH3 | `load.TestCaps`: each cap at and one past; lower and invalid overrides; instance data exempt from the enum tally | EH3-01 |
+| B4 | EH4 | `load.TestParseCancel`, `model.TestBuildCancel`, `emit.TestRenderCancel`, `output.TestCheckCancel`, `output.TestWriteCancel`: an entry case (for `Write` also asserting the hook sequence starts at `entry` before any filesystem op, so a pre-stage check cannot mask a missing entry check) and checkpoint-hook cases each, side-effect counters, `context.Canceled` and `context.DeadlineExceeded` (a deadline already past) by `errors.Is` | EH4-01 to EH4-05 |
+| B5 | EH4 | `output.TestCheckCancelReapsGo`: (1) `newCrossCompileCommand` with `waitDelay` seam set to a sentinel asserts `cmd.WaitDelay` equals it (decides EH4-06 immediately, no timer); (2) behavioral `Check` run with `waitDelay` seam 50 ms and a 4 s safety timer that only writes the helper's release file, asserting `Check` returned before release fired, `errors.Is(err, context.Canceled)`, direct child reaped and scratch removed; helper released and reaped in cleanup whatever happens | EH4-06 |
+| B6 | EH4 | `output.TestWriteCancelPublication`: cancellation before the first rename, after it, after the first stale deletion, after the last operation | EH4-07 |
+| B7 | EH3 | `load.TestBoundedAcquisition`; `load.TestNestingCap` (128 passes, 129 fails with a pointer, also under an `x-` value and a `default`) | EH3-02, EH3-03 |
+| B8 | EH3 | `load.TestRunBudget`; `paritygen.TestSharedSession` | EH3-04 |
+| B9 | EH0, EH3 | EH0's baseline; `load.TestCapsBeforeDecode`; `load.TestOneWalkPerInput` (schema, meta and manifest through one session each count 1 walk; a duplicate key inside a `default` object is still refused); existing duplicate-key, wrong-case, null-`deprecated`, extension and S50 cases in `load/load_test.go` and `acpload/load_test.go` (lines 153 to 161, direct `ParseManifest` duplicate check kept) and engine cases `refuse-duplicate-key.txtar`, `refuse-keyword-case.txtar`, `refuse-deprecated-null.txtar` unchanged | EH3-05, EH3-06 |
+| B12 | EH5 | `output.TestCheckImporterLifetime` cases (a) to (d), with a spy on the shared generation's importer recording `(path, *types.Package)` results and the `importerLimit` and `afterFirstImport` seams; `output.TestCheckConcurrently` (parallel, no global seam mutation) extended with concurrent real CAS generation swaps; the E1 warm comparison on `<bench-host>` (median at most `1.10 * M`, where `M` is EH0's median re-recorded at `%.12g` precision in EH0 closure, spread at most 10%, no reset in set) | EH5-01 to EH5-03 |
+| B13 | EH3 | `model.TestRefHopCap`: 64 and 65 hops, a branch, a cross-file merge, the S49 no-indirection cycles, productive pointer, array and map recursion, and a 20-level binary fan-out `$ref` DAG checked with a node-visit counter bounded well under 1,000 (memoized, no wall clock) | EH3-07 |
+| B14 | EH3, EH4 | `load.TestOneWalkPerInput` meta and manifest cases through the session (EH3) and unchanged direct `ParseManifest` duplicate refusal in `acpload/load_test.go` line 159; `emit.TestRenderFileCancel` (EH4); B8's manifest case | EH3-12, EH4-08 |
+| B15 | EH3 | `load.TestCaps` enum cases: 10,000 loads, 10,001 fails with the pointer, two lists of 6,000 load, 10,001 under `default` and under `x-` load, an override of 5, a manifest fragment through the loader | EH3-08 |
+| B16 | EH3 | `model.TestBuildInputBounds`: self-referencing `Items` and `If` fail with the exact cycle message (not the depth message); a 129-level chain fails with the exact depth message; 128 levels build; one `*Definition` pointer shared by two properties builds (DAG, not cycle) | EH3-09, EH3-10 |
+| B18 | EH4 | `TestNilContext` in `load`, `model`, `emit` and `output` | EH4-09 |
+| B19 | EH4, EH5 | `model.TestBuildConcurrent` (EH4) and `output.TestCheckConcurrently` (EH5), both under `-race` | EH4-10, EH5-04 |
+| X3 | EH6 | the X3 docs check: the root `README.md` and `docs/README.md` read at the commit hold no "no engine" sentence and no "no report exists" sentence | EH6-01 (by hand) |
+| X4 | EH0 | `python3 scripts/check_records.py --check-all` | EH0-01 |
+
+The out-of-scope rows are listed under "Scope"; none has a test in this PLAN. C9 stays pinned by today's non-local
+`$ref` refusal, which no phase touches.
+
+## Plants
+
+Each plant is declared in `testdata/plants.json` with its phase, row, file, anchor and command, and runs through
+`make plants PHASE=EHn` in a scratch clone; the work tree is never planted. The `expect` text is copied from the
+failure observed when the plant is first run on the built phase, and recorded in the execution record. EH6-01 is a
+documentation plant run by hand on a scratch copy.
+
+| Plant | Row | Mutation | Caught by |
+| :--- | :--- | :--- | :--- |
+| EH0-01 | X4 | delete this PLAN's MADR | `check_records.py --check-all`: a PLAN without a same-number MADR |
+| EH1-01 | F1 | the F2 check tests `BoolSchema` present instead of its value, so `true` is refused too | `model.TestBooleanSchema` true half |
+| EH1-02 | F2 | omit the value-schema position check; the permissive field is generated again | `model.TestFalseSchemaRefused` |
+| EH1-03 | F3 | `admitsExtra` returns true for boolean `false` | `model.TestClosedObjectContract`: every placement refused |
+| EH1-04 | F4 | the catch-all skips its exclusion check for `not: false` | `model.TestNotFalseRefused` catch-all case |
+| EH1-05 | F5 | drop `const` presence, so `const: null` reads as absent | `model.TestNullConstMember` and `accept-null-const-member.txtar` |
+| EH1-06 | F6 | drop `default` presence, asserted through the model and the emitted default path | `model.TestNullDefaultPlacement`: the non-nullable string builds |
+| EH1-07 | F7 | the null-variant detection requires `const` presence, so `type: null` without `const` is no longer a null variant | `accept-null-variant.txtar` through `TestEngineCases` |
+| EH1-08 | F8 | `keepExtra` stops setting `KeepExtra` for `additionalProperties: true` | `TestGeneratedFilesUpToDate` (ACP bytes differ) |
+| EH1-09 | F11 | delete the F11 refusal at the catch-all | `model.TestUnevaluatedFalseRefused` |
+| EH1-10 | F12 | `load.DeepCopyDefinition` drops the presence bits | `model.TestNullPlacementsRefused` copy case |
+| EH1-11 | F13 | `mapValues` returns `any` for boolean `false` | `model.TestClosedEmptyObjectNotMap` property case |
+| EH1-12 | F14 | definitions are visited in map order instead of sorted order | `model.TestRefusalOrderDeterministic` |
+| EH2-01 | C1 | the path contract skips the `..` segment check | `output.TestPathContract` |
+| EH2-02 | C2 | the preflight drops its `Lstat` link check | `output.TestRootPreflight` in-root link case |
+| EH2-03 | C3 | publish with `os.Rename` on joined paths instead of the rooted rename | `output.TestWriteRooted`: the seam records no rooted rename |
+| EH2-04 | C4 | the toolchain is launched before the preflight | `output.TestCheckPreflightNoToolLaunch`: the recording stub logs a call |
+| EH2-05 | C4 | the overlay backing file is named `<i>_<Name>` again | `output.TestCheckOverlayKeys`: a backing name that is not index-only |
+| EH2-06 | C5 | only the selected layout directory is validated | `output.TestLayoutDirsAllValidated` |
+| EH2-07 | C10 | paths are compared exactly instead of case-folded | `output.TestPathCollisions` case-only pair |
+| EH2-08 | C10 | the character set admits `~` | `output.TestPathCollisions` `a~1_gen.go` case |
+| EH3-01 | B1 | the lower-only override check is removed | `load.TestCaps` higher-override case |
+| EH3-02 | B7 | acquisition reads the whole input, then checks its size | `load.TestBoundedAcquisition`: reads past the probe byte |
+| EH3-03 | B7 | the walk stops counting depth inside `x-` values | `load.TestNestingCap` ignored-subtree case |
+| EH3-04 | B8 | the parity manifest gets a fresh loader | `paritygen.TestSharedSession`: the combined run succeeds |
+| EH3-05 | B9 | the depth count moves into `Definition.UnmarshalJSON` | `load.TestCapsBeforeDecode`: the unknown keyword is reported first |
+| EH3-06 | B9 | `ParseSchema` keeps its own `DuplicateKey` call | `load.TestOneWalkPerInput`: the counter reads 2 |
+| EH3-07 | B13 | the hop count resets at a flattened member | `model.TestRefHopCap` 65-hop flatten case builds |
+| EH3-08 | B15 | `enum` entries are summed per document | `load.TestCaps` two-lists-of-6,000 case |
+| EH3-09 | B16 | the on-path identity set is dropped (the completed set stays) | `model.TestBuildInputBounds` exact-message assertion: the self-cycle walks to the 129-level cap and returns the depth message, not the cycle message, with no stack overflow |
+| EH3-10 | B16 | the 128-level bound is dropped | `model.TestBuildInputBounds`: the 129-level chain builds |
+| EH3-11 | F14 | the walk reports the last violation it finds instead of the first | `load.TestLimitErrorOrder` |
+| EH3-12 | B14 | the session manifest (or meta) path calls exported `ParseManifest` (or `parseMeta`) with its `DuplicateKey` walk instead of walk-free `decodeManifest` (or `decodeMeta`) on `Acquire`d bytes | `load.TestOneWalkPerInput` manifest/meta case: the counter reads 2 (and a direct-call `ParseManifest` duplicate test still passes) |
+| EH4-01 | B4 | omit the walk's token checkpoint | `load.TestParseCancel` mid-walk case |
+| EH4-02 | B4 | omit `Build`'s checkpoint between definitions | `model.TestBuildCancel` |
+| EH4-03 | B4 | omit `Render`'s checkpoint between files | `emit.TestRenderCancel` |
+| EH4-04 | B4 | omit `Check`'s checkpoint before the compiler phase | `output.TestCheckCancel` |
+| EH4-05 | B4 | omit `Write`'s `checkpoint("entry")` call (leaving the pre-stage context check in place) | `output.TestWriteCancel` entry case: recorded hook sequence does not start at `entry` (no staging happens in either case) |
+| EH4-06 | B5 | drop `cmd.WaitDelay = waitDelay` in `newCrossCompileCommand` | `output.TestCheckCancelReapsGo` configuration subtest: `cmd.WaitDelay` is 0, not the sentinel, failing immediately with its named message (no hang, no `go test -timeout`) |
+| EH4-07 | B6 | renames continue after cancellation is observed | `output.TestWriteCancelPublication` |
+| EH4-08 | B14 | `RenderFile` ignores its context | `emit.TestRenderFileCancel` |
+| EH4-09 | B18 | drop `Build`'s nil-context check | `model.TestNilContext`: a panic |
+| EH4-10 | B19 | `Build` increments an unguarded package-level counter | `model.TestBuildConcurrent` under `-race`: a data race |
+| EH5-01 | B12 | each import re-reads the current generation instead of holding the entry one | `output.TestCheckImporterLifetime` (c) |
+| EH5-02 | B12 | the generation is never reset | `output.TestCheckImporterLifetime` (b) |
+| EH5-03 | B12 | the router delegates non-GOROOT external imports to the shared generation's source importer instead of the per-`Check` external importer | `output.TestCheckImporterLifetime` (d): the shared-generation spy records external module imports and the second `Check` reuses the stale package |
+| EH5-04 | B19 | the generation's import mutex is removed | `output.TestCheckConcurrently` under `-race`: a data race |
+| EH6-01 | X3 | put the "no engine code" sentence back into the root `README.md` on a scratch copy | the X3 docs check reports it |
+
+48 plants: 47 in `testdata/plants.json` (1 in EH0, 12 in EH1, 8 in EH2, 12 in EH3, 10 in EH4, 4 in EH5) and EH6-01 by
+hand. 34 decided rows carry at least one plant; C8 carries none, as the MADR states.
+
+## Gates
+
+**The phase host.** A pass chooses one host with `pick-host` (race-capable, never WSL) and pins every heavy run of
+that pass to it with `run-on-host --host <phase-host>`. Darwin-only steps stay on this macOS machine under
+`run-heavy`. The execution record names the host as "this macOS machine", "the Linux machine" or "the Windows
+laptop". One host per gate run (fleet ruling of 2026-12-20, as widened that day).
+
+| Gate | Command | Where |
+| :--- | :--- | :--- |
+| pre-add | `make pre-add-check` (fmt-check, vet, lint, cross-check, tidy-check, module-check, test-scripts, ci-steps-check, check-records, markdownlint) through `run-heavy` | this macOS machine |
+| lint, three GOOS | `GOOS=darwin golangci-lint run ./...`, then `GOOS=linux`, then `GOOS=windows`, at v2.15.0 (the CI pin, `.github/workflows/ci.yml` line 72) | this macOS machine |
+| tests | `run-on-host --host <phase-host> -- make test` | the phase host |
+| race | `run-on-host --host <phase-host> --race -- go test -race -shuffle=on <changed packages>` | the phase host |
+| race50 | `run-on-host --host <phase-host> --race -- env GOMAXPROCS=2 go test -race -count=50 -run <new goroutine or timer tests> <package>` | the phase host |
+| parity | the four checks of "How ACP output stays byte-identical" | the phase host |
+| plants | `run-on-host --host <phase-host> -- make plants PHASE=EHn` | the phase host |
+| OS-gated list | `python3 scripts/check_goos_tests.py` when the phase adds a test that asserts by operating system | this macOS machine |
+| protocol terms | `TestEngineHasNoProtocol`, inside `make test` | the phase host |
+| records | `make check-records markdownlint`; G-ident (0001 PLAN gate table) | this macOS machine |
+
+Each heavy command redirects its output to a scratch log and records the exit status before any filter.
+
+**EH5 benchmark host.** EH5's E1 benchmark gate runs on `<bench-host>` via `run-heavy` as EH5 step 4 states, never
+on the `pick-host` phase host; EH5's `tests`, `race`, `plants` and `parity` phase gates still run on `<phase-host>`.
+
+**Race50 tests by phase.** EH4: every B4 case whose checkpoint hook runs on another goroutine, `output.TestCheckCancel`,
+`output.TestCheckCancelReapsGo`, `output.TestWriteCancelPublication` and `model.TestBuildConcurrent`. EH5:
+`output.TestCheckImporterLifetime` and `output.TestCheckConcurrently`. EH1 to EH3 add no goroutine or timer test; a
+builder who adds one adds it to race50 and says so.
+
+**Pre-push run, once over everything outgoing, before the owner's push** (fleet ruling of 2026-12-20):
+
+1. G-3os: `make ci-local` on this macOS machine through `run-heavy`; `run-on-host --need linux --no-wsl --race --
+   make ci-local`; `run-on-host --need windows --no-wsl --race -- make PYTHON=python ci-local`; one at a time.
+2. G-parity on each of the three.
+3. The C10 cross-OS leg: `go test -count=1 -run '^TestPathCollisions$' ./output` on each of the three, recorded by
+   name: macOS (case-insensitive APFS), Linux (case-sensitive, showing the refusal does not rest on the file system
+   folding case) and native Windows (NTFS).
+4. The path and cancellation set on each of the three, by name (MADR Confirmation): `TestPathContract`,
+   `TestRootPreflight` (its junction case on Windows), `TestCheckPreflightNoToolLaunch`, `TestCheckCancel`,
+   `TestCheckCancelReapsGo`, `TestWriteCancel`, `TestWriteCancelPublication`, in `./output`.
+5. Race50 of every new goroutine or timer test on the Linux machine, at a lower count if 50 does not fit the host's
+   cap, the count recorded.
+6. `go mod tidy -diff` clean; the global pre-push disclosure guard over the outgoing commits.
+
+## Phase EH0: re-ground, baseline and records
+
+**Steps:**
+
+1. Re-read at `HEAD` every line the MADR cites, and record in the execution record each citation, what was read and
+   any drift. The list: `load/load.go` 32 to 95 (44, 48, 91 to 94), 106 to 134, 126, 152 to 190, 209 to 216, 261 to
+   320 (264 to 267), 353 to 379, 386 to 417 (387); `load/load_test.go` 50 to 53, 125 to 144; `model/model.go` 87,
+   691, 720 to 743, 817, 824 to 832, 865 to 879, 1058 to 1109, 1338 to 1346; `model/schema.go` 267 to 341, 507 to
+   511, 532, 538, 601 to 614, 621 to 640; `model/fields.go` 331, 340 to 348, 450 to 456; `model/rows_test.go` 182 to
+   199; `emit/file.go` 244 to 248, 284 to 287, 301 to 306, 451 to 454, 508; `emit/decode.go` 447 to 468, 576 to 635;
+   `emit/types.go` 1431 and its null dispatch and default emission; `output/write.go` 40 to 53, 56, 73, 77, 85, 94,
+   115, 131, 146, 158 to 163; `output/write_test.go` 151 to 154; `output/check.go` 70, 174 to 261 (180, 213, 217,
+   220, 238), 248 to 418, 555 to 561; `output/check_test.go` 154 to 173; `enginetest/api.go` 23 to 31, 36 to 62, 66
+   to 118; `internal/parity/acp/acpload/meta.go` 48, 64, 78, 95; `manifest.go` 89 to 112, 117, 340, 498; `promote.go`
+   39; `internal/parity/cmd/paritygen/main.go` 87, 175 to 194; `accept-additional-properties.txtar` 1 to 3 and 100 to
+   111. Read `model/cycles.go` and `model/flatten.go` whole. A drift that changes a row's premise is a stop.
+2. Check every dependency premise in the pinned toolchain's own source (`$GOROOT/src` of go1.27.5 under
+   `GOTOOLCHAIN=local`), not from memory, a summary or `go doc` alone, and record the file and line of each:
+   1. `os.Root`'s method set: no `CreateTemp`, no `ReadDir`; `OpenFile` with `O_CREATE|O_EXCL`; `Rename` within one
+      root; refusal of `..`, absolute names and absolute links; Windows reserved names (`os/root*.go`).
+   2. Windows `Lstat`: `ModeIrregular` for a non-symlink reparse point, `ModeSymlink` not set for a mount point
+      (`os/types_windows.go`), the basis of C2's junction case.
+   3. `exec.CommandContext`, `Cmd.Cancel` and `Cmd.WaitDelay`: what is reaped, and how an inherited pipe ends the
+      wait (`os/exec/exec.go`), the basis of B5.
+   4. `encoding/json.Decoder.Token` under the default `jsonv2` experiment and `jsontext`'s nesting limit of 10,000
+      (`encoding/json/jsontext/state.go` line 53), the basis of B7 and B9.
+   5. `token.FileSet.Base()` costs constant time and `token.FileSet` is safe for concurrent use (`go/token`), the basis
+      of B12's limit.
+   6. `importer.ForCompiler(fset, "source", nil)` is not safe for concurrent use, and `build.Package.Goroot` marks a
+      GOROOT package (`go/internal/srcimporter`, `go/build`), the basis of B12's scope.
+   7. `filepath.Join` on unix and windows (`path/filepath/path_unix.go`, `path_windows.go` lines 69 to 113), and
+      whether `filepath.IsLocal` or `filepath.Localize` can carry part of C1.
+   8. `go -overlay`: how keys are resolved and what a deletion entry means (`cmd/go/internal/fsys`), the basis of C4.
+   9. A nil `context.Context` panics on its first method call, the reason for B18.
+
+   A premise the source contradicts is a stop: the MADR is amended before code.
+3. List every call site of `load.ParseSchema`, `model.Build`, `emit.Render`, `emit.RenderFile`, `output.Check` and
+   `output.Write` in the module (EH4's file list), and every run of `go` that `output` makes (the stub modes EH2 and
+   EH4 need).
+4. Name the seams, each unexported and set only by in-package tests, never from a test marked parallel: the
+   rooted-operation seam that replaces `writeWith` (C3, B6); a checkpoint hook in each of the four packages (B4); the
+   `waitDelay` value and `newCrossCompileCommand` command builder (B5, EH4); the walk counter `walkCount` (B9); the
+   importer limit `importerLimit` and the pause after a `Check`'s first import `afterFirstImport` (called outside the
+   generation's import mutex) plus the generation importer's interface field for a test spy (B12, EH5); the stub
+   `go` modes `record` (EH2) and `helper` (EH4).
+5. Write `scripts/bench_runs.py` and `scripts/test_bench_runs.py`, red first: it runs one benchmark by S43's method
+   from an argument list (`subprocess`, no shell), warm (`-count=11` in one process) or cold (11 processes of a
+   compiled test binary at `-test.benchtime=1x`), discards the first run, and prints the median of the other 10 for
+   ns/op, B/op and allocs/op (with the default `:g` formatting as built; the closure step tightens the median
+   format to `%.12g` before the baseline `M` is re-recorded, so values near a threshold are not rounded away),
+   their spread, and the total iterations of the set; it exits 1 when the spread is over
+   10%. The runner is used here and in EH5, so it is committed (0001's P7 may fold it into `scripts/bench_gate.py`).
+6. Capture the baseline on `<bench-host>` through ~~`run-on-host --host <bench-host>`~~ `run-heavy` on `<bench-host>` (as executed; *corrected 2026-12-28*): E1
+   (`BenchmarkRegenerateACP`) and E2 (`BenchmarkGeneratePerDefinition`), warm and cold, kept separate. A spread over
+   10% is re-run once; a second is a stop.
+7. Re-run B12's sizing probe on `<bench-host>`, in a scratch clone only (the exported `Base()` read never enters the
+   tree): `Base()` after each E1 iteration and the iterations in one `-count=11` set. More than 46 iterations in one
+   set is a stop for a new ruling of the limit (MADR B12).
+8. The records step: dated pointers, the earlier text kept, into the 0001 MADR at row S21's `false` half (line 568:
+   superseded by this record's F2), at the keyword table's `additionalProperties` decode sentence (line 169: not
+   implemented; F3's drop-on-decode is the contract; strict decode stays with P4's keyword policy) and at its
+   `unevaluatedProperties` entry (line 174: the false form refused until P4, F11); and, this PLAN's addition so P4
+   does not build them twice, into the 0001 PLAN at its S21 row (line 212: the test's `false` half inverted by F2)
+   and its S43 row (line 234: B1, B7, B8, B13 and B15's load caps built by this PLAN; the pattern cap, B17, and the
+   generated `Validate` depth, B3, stay with P4's keyword and `emit` recursion-cap work at 0001 PLAN lines 530 to 546 — B3 is not P7).
+9. Plant EH0-01; `make plants PHASE=EH0`.
+10. **EH0 closure commit (deferred by deviation 1; runs after FM2 pass 4 is committed, before any phase EH1 starts).**
+    In one small commit containing only EH0/0005 record and runner files:
+    1. Before staging, update the runner to full median precision: in `scripts/bench_runs.py` line 150 change
+       `median={median(values):g}` to `median={median(values):.12g}` (keep min and max readable with `.12g` too),
+       add a unit test to `scripts/test_bench_runs.py` asserting a value such as `396850123.5` is printed with all
+       its digits (seen failing first with the old `:g` format), run
+       `python3 -B -m unittest discover -s scripts -p test_bench_runs.py` and record exit 0. Then re-run E1 warm
+       once on `<bench-host>` through `run-heavy` (engine code unchanged from pass 1) and record the new exact
+       median `M` (in ns/op) and host load averages here in the closure entry. S43 guard: `M` must lie within
+       10% of pass 1's 396.85 ms median (`0.90*396.85 ms` to `1.10*396.85 ms`); if outside that band on an
+       unchanged engine, treat the host as noisy and re-measure under S43 (one rerun, then stop for the owner)
+       rather than adopting a slower baseline that would loosen EH5's budget.
+    2. Re-read `git status --short` and `git diff --cached --stat` after staging to prove no FM2 file is staged.
+       Stage only: the 0001 MADR and PLAN (~~re-anchoring the five pointers on their post-FM2 line text~~ (FM2's commit `cc661a0` did not touch either 0001 file, so the five pointers stay where EH0 put them, 0001 MADR lines 169, 174 and 568 and 0001 PLAN lines 212 and 234, with no re-anchoring; 2026-12-28), with the B3 pointer
+       reading P4), this MADR and this PLAN, `scripts/bench_runs.py`, `scripts/test_bench_runs.py`, `testdata/plants.json`
+       (re-read after FM2's commit; merge EH0-01 without deleting or altering FM2's entries, and run the `plants.py`
+       unit tests directly so EH0-01's format is checked without running FM2's plants), and `docs/README.md` (re-read
+       after FM2's commit; keep FM2's edits; update the 0005 MADR row's stale "PLAN not yet written" text and add the
+       0005 PLAN row at its actual status plus an "I want to…" row for `scripts/bench_runs.py`).
+    3. Run `make plants PHASE=EH0` and `make pre-add-check` through `run-heavy` on this macOS machine. Commit only with
+       the owner's commit word for that turn, following `sysadmin-git-branch-gates` (`git commit --no-edit`).
+    4. Record the commit hash, `M` with load averages, and the green command results in "Execution Record" and mark
+       EH0 closed there; EH1 checks for that record entry before touching code.
+
+**Files:** the 0001 MADR and PLAN; this MADR (EH0 citation note); this PLAN (execution record, and its own status line);
+`scripts/bench_runs.py`, `scripts/test_bench_runs.py`; `testdata/plants.json`; `docs/README.md` (the 0005 PLAN row and an
+"I want to…" row for the runner, plus updating the 0005 MADR row's stale status note).
+**Exit:** EH0 pass 1 met citation re-grounding, toolchain premises, warm and cold baselines with spreads at most 10%, the
+iteration bound and the five pointers. **Full EH0 exit also requires step 10:** EH0-01 declared in `testdata/plants.json`
+and caught by `make plants PHASE=EH0`, both `docs/README.md` updates landed on top of FM2's committed text,
+`make pre-add-check` exit 0, and the standalone EH0 closure commit recorded. Until then EH0 is **not complete**.
+**Docs:** the runner's docstring and its "I want to…" row.
+
+## Phase EH1: value-schema fidelity
+
+**Steps:**
+
+1. Red first, each failure recorded: `model.TestFalseSchemaRefused`, `model.TestClosedObjectContract`,
+   `model.TestNotFalseRefused`, `model.TestNullConstMember`, `model.TestNullDefaultPlacement`,
+   `model.TestUnevaluatedFalseRefused`, `model.TestNullPlacementsRefused`, `model.TestClosedEmptyObjectNotMap`,
+   `model.TestRefusalOrderDeterministic`, the engine case `accept-null-const-member.txtar`, and the amended
+   `model.TestBooleanSchema` false half and `load.TestDefaultKeepsDigits`. F3, F4 and F7 pin today's behaviour: their
+   tests pass before the change and their plants prove them.
+2. `load`: record `const` and `default` presence from the raw object map `splitNode` builds (`load/load.go` lines
+   152 to 190), its trigger widened to `const` (B9's ruling); keep S50's number text; `load.DeepCopyDefinition`
+   (`load/copy.go`, whose `copyDef := *d` struct copy carries unexported presence fields automatically).
+   `acpload.MergeManifest`'s `applyChange` copies properties and entries through
+   `load.DeepCopyDefinition` (`manifest.go` lines 190, 230, 245 and 274 to 276), so carrying presence in `copy.go`
+   reaches `MergeManifest` without changing merge logic; re-ground the `reflect.DeepEqual` comparisons that would
+   otherwise refuse equal schemas for differing only in presence: `sameShape` (`merge.go` line 437, via its
+   `DeepCopyDefinition` and `reflect.DeepEqual` on `withoutAnnotations` at line 438), the merge-path `reflect.DeepEqual`
+   calls in `merge.go` (lines 211, 329, 356 and 369), `sameMerge`'s definition compare in `manifest.go`
+   (line 471, `reflect.DeepEqual(schema.Defs[name], gotSchema.Defs[name])`), and `model/flatten.go`'s subschema
+   compares (lines 169 and 173). The F12 test covers them.
+3. `model`: refuse `false` at every value-schema position, including fragments passed straight to `Build` and under
+   `not`, naming the position (F2); leave boolean `additionalProperties` to F3 and F13 and `not` and
+   `unevaluatedProperties` to F4 and F11; refuse `unevaluatedProperties: false` at and outside a catch-all (F11);
+   refuse the map-typed closed empty object as a property, `items` schema or map value (F13, `model/fields.go` lines
+   331 and 340 to 348); map an exact-null member onto the existing null variant only when every other member is known
+   to reject null, and refuse overlapping or unproven null branches (F5); accept a null default only on an optional
+   direct nullable pointer field, emitting no default code and no "Defaults to" line, and refuse the rest (F6, F12).
+   Refusal order stays sorted definitions, then `subschemas` order (F14).
+4. `emit` changes only if EH0's reading of the null dispatch shows F5 needs it; any such change leaves ACP bytes
+   unchanged under the parity checks.
+5. Plants EH1-01 to EH1-12.
+
+**Files:** `load/load.go`, `load/copy.go`, `load/load_test.go`; `model/schema.go`, `model/model.go`,
+`model/fields.go`, `model/defaults.go` as needed, `model/rows_test.go` and new `model` test files;
+`internal/parity/acp/acpload/manifest.go` and `merge.go` (presence through the merge); `model/flatten.go`
+(its subschema compares); the new engine case; `emit/types.go` only
+under step 4; `testdata/plants.json`; documents as below.
+**Exit:** no blocker; F1 to F8 and F11 to F13 tested, F14's model half tested; EH1-01 to EH1-12 caught; the four
+parity checks pass.
+**Docs:** doc comments on the presence fields and on `Build`'s refusals; the comment at `load/load.go` lines 91 to 94
+rewritten to F2's contract; `docs/architecture.md` on the boolean-schema and null contracts; a `CHANGELOG.md`
+`Unreleased` entry (EH1 creates the file if it is absent, per the fleet docs ruling of 2026-11-14; 0001's P7 later
+titles the section `v0.1.0`).
+
+## Phase EH2: output-path confinement
+
+**Steps:**
+
+1. Red first: `output.TestPathContract`, `output.TestRootPreflight` (and its Windows junction file),
+   `output.TestWriteRooted`, `output.TestCheckPreflightNoToolLaunch`, `output.TestCheckOverlayKeys`,
+   `output.TestLayoutDirsAllValidated`, `output.TestPathCollisions`, and the amended
+   `output.TestWriteStagingFailureReplacesNothing`.
+2. The path contract (C1, C10) in one place in `output`, with the sentinels `output.ErrInvalidPath` and
+   `output.ErrPathCollision`: validate `File.Dir`, `File.Name` and every `Layout.Dirs` entry before any I/O; refuse
+   rather than clean; ASCII `[A-Za-z0-9._-]+` segments not starting with `.` or `-` for `File.Dir` (non-empty parts),
+   `File.Name` and non-empty `Layout.Dirs` entries; also apply that character set to every discovered `*_gen.go` or
+   `*_gen_test.go` candidate name in each layout directory, wrapping `output.ErrInvalidPath` on failure (MADR C10).
+   Uniqueness under ASCII case folding (wrapping `output.ErrPathCollision`) runs across the rendered files and
+   `Layout.Dirs`, then across each layout directory's existing entries (including non-ASCII hand-written names, which
+   are compared by ASCII folding only) after the rooted listing and before any header read, compare, stage, rename or
+   removal; both paths named in the caller's `/` spelling, sorted.
+3. `Write` (C2, C3): open the caller's directory with `os.OpenRoot`; preflight with `Root.Lstat`, refusing links,
+   `ModeIrregular` and nonregular candidates and wrong kinds; list, read headers, compare, stage, rename and clean up
+   through that root only. Staging uses `Root.OpenFile` with `O_CREATE|O_EXCL` in the target's parent under an
+   engine-made temporary name, since `os.Root` has no `CreateTemp`; no pathname fallback. The rooted-operation seam
+   replaces `writeWith`.
+4. `Check` (C4, C5): the same contract and preflight before the toolchain runs; overlay keys only from validated
+   output-relative paths under the evaluated root; backing files and binaries in private scratch named by index
+   only (`strconv.Itoa(i)` plus `.go`, never `fmt.Sprintf("%d_%s", i, f.Name)` as at `output/check.go` line 213); validate
+   every `Layout.Dirs` entry and keep type-checking the first non-root package only. Both `TestCheckPreflightNoToolLaunch`
+   and `TestCheckOverlayKeys` put a valid package file `only_linux.go` in the fixture: on macOS it is in Linux's list
+   but not the host's, on Linux it drops out of the Windows list (Linux's own list equals the host's and is skipped),
+   and on Windows it is in Linux's list — so `listFor` always differs from `seen` on every host and `compileFor`
+   genuinely runs on the path being tested.
+5. The stub `go` (`testdata/stubgo/main.go`, configured through new optional `.cfg` lines so existing line 1 and
+   line 2 meanings never change): add a `record` mode (line 1 `"record"`) that appends the full argv to a log file
+   named on `.cfg` line 3 and, when `-overlay <path>` is present, copies that overlay JSON file to the evidence path
+   named on `.cfg` line 4 before exiting 0 (necessary because `compileFor` runs `defer os.RemoveAll(tmp)` and deletes
+   `overlay.json` before `Check` returns). Existing `go env GOVERSION` and `noop` modes are unchanged, shown by
+   `make test-scripts`. `TestCheckOverlayKeys` asserts the recorded overlay's
+   `Replace` keys are exactly the expected `filepath.Join(absDir, relative)` paths, replacement values are index-only
+   names inside private scratch, stale entries map to `""`, and no target file was written. The `output` tests build
+   the stub once and put it first on `PATH`.
+6. List the junction test in `testdata/goos-gated-tests.txt`; `python3 scripts/check_goos_tests.py` exits 0.
+7. Plants EH2-01 to EH2-08.
+
+**Files:** `output/write.go`, `output/check.go`, a new path-contract file in `output`, `output/write_test.go`,
+`output/check_test.go`, new `output` test files (one `_windows_test.go`); `testdata/stubgo/main.go`;
+`testdata/goos-gated-tests.txt`; `testdata/plants.json`; documents as below.
+**Exit:** no blocker; C1 to C5 and C10 tested; EH2-01 to EH2-08 caught; the four parity checks pass (the ACP run
+still writes its layout through the rooted `Write`).
+**Docs:** doc comments on `Write`, `Check` and the two sentinels stating the path contract and the trusted-workspace
+precondition; `docs/architecture.md` on confinement; a `CHANGELOG.md` entry.
+
+## Phase EH3: load bounds
+
+**Steps:**
+
+1. Red first: `load.TestCaps` (B1 and B15 cases), `load.TestBoundedAcquisition`, `load.TestNestingCap`,
+   `load.TestRunBudget`, `load.TestCapsBeforeDecode`, `load.TestOneWalkPerInput`, `load.TestLimitErrorOrder`,
+   `paritygen.TestSharedSession`, `model.TestRefHopCap`, `model.TestBuildInputBounds`.
+2. `load.Limits` and `NewLoader(limits Limits) (*Loader, error)` (B1, B15): fields `FileBytes`, `RunBytes`, `MaxDepth`,
+   `MaxEnum`, `MaxRefHops`; zero means the S43 default (16 MiB, 64 MiB, 128, 10,000, 64). A positive value below the
+   default is allowed; a negative or above-default value returns an error from `NewLoader` naming the limit and cap,
+   before any read. `load.Limits` holds no context.
+3. `load.Loader` (B8, B9): one per run, used by one goroutine at a time, holding `limits Limits`, `rem int64` and sticky
+   failure state (`failed bool, failErr error` plus a helper `fail(err error) error`). Any read, over-cap, budget,
+   walk, context or decode error calls `fail` and every later method call returns immediately without reading or
+   charging again; there is no reset or retry. Because `Loader` is a NEW exported type introduced in EH3, its methods
+   are born with `ctx context.Context` first and check `ctx == nil` (B18) and `ctx.Err()` on entry and per token/read
+   in the walk/acquisition (this also keeps EH4 from churning `Loader`'s own signature again); EH4 adds `Loader`
+   coverage to `load.TestParseCancel` and `TestNilContext` as well as `ParseSchema`. Two public methods:
+   - `Acquire(ctx context.Context, label string, r io.Reader) ([]byte, error)`: read through
+     `io.LimitReader(r, min(int64(FileBytes), rem)+1)` into a fresh buffer — never `os.ReadFile` first and never trust
+     stat size (`label` is the caller's source label for error text). Reject if `int64(len(b)) > l.limits.FileBytes`
+     or `int64(len(b)) > l.rem` before walking. Charge `l.rem -= int64(len(b))` before walking/decoding, run the
+     capped walk once with `l.limits` (checking `ctx.Err()` per token), and return `b`.
+   - `DecodeSchema(ctx context.Context, raw []byte, ext Extensions) (*Schema, error)` (no walk and no charge;
+     documented to decode bytes returned by this `Loader`'s `Acquire`): check `ctx` and `l.failed`, decode `$defs`
+     strictly into a fresh `*Schema`, apply extensions exactly as `ParseSchema` does today, and call `l.fail(err)`
+     on error so a failed run cannot continue decoding. Two callers never share a mutable `Definition` tree.
+   `ParseSchema(b, ext)` (EH4: `ParseSchema(ctx, b, ext)`) keeps its signature shape plus context and is the
+   single-input convenience over a private `Loader` with default `Limits`: check `len(b)` against `FileBytes` and
+   `RunBytes`, charge `rem`, walk `b` in place once (no `io.ReadAll` round trip), then decode through the same internal
+   schema decoder. `load.DuplicateKey(b []byte)` keeps its exact signature and self-contained behavior (one walk with
+   default limits) for external callers. `walkCount` test seam increments once per walk invocation.
+4. The walk (B9, B7, B15, F14): the existing `DuplicateKey`/`duplicateIn` walk keeps its existing `path` argument
+   and `at` formatting unchanged for its duplicate-key message (`load/load.go` lines 298 to 302) and additionally
+   maintains an RFC 6901 pointer-segment slice pushed and popped alongside it (`~` escaped as `~0`, `/` as `~1`,
+   array elements as decimal indices), formatting the JSON Pointer only when building a CAP refusal (no per-token
+   pointer string building). It counts container depth from the root container as 1 (refusing before descending past
+   depth 128, so 128 passes and 129 fails), and tracks an instance-data flag for `enum` counting only: under a
+   `default`, `const`, `enum`, `examples` or `x-` key, the walk STILL descends for duplicate keys and depth (so a
+   duplicate key inside a `default` object still fails) but never counts `enum` arrays as keywords. Outside instance
+   data, each `enum` array's element count is compared with `MaxEnum` on its own. Cap refusals return their own
+   sentinel/typed error and are never swallowed by `if errors.Is(err, errNotJSON)` at lines 264 to 267. Keyword-case
+   order (`exactKeys` sorted keys) and S50 `json.Number` text are unchanged.
+5. The ACP plug-in run input object (B8, B9, B14) in `acpload` (a new small `inputs` file or in `meta.go`, unexported
+   `type inputs struct` holding `dir string`, `loader *load.Loader` and a cache map keyed by relative file name to
+   `{raw []byte; found bool}`): methods `meta`, `schema`, `unstableMeta`, `unstableSchema`, `manifest` and `rawDefs`
+   methods take `ctx context.Context` first from birth (EH3's package-level wrappers pass
+   `context.Background()` only at those EH3 call sites and EH4 step 2/6 replaces them with threaded caller `ctx`),
+   and acquire an uncached existing JSON file once via `os.Open` + `in.loader.Acquire(ctx, path, f)` (closing the
+   file and joining close errors on failure), record `found=false` without charging for an `os.ErrNotExist` optional
+   file, and cache the returned `[]byte`. Each method decodes a FRESH `*Meta` / `*load.Schema` / `*Manifest` from cached `raw` on every
+   call via walk-free helpers (`decodeMeta` factored out of `parseMeta` without `meta.go` line 33's `DuplicateKey`;
+   `in.loader.DecodeSchema` for schemas; `decodeManifest` factored out of lines 93 to 111 of `manifest.go` without
+   `ParseManifest`'s `DuplicateKey`, decoding `m.Defs` fragments via `json.Unmarshal` as today, which is safe because
+   the whole manifest already passed the duplicate-key walk). `rawDefs` extracts `top.Defs` from cached
+   `schema.unstable.json` bytes — no re-read of line 332/498. Existing package functions `ReadMeta`, `ReadSchema`,
+   `ReadMetaUnstable`, `ReadSchemaUnstable`, `ReadUnstableManifest`, `parseMeta` and exported `ParseManifest` KEEP
+   their signatures and self-checking (`DuplicateKey`) behavior by wrapping one-call private `inputs` — so
+   `acpload/load_test.go` lines 153 to 161, `errors_test.go` and `manifest_test.go` pass unchanged.
+   Thread one `*inputs` holding one `*load.Loader` through the multi-file run paths via unexported `...From(in *inputs)`
+   helpers (`committedFrom`, `buildManifestFrom`, `manifestReproducesFrom`, `promoteFrom`): `paritygen` creates one
+   `inputs` (one `Loader`) for its whole run and passes it to `loadSchema`/`committedFrom` AND `renderUnstable` (so
+   `renderUnstable` lines 175 to 196 hit cache for the manifest and schema files already read, while live unstable
+   files and manifest absence are still handled), `Committed(schemaDir)` delegates to `committedFrom` on fresh
+   inputs for direct unit callers, `buildManifest` and `ManifestReproduces` call their `...From` forms with one shared
+   `inputs` per manifest-writing run (`buildManifest` lines 313 to 328 and `ManifestReproduces` lines 403 to 418 read
+   from the same cache instead of re-reading), and `PromoteStable` uses one `inputs` for `unstable-v1.json` (line 39)
+   and `schema.json` (line 47) and decodes its `encodeManifest` output at line 59 via walk-free `decodeManifest`
+   (output of `json.Encoder` on validated structs; owned bytes, not charged again). Plain-text `version` (line 340)
+   keeps a plain `os.ReadFile` outside the JSON budget. `load.TestOneWalkPerInput` instruments the walk counter on
+   schema, meta and manifest through one session (`1` each) and keeps `EH3-12` meaningful.
+6. `model` (B13): count `#/$defs/` hops on the merged reference graph before expansion, also on direct `Build`;
+   flattening and union branches do not reset the count, descending into a property, item or map value starts a new
+   path; compute the maximum across branches with memoization keyed by target definition name (value: longest
+   same-instance hop chain from that definition, computed once with an active-name recursion guard so an active-path
+   revisit breaks a cycle rather than recursing forever). Keep a small `refWalkVisits` counter seam incremented per
+   memoized/edge visit so `TestRefHopCap`'s 20-level binary fan-out DAG test asserts visits well under 1,000 (a
+   non-memoized walk visits over 2,000,000 edges). S49's cycle refusals and productive recursion through indirection
+   stay unchanged; a plain unbroken non-indirection cycle is still refused by S45/S49, and the hop cap itself never
+   falsely trips on an infinite loop.
+7. `model` (B16): before other work, walk all child `*Definition` fields (`Items`, `AdditionalProperties`, `Not`,
+   `UnevaluatedProperties`, `If`, `Then`, `Properties` values in sorted key order, `AnyOf`/`OneOf`/`AllOf` elements),
+   nil-safe, with an **on-path** identity set (added on entry, deleted on exit) AND a separate **completed** set (a
+   finished subtree is not walked again). Order inside one node: check on-path repeat FIRST (returns the exact cycle
+   message with path), then depth > 128 (returns the exact depth message with path). Thus one `*Definition` shared by
+   two sibling properties is visited once, recognized as a DAG and allowed, while `Items`/`If` self-cycles report the
+   cycle message even past 128 iterations. Dropping the on-path set (EH3-09) leaves the completed set populated only
+   after finishing — a self-cycle never finishes, so the walk hits depth 129 and returns the depth message; the
+   exact-message assertion catches EH3-09 deterministically without a stack overflow.
+8. Plants EH3-01 to EH3-12.
+
+**Files:** `load/load.go`, a new limits file in `load`, `load/load_test.go` and new `load` test files;
+`model/schema.go` or a new bounds file in `model`, new `model` test files; `internal/parity/acp/acpload/meta.go`,
+`manifest.go`, `promote.go` and their tests; `internal/parity/cmd/paritygen/main.go` and a new test file;
+`testdata/plants.json`; documents as below.
+**Exit:** no blocker; B1, B7, B8, B9, B13, B15, B16, F14's load half and B14's loader half tested; EH3-01 to EH3-12
+caught; the four parity checks pass; today's duplicate-key, keyword-case, null-`deprecated`, extension and S50
+cases unchanged.
+**Docs:** doc comments on `Limits`, `Loader`, `ParseSchema` and `DuplicateKey`, each cap and its error; the
+engine-facing text avoids the protocol terms; `docs/architecture.md` on the caps and the run budget; a `CHANGELOG.md`
+entry.
+
+## Phase EH4: context on every public operation
+
+**Steps:**
+
+1. Red first: the five B4 tests, `output.TestCheckCancelReapsGo`, `output.TestWriteCancelPublication`,
+   `emit.TestRenderFileCancel`, `TestNilContext` in the four packages, `model.TestBuildConcurrent`.
+2. Signatures: `load.ParseSchema` (`load.Loader.Acquire` and `DecodeSchema` already took `ctx` at birth in EH3),
+   `model.Build`, `emit.Render`, `emit.RenderFile`, `output.Check` and `output.Write` take a non-nil
+   `context.Context` first. No wrapper calls `context.Background()`. A nil context returns an error naming the
+   operation before any work (B18). `acpload`'s run-input methods (`inputs.meta`, `schema`, `manifest`, etc. and the
+   `...From(in *inputs)` helpers) also take `ctx` first (EH3 passed `context.Background()` only inside temporary
+   package wrappers). Grep all non-test `.go` files in `load`, `model`, `emit`, `output` and `internal/parity/` and
+   assert in the EH4 execution record there are zero `context.Background()` calls in production paths (tests may
+   still use `context.Background()`).
+3. Checkpoints (B4): on entry (`checkpoint("entry")`), per token and per read in the walk and acquisition; between
+   definitions and model passes; between files; between compiler phases; before and after synchronous plug-in
+   callbacks. An observed cancellation wraps `ctx.Err()` and returns no partial result. In-flight OS calls, the
+   formatter, the type checker and plug-in callbacks are not preempted or detached. `output.TestWriteCancel`'s entry
+   case records the `Write` checkpoint hook calls and asserts the first call is `"entry"` before any `rootOps`
+   call, so a pre-stage check cannot hide a missing entry check (decides plant EH4-05 deterministically).
+4. `Check` (B5): factor command construction into one unexported builder function (signature in Go:
+   `newCrossCompileCommand(ctx context.Context, overlayPath, binDir string, pkgs []string) *exec.Cmd`).
+   `compileFor` calls it, then attaches `cmd.Dir`, `cmd.Env` and runs `CombinedOutput`, so tests can call the
+   builder directly. The builder sets `exec.CommandContext(ctx, "go", args...)`
+   and `cmd.WaitDelay = waitDelay` (unexported package var defaulting to `2 * time.Second`, lowered only by
+   non-parallel tests with `t.Cleanup` restore). The direct child is reaped (`CombinedOutput` waits `cmd.Process`
+   then I/O goroutines), scratch removed, and an observed cancellation returns an error wrapping `ctx.Err()`
+   alongside any useful subprocess diagnostic (`errors.Join` or `fmt.Errorf("%w: %v", ctx.Err(), ...)` so
+   `errors.Is(err, context.Canceled)` holds even when `CombinedOutput` returned an `*exec.ExitError`); a pipe-drain
+   failure (`exec.ErrWaitDelay`) without context cancellation returns a check error.
+   `output.TestCheckCancelReapsGo` has two subtests (neither `t.Parallel`):
+   - `wait-delay-configured`: set `waitDelay` to a distinctive sentinel (`1234 * time.Millisecond`), call
+     `newCrossCompileCommand` with a fresh context, assert `cmd.WaitDelay == waitDelay` and cancel cleanup on `cmd`
+     runs (nil ctx / cancel function checked), then restore. Plant EH4-06 fails HERE in milliseconds with
+     `FAIL ... cmd.WaitDelay is 0, want 1.234s` (exact string recorded for `expect`), never via `go test -timeout`.
+   - `helper-pipe-closed-on-cancel`: set `waitDelay` seam to `50 * time.Millisecond`. Use
+     `t.Setenv("TMPDIR", scratchParent)`, `t.Setenv("TMP", scratchParent)` and `t.Setenv("TEMP", scratchParent)`
+     (non-parallel test) so `compileFor`'s `os.MkdirTemp("", ...)` lands inside `scratchParent`, a directory the
+     test can inspect without production hooks. Run `Check` (on a goroutine feeding a buffered `done` channel)
+     on a fixture carrying `only_linux.go` (so cross-compilation always runs) with stub `go` in `helper` mode.
+     In `helper` mode (new `.cfg` line 1 `"helper"`, line 3 release-file path, line 4 started-file path): the stub
+     spawns a copy of itself (`os.Executable()`, hold mode selected by an environment variable) with stdout and
+     stderr inherited from the stub (so the helper holds the write ends of the pipes `Check` reads). The helper
+     writes a readiness file and blocks polling every 20 ms for the release file. The stub waits for the
+     readiness file, writes the helper PID and `started` to the started-file path, and then blocks on its child
+     process (it does not exit early — being killed by `CommandContext` is what leaves the helper holding the pipe).
+     The main test goroutine polls for the started file (with a 10 s timeout that fails the test via `t.Fatal`
+     after cleanup if the stub never reported ready), calls `cancel()`, and runs exactly one `select` on the main
+     test goroutine:
+     `select { case err = <-done: case <-timer.C (4 s): timedOut = true; os.WriteFile(releasePath, ...); err = <-done }`
+     (`timer` is `time.NewTimer(4 * time.Second)` with `defer timer.Stop()`; `timedOut` is a plain local bool read
+     only on the main goroutine). The `<-done` after `os.WriteFile(releasePath, ...)` always completes because
+     writing the release file lets the helper exit and close its output pipe. The subtest passes iff `!timedOut`,
+     `errors.Is(err, context.Canceled)`, and `os.ReadDir(scratchParent)` is empty when `Check` returns. Otherwise
+     it fails with a named assertion (never a `go test -timeout` panic). Register `t.Cleanup` BEFORE starting `Check`
+     that idempotently writes the release file and calls `os.FindProcess(helperPID)` + `proc.Kill()` (ignoring
+     errors, never `proc.Wait()` on a grandchild PID) so no helper survives even on `t.Fatal` paths. Assert the
+     helper PID recorded in `started` is positive before relying on cleanup. Run `TestCheckCancelReapsGo` in
+     race50 as listed under Gates.
+5. `Write` (B6): check before each stage, rename and stale removal; before the first publication mutation, remove
+   temps and change nothing; after one, finish the in-flight call, do no further publication mutation, clean temps
+   without the canceled context, and return an error wrapping `ctx.Err()` with the replaced, pending and
+   not-yet-removed lists and the actual removed list. Completed publication wins over a late cancel.
+6. Every call site from EH0's list: the ACP plug-in wrappers (`acpmodel.Build`, `acpemit.Render`), `acpload`
+   (including `inputs` methods replacing EH3's temporary `context.Background()` calls with caller `ctx`),
+   `paritygen`, `enginetest` where it calls them, and the tests. `BenchmarkGeneratePerDefinition` in `bench_test.go`
+   passes `context.Background()` (benchmark setup/call site, not an engine wrapper).
+7. `TestCheckCancelReapsGo` and `TestCheckPreflightNoToolLaunch` must run identically on macOS, Linux and native
+   Windows (they are in the pre-push three-OS path/cancellation set); list any OS-conditional subtest in
+   `testdata/goos-gated-tests.txt` and run `python3 scripts/check_goos_tests.py`.
+8. Plants EH4-01 to EH4-10; race50 for the tests named under "Gates".
+
+**Files:** `load/load.go`, `model/model.go`, `emit/file.go`, `output/check.go`, `output/write.go` and their tests;
+the call sites of step 6; `testdata/stubgo/main.go`; `testdata/goos-gated-tests.txt` if step 7 applies;
+`testdata/plants.json`; documents as below.
+**Exit:** no blocker; B4, B5, B6, B14's `RenderFile` half, B18 and B19's model half tested; EH4-01 to EH4-10 caught;
+race50 green on the phase host; the four parity checks pass.
+**Docs:** doc comments on every changed signature (cancellation points, what is not preempted, B6's lists);
+`docs/architecture.md` on cancellation; a `CHANGELOG.md` entry naming the v0 signature change (S40).
+
+## Phase EH5: importer generation
+
+**Steps:**
+
+1. Red first: `output.TestCheckImporterLifetime` cases (a) to (d) and the extended `output.TestCheckConcurrently`.
+   `TestCheckConcurrently` is `t.Parallel()` (`output/check_test.go` lines 156 to 173): remove its direct call to
+   `sharedImporter()` (lines 158 to 160) and replace it with `if first, second := acquireGeneration(),
+   acquireGeneration(); first != second { t.Fatal("Check calls do not share one generation") }`. Extend it to
+   straddle resets WITHOUT touching global test seams (it is parallel, so seam mutation is forbidden by EH0 step 4):
+   run the existing 8 concurrent `Check` calls in goroutines and, alongside them, run 8 CAS swaps of the real
+   atomic generation pointer (`old := sharedGeneration.Load(); sharedGeneration.CompareAndSwap(old,
+   newImportGeneration())`), so concurrent `Check`s straddle real generation resets and assert `nil` error as
+   today. Under `-race -count=50` and `GOMAXPROCS=2` this proves checks neither share a reset generation wrongly
+   nor break on reset. No `t.Parallel` test reads or writes `importerLimit`, `afterFirstImport` or test spies.
+2. Generation and explicit threading (B12). Types and helpers in `output/check.go` (or a small `importer.go` file
+   in package `output` — keep in `check.go` unless it exceeds lint size limits):
+   - `func newLockedSourceImporter(fset *token.FileSet) *lockedImporter` returns
+     `&lockedImporter{fset: fset, imp: importer.ForCompiler(fset, "source", nil)}`.
+   - `type importGeneration struct { fset *token.FileSet; imp types.ImporterFrom }` and
+     `func newImportGeneration() *importGeneration` (`fset := token.NewFileSet()`, `imp:
+     newLockedSourceImporter(fset)`). The `imp` field is the standard interface `types.ImporterFrom` so an
+     in-package test can wrap a generation's `imp` with a spy decorator (recording `(path, *types.Package)` on
+     every `ImportFrom` and forwarding to the wrapped importer) on a generation the test created or installed
+     before running non-parallel Checks.
+   - Replace `sharedImporter = sync.OnceValue(...)` (`output/check.go` lines 396 to 399) and the package global
+     with `var sharedGeneration atomic.Pointer[importGeneration]` and `var importerLimit = 134217728` (128 MiB;
+     non-parallel tests set `importerLimit` via a small helper that restores it in `t.Cleanup`).
+   - `func acquireGeneration() *importGeneration`: loop `g := sharedGeneration.Load()`; if `g == nil`, create a
+     fresh generation and `sharedGeneration.CompareAndSwap(nil, fresh)`; if `g.fset.Base() < int(importerLimit)`,
+     return `g`; otherwise create `fresh := newImportGeneration()` and return it on `CompareAndSwap(g, fresh)`,
+     retrying the loop on CAS loss so concurrent checks all converge on the winning generation.
+   - **One generation per host-check pass, threaded explicitly.** Extract `Check`'s host portion (`checkHost`,
+     `output/check.go` lines 114 to 141) into `checkHostGeneration(gen *importGeneration, dir, sub, root, version
+     string, rootFiles, underFiles []emit.File, l fileLists) error`. Inside it build ONE `impSet :=
+     &importerSet{gen: gen, class: map[importKey]bool{}}`, pass `gen.fset` and `impSet` to every `checkPackage` and
+     construct `moduleImporter` with `fset: gen.fset, next: impSet` and `servingImporter` with `next: impSet`.
+     Change `checkPackage` to take `fset *token.FileSet` (replacing line 343's `sharedImporter().fset`, including
+     passing `fset` to `report`) and add `fset *token.FileSet` to `moduleImporter` (replacing line 287's
+     `sharedImporter().fset`). Change `moduleImporter.next` (`output/check.go` line 258) and `servingImporter.next`
+     (line 326; *corrected 2026-12-28 at `cc661a0`, was 325*) from `*lockedImporter` to `types.ImporterFrom` so both accept `*importerSet`.
+   - **Router (`importerSet`) and type identity.** Implement `Import(path string)` (delegates to
+     `ImportFrom(path, ".", 0)`) and `ImportFrom(path, dir string, mode types.ImportMode)` on `*importerSet`.
+     `ImportFrom` holds `s.gen` fixed from pass start and calls `s.gen.imp.ImportFrom` for GOROOT packages — never
+     `acquireGeneration()` or a global load per import (plant EH5-01 changes it to `acquireGeneration()` per
+     import and is caught by (c)). Classification on a shared pass (`allowExternal == false`): normalize `srcDir`
+     to an absolute path the same way `srcimporter` does (`srcimporter.go` lines 68 to 70, using `dir` or `"."`),
+     then memoize per `(path, absSrcDir)` the result of `build.Default.Import(path, absSrcDir, 0)` (the exact call
+     `srcimporter.ImportFrom` makes at `srcimporter.go` line 71 — NOT `FindOnly` and NOT a `go list` module lookup,
+     because `srcimporter` itself resolves via `&build.Default`, `go/importer/importer.go` `case "source"`).
+     GOROOT iff `err == nil && bp.Goroot`. GOROOT calls go to `s.gen.imp.ImportFrom`. The FIRST non-GOROOT import
+     sets `s.external = true` and returns sentinel `errExternalImport` WITHOUT calling `s.gen.imp.ImportFrom`.
+     After EVERY `checkPackage` call in `checkHostGeneration`, if `impSet.external` is set, discard the partial
+     check result and return sentinel `errExternalRestart` immediately (do not continue to later phases of that
+     partial pass, and never rely on matching `errExternalImport` inside `report`'s formatted string).
+     When `allowExternal == true` (private generation pass), `ImportFrom` delegates EVERY call directly to
+     `s.gen.imp.ImportFrom` without classification or `allowExternal` filtering, so stdlib and external packages
+     in that pass all come from ONE source importer and one `*types.Package` per import path — no cross-importer
+     type split (verified in test (d) by a value of `context.Context` or `*bytes.Buffer` passed between the root
+     and the external package). The module-local packages under `m.root` are still served by `moduleImporter`
+     from disk on each pass, and their external imports go through `m.next` = `impSet` (and on the private pass
+     therefore also land in that private generation's single source importer).
+   - `Check` (and its context-aware internal form from EH4) calls `gen := acquireGeneration()` once before host
+     checks, runs `checkHostGeneration(gen, ...)`; if `errors.Is(err, errExternalRestart)` it creates a private
+     `priv := newImportGeneration()` (NEVER stored in `sharedGeneration`) and calls
+     `checkHostGenerationWith(priv, ..., allowExternal=true)` once for the completed host check, dropping `priv`
+     when `Check` returns. Cross-platform compilation (`listFor`/`compileFor`) runs once afterward on the
+     winning host `fileLists` as today (compute `host` `fileLists` before `checkHost` as now; restart only
+     `checkHost`, never `compileFor`).
+3. Limit reset and seams: limit is `134217728` of `gen.fset.Base()` (bytes parsed into the generation's `FileSet`
+   plus one per file, including local files parsed in partial passes). Reset happens only in `acquireGeneration()`
+   at pass entry, never mid-pass. Test seam `afterFirstImport func()` (package var, nil by default, called from
+   `importerSet.ImportFrom` after the first `s.gen.imp.ImportFrom` call of that `Check` has returned — track a
+   per-`Check` `firstImportDone bool` on the per-`Check` router state so it fires once per pass and OUTSIDE
+   `lockedImporter`'s mutex) is set only by non-parallel tests and restored to nil in `t.Cleanup`. Spy on the
+   shared generation's importer: for `TestCheckImporterLifetime`, install a fresh `importGeneration` into
+   `sharedGeneration` whose `imp` is a spy wrapper around `newLockedSourceImporter(fset)` (non-parallel, restore
+   prior `sharedGeneration` and `importerLimit` in `t.Cleanup`), so the spy sees ONLY calls made on that exact
+   generation and parallel tests never run concurrently with it.
+   `output.TestCheckImporterLifetime` cases (all non-parallel, event order via channels, no wall-clock waits):
+   - (a) two `Check`s under the limit: spy on shared generation sees `strings` imported during both Checks and
+     returns the identical `*types.Package` pointer for both; `gen` pointer unchanged.
+   - (b) a fixture with a type error fails with message `E1`; set `importerLimit` below current `Base()`; a second
+     `Check` gets a fresh generation (pointer differs from (a)'s) and reports byte-identical error message `E1`.
+   - (c) `afterFirstImport` hook (set only for A via a one-shot test closure that disables itself before blocking
+     so B's imports never block on it) signals `startedA` on a channel and blocks on `releaseA`. Run Check A on a
+     goroutine; wait `<-startedA` on main goroutine; set `importerLimit = 1`; run Check B synchronously to
+     completion (B resets global generation to a new pointer at entry and succeeds); record spy-A count after B,
+     close `releaseA`, receive A's result from channel (buffered) and assert A returns `nil` error and A's spy
+     recorded further imports on A's ORIGINAL generation only (no import on B's generation attributed to A —
+     wrap B's generation or compare generation pointers in a spy map keyed by generation `fset`).
+   - (d) non-GOROOT external import fixture: create a temporary GOPATH tree `gopathDir/src/nonroot.example/lib`
+     containing `lib.go` (`package lib` with `func Use(*bytes.Buffer) int { return 1 }` or version 2 returning
+     `"x"` so it fails to type-check against a root call expecting `int` after the edit); set `t.Setenv("GOPATH",
+     gopathDir)` AND save + set `build.Default.GOPATH = gopathDir` in `t.Cleanup` restore (needed because
+     `build.Default` is initialized once from env at process start and `srcimporter` holds `&build.Default`);
+     `moduleImporter` serves only `m.root` so path `nonroot.example/lib` reaches the router. Root fixture's
+     hand file imports both `"bytes"` (GOROOT) and `"nonroot.example/lib"` and passes a `*bytes.Buffer` to
+     `lib.Use`: first `Check` succeeds on its private pass (proving stdlib `*bytes.Buffer` type identity is
+     unified across root and external package — catches a two-importer mix). Assert the spy on shared `gen.imp`
+     recorded ZERO calls with `path == "nonroot.example/lib"` (proves router filtered before delegating even on
+     pass 1). Rewrite `lib.go` on disk so `Use` returns `string` instead of `int` (changing its exported type
+     without changing file length by more than one byte — pad with a comment if needed — or simply changing
+     return type); run a second `Check` and assert it fails naming the `lib.Use` type mismatch (proves fresh
+     import on the second private pass, not a cached `*types.Package`). Do NOT assert shared `Base()` unchanged
+     (partial pass 1 parses root's local files into `gen.fset`, and `FileSet.AddFile` always advances `Base()`).
+4. The E1 comparison on `<bench-host>` (this macOS machine, Apple M1 Pro — NOT a `pick-host` test host). Run
+   `python3 scripts/bench_runs.py --mode warm --bench BenchmarkRegenerateACP --package internal/parity/cmd/paritygen`
+   through `run-heavy` on `<bench-host>` (the same runner mode and local runner command as EH0's recorded
+   baseline, with no other heavy run started by this session; record 1/5/15-minute load averages at start and end).
+   Prerequisite from EH0 closure step 10, item 1: `scripts/bench_runs.py` line 150 prints each metric's median with
+   `%.12g` instead of `:g` (default `:g` truncates 396,850,000 to 6 significant digits `3.9685e+08`, too coarse
+   to compare against a threshold near the 6th digit), with `test_bench_runs.py` asserting a full-precision
+   decimal median is printed; re-record EH0's baseline median at that precision on `<bench-host>` during EH0
+   closure and record THAT exact ns/op median `M` in the EH0 closure entry (same unchanged engine code before
+   EH1 — and use that recorded `M` consistently for both EH3 loader checks and EH5).
+   EH5 pass bounds: printed warm `ns/op` median `<= 1.10 * M` (about 436,535,000 ns for `M` near 396.85 ms), script
+   exit 0 (which already fails when ns/op spread over the 10 kept runs exceeds 10%), and ONE generation instance
+   serving the whole E1 `-count=11` set (proven by re-running the scratch-clone generation-identity probe of EH0
+   step 7 on a scratch clone of the EH5 commit, never an export committed to the tree: log the generation
+   pointer and `Base()` after each iteration and assert one pointer throughout and `Base() < 134217728` at the
+   end; expected ~31 iterations, well under the 46 bound). Record 0001's E1 line-454 target beside these numbers
+   for information only. Missing the `1.10 * M` bound, spread > 10% on two runs (one rerun per S43, then stop), or
+   any reset inside the set is a stop for the owner.
+5. Plants EH5-01 to EH5-04; race50 for `TestCheckImporterLifetime` and `TestCheckConcurrently`. Before running
+   plants, verify `testdata/plants.json` has a `phase` field `"EH5"` for all 4 and their `command` runs only the
+   relevant package tests.
+
+**Files:** `output/check.go` (or `output/check.go` plus a new `output/importer.go` if kept cleaner, listed in Files
+before commit), `output/check_test.go` and a new `output/importer_test.go` for `TestCheckImporterLifetime`;
+`testdata/plants.json`; documents as below.
+**Exit:** no blocker; B12 and B19's `Check` half tested; EH5-01 to EH5-04 caught on scratch copies via `make plants
+PHASE=EH5`; race50 green on the phase host; E1 comparison on `<bench-host>` green against the `1.10 * M` bound,
+spread bound and zero-reset probe; the four parity checks pass. `TestCheckConcurrently` and `TestCheckImporterLifetime`
+are not left racing or depending on global seams in parallel tests.
+**Docs:** doc comments on `Check` (shared GOROOT generation, whole-generation reset at 128 MiB, single private
+pass on non-GOROOT imports and its per-call stdlib import cost); `docs/architecture.md` on the importer;
+a `CHANGELOG.md` entry.
+
+## Phase EH6: documents and close
+
+**Steps:**
+
+1. X3: correct the root `README.md` (lines 6 to 7 at `dfdfcf2`) and whatever "no engine code" or "no report exists"
+   sentence remains in `docs/README.md` after 0003's commits.
+2. The X3 docs check: read both files at the commit and confirm neither sentence remains; run EH6-01 by hand on a
+   scratch copy and record what the check reported.
+3. Read `docs/architecture.md`, the package docs (`doc.go`, each package's doc comment) and `CHANGELOG.md` whole
+   against the built engine; fix what EH1 to EH5 left false.
+4. The index rows in `docs/README.md` for this pair, with their status.
+5. After the pre-push run passes: this PLAN's status to `implemented`, with the date and the run's evidence.
+
+**Files:** `README.md`, `docs/README.md`, `docs/architecture.md`, `CHANGELOG.md`, package doc comments if step 3 finds
+a gap, this PLAN.
+**Exit:** the X3 docs check passes and EH6-01 was caught; `make check-records markdownlint` exits 0; G-ident clean.
+
+## Stop rule
+
+Quoted verbatim into every build brief: "An unexpected state, or the same step failing twice, ends the pass. Report
+the state with its evidence: file, line, exact failure, whether pre-existing. No workarounds: no loosened or deleted
+assertion, no skipped test, no caught-and-discarded error, no redrawn scope."
+
+The phase-specific stops, each reported to the owner with three resolutions, recommended first, each with its cost:
+
+- any ACP byte or inventory difference (S22);
+- a drift found in EH0 that changes a row's premise, or a toolchain premise the source contradicts;
+- EH0's baseline spread over 10% on two runs;
+- more than 46 E1 iterations in one set (B12), in EH0 or EH5;
+- EH5's warm E1 median above `1.10 * M` on `<bench-host>`, its ns/op spread over 10% after the single S43 rerun, or any generation reset inside its E1 set;
+- a test that only a wall clock can decide;
+- a change the MADR does not cover (amend the MADR and this PLAN first).
+
+## Pass budget
+
+Each phase has two passes. A third pass on one phase is a deviation: stop, report it to the owner as a failure of the
+record, with the evidence and the resolutions, and record the ruling as a dated deviation entry here (and in the MADR
+when a decision or fact changes) before any further pass. Each pass is a fresh agent with a self-contained brief.
+
+## Interactions
+
+**Record 0003, FM2 pass 4 (uncommitted at the 2026-12-28 pre-EH1 review; committed as `cc661a0` the same day).** Its files:
+`internal/mutate/*`, `scripts/mutate_*`, the 0003 records, `docs/README.md`, `docs/architecture.md`, and
+`testdata/plants.json` (all modified or untracked in `git status` at this review). No 0005 source or test file is in
+`internal/mutate` or `scripts/mutate_*`. The overlaps are four shared files: `testdata/plants.json` (every phase EH0
+to EH5 adds its plants), `docs/README.md` and `docs/architecture.md` (EH0, the docs steps, EH6), and the 0001 MADR
+and PLAN (EH0's pointers; FM4 amends row S48 and the G-mutate gate row). Sequencing: EH0's closure commit (step 10)
+runs only after FM2 pass 4 is committed and touches only EH0's listed files, staged by explicit path; no phase EH1
+to EH6 runs until that EH0 closure commit exists. After that one agent works in the tree at a time, and FM3 and FM4
+interleave with 0005's phases commit by commit, never concurrently. *(Re-grounded 2026-12-28 at `cc661a0`; order ruled the same day, superseding the interleaving above: EH0 closes first, then EH1 to EH6 proceed. 0003 FM3 may run alongside them, since it shares only `testdata/plants.json`, which both append to. 0003 FM4 runs after 0005, or with a re-ground of 0005's 0001 citations, because it edits the 0001 MADR and PLAN, `docs/README.md` and `docs/architecture.md` and so shifts lines this pair cites; if FM4 inserts lines above a line this pair cites, the next phase re-anchors on the row ID (S11, S21, S43, ...) before editing. The 0001 amendment of 2026-12-28 (row S54, P4 step 7, the "v0.1.0 contents" paragraph) inserts lines only below the cited 0001 PLAN lines 212, 234 and 530 to 546 and the cited 0001 MADR lines up to 597.)*
+
+**Record 0003, FM2's evidence and FM3's tools.** FM2's evidence run uses a scratch snapshot of `d3b21cc`, so
+0005's engine edits do not move it. G-mutate runs from P3 on cover the engine as 0005 leaves it; their site count
+changes, as expected. `make cross-check` vets `internal/mutate` only and stays in pre-add. FM3's F44 reads
+`testdata/goos-gated-tests.txt`; EH2 (and EH4 if its step 7 applies) append entries, and `check_goos_tests.py` keeps
+the list complete.
+
+**The stub `go`.** `testdata/stubgo/main.go` is shared with the scripts' tests (`scripts/testsupport.py`). EH2 and
+EH4 add modes and change none; `make test-scripts` in pre-add proves it.
+
+**Record 0001.** P3 reuses C1 to C3 and C10 for its journal (C8). P4 keeps the pattern cap (B17), strict decode of a
+closed object (F3; *built by P4 step 7, row S54 of the 0001 MADR, ruled 2026-12-28*), the `unevaluatedProperties` applicator (F11) and the generated `Validate` recursion depth 64
+(B3, 0001 PLAN line 533); P7 keeps `scripts/bench_gate.py`. EH0's pointers keep P4 and P7 from building this PLAN's
+rows twice and state B3's correct P4 home.
+
+## Verification
+
+- New behavior seen failing before its implementation (or on a scratch copy), with the failure recorded; behavior
+  this PLAN preserves (`F1`, `F3`, `F4`, `F7`, `X4`) pinned green before the change and proven by its named plant
+  (`C8` is a pointer row for P3 and has no test here, by MADR C8).
+- Every plant caught: `make plants PHASE=EH0` to `PHASE=EH5` exit 0; EH6-01 caught by hand.
+- The four parity checks in every phase; G-parity on three operating systems in the pre-push run.
+- The C10 cross-OS leg and the path and cancellation set green on macOS, Linux and native Windows.
+- Race50 green for every new goroutine or timer test on the phase host, and on the Linux machine before the push.
+- EH0's baseline and EH5's E1 comparison recorded with their spreads and iteration counts.
+
+## Rollout
+
+No release of its own. go-schemagen has no tag; its first, `v0.1.0`, is the exit of the 0001 PLAN's P7 (row S40).
+This PLAN lands as commits on `main` ahead of P3. The signature changes are v0 changes S40 allows, and no module
+outside this repository requires go-schemagen (MADR, searched 2026-12-28). `CHANGELOG.md` collects the changes
+under `Unreleased`.
+
+Pushes happen after the pre-push run passes over the batch, on the owner's word in that turn. No tag is planned. If
+the owner wants a tag before P7, the 0001 PLAN is amended for it, and the tag is made on the owner's word in that
+turn, only after the pushed commit's macOS CI jobs have run and passed.
+
+## Rollback
+
+- Each phase is one commit, after its gates. Before a push, a phase is reverted with `git revert` of its commit, in
+  reverse phase order (EH5 first), with the owner's word; EH4's signature change and its call sites revert as one
+  commit.
+- After a push and before any tag: revert commits on `main`, with the owner's word. No tag exists, so nothing is
+  retracted.
+- EH0's pointers into the 0001 records are historical once landed: a rollback adds a dated line saying the work was
+  reverted, and never deletes them.
+- `scripts/bench_runs.py` is independent of the engine and may stay when engine phases are reverted.
+
+## Completion Criteria
+
+No blocker. EH0's closure commit landed and is recorded. The 35 decided rows tested with new behavior seen failing
+first and preserved behavior pinned green with its plant (`C8` covered by MADR's P3 forward contract). The 47
+declared plants caught and EH6-01 caught by hand. ACP output byte-identical in every phase and on three operating
+systems before the push. The pre-push run green, the C10 leg and the path and cancellation set included. EH5's E1
+comparison within its bounds on `<bench-host>`. The docs, package comments and `CHANGELOG.md` true to the engine.
+The pointers into the 0001 records landed. This PLAN's status is `implemented` only when all of that holds.
+
+## Execution Record
+
+Phase EH0 ran pass 1 but is **not closed** (its exit items are listed in EH0 step 10 and the review entry at the end
+of this section). EH1 to EH6 have not run. Each pass is recorded here as `### EHn, pass k (date)`: the tree it
+built on, the phase host by kind, the commands and their exit codes, the failing-first evidence, the plants output,
+the parity evidence, and a dated entry for every deviation.
+
+### EH0, pass 1 (2026-12-28)
+
+**Approval.** The owner, 2026-12-28: "Approve; start after FM2 lands (Recommended)", then "approved to start
+go-schemagen 0005 plan whenever possible". The coordinator ran EH0 only, because EH1 to EH6 write files FM2 pass 4
+shares.
+
+**Tree and host.** `HEAD` `dfdfcf2`. The work tree held FM2 pass 4's uncommitted edits (`internal/mutate/*`,
+`scripts/mutate_*`, `scripts/test_mutate_equiv.py`, `testdata/plants.json`, `docs/README.md`, `docs/architecture.md`,
+the 0003 records); this pass edited none of them. `git status` showed no change under `load`, `model`, `emit`,
+`output`, `enginetest`, `internal/parity` or `testdata/stubgo`, so every engine line below is read from the tree
+as committed. Phase host and benchmark host, the same machine: this macOS machine, darwin/arm64, Apple M1 Pro with 10
+logical CPUs (`GOMAXPROCS` suffix `-10`), Go 1.27.5 (`go version` under `GOTOOLCHAIN=local`), every heavy command
+through `run-heavy`.
+
+**Step 1, citations re-read at `dfdfcf2`: no drift that changes a row's premise.** Every range in step 1's list was
+printed and read; every line the MADR names holds the code it describes. Details that are not drift but are worth
+knowing, none of which moves a row:
+
+- `load/load.go`: `Const` 44, `Default` 48, `boolSchema` comment 91 to 94, `DecodeStrict` 126 and 209 to 216, `splitNode`
+  152 to 190 (its trigger, line 153, tests for `"x-` and `"default"` only: B9's widening to `const` is still to do),
+  `DuplicateKey` 261 to 269 with `errNotJSON` swallowed at 264 to 267, `duplicateIn` 276 to 320 (no depth counter, no
+  `enum` count), `ApplyExtensions` 353 to 379, `ParseSchema` 386 to 417 with its own `DuplicateKey` call at 387.
+- `model`: `File` 87; `admitsExtra` 824 to 832 and its callers 691 and 817; `keepExtra` 720 to 743; the catch-all
+  `not` refusal 1338 to 1343; `checkKeywords` 267 to 341 with the `not` refusal at 286 to 289; `walkRefs` recursion at
+  532 and 538 and its non-local `$ref` refusal at 507 to 511; `admitsNull` 601 to 614; `subschemas` 621 to 640;
+  `mapValues` 340 to 348 and its use at `fields.go` 331; the nil-default skip at `fields.go` 450 to 456;
+  `TestBooleanSchema` starts at `rows_test.go` 184 (182 is its doc comment, as the MADR's range says).
+- `emit`: `File.Path` 244 to 248, `RenderFile` 284 to 287, the two format passes 301 to 306, `printedSize` 451 to
+  454 and 508, `emitSkipInvalid` 447 to 468, `emitFoldKeys` 576 to 635, map-key sorting `types.go` 1431.
+- `output`: every `write.go` join site (56, 73, 77, 85, 94, 115, 131, 146), `stage` 158 to 163, `writeWith` 50 to 53;
+  `check.go` `listFor` join at 180, `compileFor` 195 to 246 (backing file 213, overlay keys 217 and 220,
+  `exec.Command` 238), the importer 390 to 418, `subDir` 555 to 561, and the two parses into the shared set at 287 and
+  343; `check_test.go` `TestCheckConcurrently` starts at 156 (154 is its doc comment); `write_test.go` 151 to 154.
+- `enginetest/api.go`: `CopyRuntime` 23 to 31, `shared` importer 36 to 62, `LoadPackage` 66 to 118: as B20 and C11
+  describe.
+- ACP plug-in: `meta.go` 48, 64, 78, 95 and `manifest.go` 117, 340, 498 and `promote.go` 39 are the physical reads;
+  `ParseManifest` 89 to 112 with its `DuplicateKey` call at 90. `paritygen/main.go` line 87 calls `loadSchema`, which
+  returns `acpload.Committed` (line 216): the MADR's B8 fact names the callee, and holds. Lines 175 to 194 read the
+  unstable manifest, unstable meta and schema, then the stable meta and schema again.
+- The engine case `accept-additional-properties.txtar` lines 1 to 3 and 100 to 111 pin F3 as the MADR says.
+- `model/cycles.go` (121 lines) and `model/flatten.go` (189 lines) were read whole. `cycles.go` holds only the
+  `allOf` and union no-indirection checks (row S49), which B13 leaves as they are, and `findCycle` over name graphs
+  (it walks definition names, not `*load.Definition` pointers, so it is no help to B16). `flatten.go` holds the
+  referenced-union flattening and compares subschemas with `reflect.DeepEqual` (lines 169 and 173); it builds no
+  pointer-walk of its own, so B16's identity walk (EH3 step 7), which runs before everything else in `Build`,
+  stays the only place the pointer cycle is handled.
+- Null dispatch and default emission in `emit/types.go`: `unionStart` (912 and after) picks the first variant whose
+  `IsNull` is set; the fallback loop at 1022 to 1025 skips a null variant; the marshal at 1211 writes `null` for it;
+  default code is emitted at 366 to 460 and 570 to 586, where `Default.AllowNull` (set from `includesNull`,
+  `model/fields.go` 699) decides whether the raw value is read. F5 maps an exact-null member onto the existing
+  `IsNull` variant and F6's supported placement emits no default code, so this reading shows no `emit` change; EH1
+  step 4 stays "only if", and EH1 confirms it with the parity checks.
+- The 0001 lines the pointers need are exactly as cited: MADR 169, 174, 454, 463, 558 (S11), 568 (S21), 569 (S22), 585
+  (S38), 587 (S40), 590 (S43), 594 (S47), 596 (S49), 597 (S50); PLAN 175 (G-bench), 212 (S21), 234 (S43).
+- The tests, cases and files the rows name all exist: `TestWriteStagingFailureReplacesNothing`
+  (`output/write_test.go` 143), `TestEngineHasNoProtocol` (`engine_test.go` 112), `testdata/protocol-terms.txt` line
+  24 (`session`), the eight engine cases the rows keep unchanged, `testdata/goos-gated-tests.txt`, and the CI pin
+  `golangci-lint` v2.15.0 at `.github/workflows/ci.yml` line 72.
+
+**Step 2, toolchain premises, read in `$GOROOT/src` of go1.27.5 (`GOTOOLCHAIN=local`): all hold.**
+
+1. `os.Root` (`os/root.go`): the method set is lines 90 to 359 and has no `CreateTemp` and no `ReadDir` method;
+   `ReadDir` appears only on the `fs.FS` view (`rootFS.ReadDir`, line 377, which opens the directory and calls
+   `File.ReadDir`). `OpenFile` (117) takes any flags; `O_CREATE|O_EXCL` never follows a symbolic link
+   (`root_unix.go` 88 to 90). `Rename` takes two names relative to the root (220 to 225, `rootRename` in
+   `root_openat.go` 242). Names leaving the root are refused (doc, 18 to 22 and 27 to 45), absolute symbolic links
+   are refused (43), and Windows reserved device names are refused (56).
+2. Windows `Lstat` (`os/types_windows.go` 206 to 229): only `IO_REPARSE_TAG_SYMLINK` sets `ModeSymlink`; `AF_UNIX`
+   sets `ModeSocket`, `DEDUP` is treated as regular, and every other reparse tag, a mount point included, sets
+   `ModeIrregular`. The pre-1.23 logic (243 to 245) was the one that set `ModeSymlink` for a mount point. C2's
+   junction case rests on the new logic.
+3. `exec.CommandContext` (`os/exec/exec.go` 489 to 502) sets `Cancel` to `Process.Kill` and leaves `WaitDelay`
+   unset. With `WaitDelay` zero the I/O pipes are read to EOF, so a descendant that holds the pipe open blocks
+   `Wait` (doc 289 to 314; `watchCtx` 807 to 840: the timer exists only when `WaitDelay` is nonzero). When the delay
+   expires the pipes are closed and `Wait` returns `ErrWaitDelay` (125 to 128, 879 to 883). This is B5's basis.
+4. `encoding/json` under the pinned toolchain is the v2-backed one: `go list -f '{{.GoFiles}}' encoding/json` lists
+   only `v2_*.go` files, `go env GOEXPERIMENT` is empty, the v1 `decode.go` is `//go:build !goexperiment.jsonv2`
+   (line 8), and `Decoder.Token` and `More` are `v2_stream.go` 220 and 270, over a `jsontext.Decoder` (line 48).
+   `jsontext`'s nesting limit is `maxNestingDepth = 10000` (`encoding/json/jsontext/state.go` 53, enforced at 308
+   and 343).
+5. `token.FileSet.Base()` is a read under `RWMutex` (`go/token/position.go` 441 to 446): constant time. The type
+   comment (403 to 405) says its methods are synchronized and may be invoked concurrently.
+6. `go/internal/srcimporter.Importer` (`srcimporter.go` 29 to 31) holds a plain `packages map[string]*types.Package`
+   and no mutex; no comment says it is safe for concurrent use, and its map is read and written unguarded, so
+   `Check`'s own lock (`output/check.go` 407 to 418) is needed, and B12 keeps it. `build.Package.Goroot` is the field
+   at `go/build/build.go` 448, set at 629, 700 and 742.
+7. `filepath.Join`: the unix `join` (`path_unix.go` 32 to 40) cleans the concatenation and never restarts at an
+   absolute element; the windows `join` (`path_windows.go` 69 to 113) strips leading separators of later elements
+   and keeps a leading slash only after a bare `C:`. `filepath.IsLocal` (`path.go` 59 to 73) is lexical and rejects
+   absolute, empty and `..`-escaping paths and, on Windows, reserved names; `filepath.Localize` (85) rejects a
+   backslash on Windows. Both can carry a part of C1's lexical check; neither can carry its character set, the
+   Unicode and short-name rules, or the dot and trailing-space rules (C1, C10), so `output` keeps its own contract
+   (EH2 step 2) and may call `IsLocal` inside it.
+8. `go -overlay` (`cmd/go/internal/fsys/fsys.go` 349 to 395): each key is made absolute, a duplicate key is an
+   error ("duplicate paths", 369 to 378), and an empty replacement means the file appears deleted (86 to 89, 212 to
+   214). This is C4's basis for the stale deletions and for rejecting a key that is not a validated path.
+9. A nil `context.Context`: the `context` package says "Do not pass a nil Context" (`context/context.go` 47) and
+   `exec.CommandContext` panics on one (`exec.go` 497). A method call on a nil interface value panics, which is B18's
+   reason to return an error first.
+
+**Step 3, call sites at `dfdfcf2` (each changes in EH4), counted by file, outside `internal/mutate`.**
+`load.ParseSchema`: definition `load/load.go` 386; callers `acpload/meta.go` 68 and 102 and tests in `load`,
+`model`, `emit`, `acpload` and `acpmodel`. `model.Build`: `acpmodel/plugin.go` 79; `paritygen/main.go` 92 and 202
+(through `acpmodel.Build`); tests in `model` (13 files, 61 call sites of `Build(Input`), `emit` (`plugin_test.go`,
+`runtime_test.go`), `acpemit` (five test files calling `Build(`, six calling `Render(`) *(count corrected
+2026-12-28, second pre-EH1 grounding pass)*, `acpmodel` and `paritygen` (`main_test.go`, `bench_test.go`,
+`fuzz_test.go`, `helpers_test.go`). `emit.Render`: `acpemit/layout.go` 74 (called by `paritygen/main.go` 96); the
+definition's own tests in `emit`. `emit.RenderFile`: `emit/file.go` 272 (inside `Render`) and 284;
+`acpemit/unstable.go` 93; tests in `emit` and `acpemit`. `output.Check`: `paritygen/main.go` 114,
+`paritygen/main_test.go` 348, and 19 call sites in `output/check_test.go`; none in `output/layout_test.go` *(corrected
+2026-12-28, second pre-EH1 grounding pass)*.
+`output.Write`: `paritygen/main.go` 119, 12 call sites in `output/write_test.go` and `writeWith` at 41 *(count corrected
+2026-12-28, second pre-EH1 grounding pass)*. `enginetest`
+calls none of the five. Every run of `go` that `output` makes: one, `exec.Command("go", "test", "-c", ...)` at
+`output/check.go` 238; `goVersion` (495 to 508) reads `go.mod` and does not run `go`. So the stub `go` needs exactly
+the two modes EH2 and EH4 plan (`record`, `helper`), and the existing `env GOVERSION` and `noop` modes stay.
+
+**Step 4, the seams (all unexported, set only by in-package tests, never from a parallel test), by name for the
+builders.** In `output`: `rootOps` (the rooted-operation seam replacing `writeWith`, C3 and B6); `generation` with
+`importerLimit` and `afterFirstImport` (B12); `waitDelay` (B5). In `load`, `model`, `emit` and `output`, each one
+`checkpoint func(name string)` hook (B4). In `load`: `walkCount` (B9's counter). The loader object is `load.Loader`
+(the name avoids `testdata/protocol-terms.txt` line 24, as "Grounding Reference" says). Stub `go` modes: `record`
+(EH2) and `helper` (EH4). A builder who names one differently records it in that phase's execution record.
+
+**Step 5, the runner.** `scripts/bench_runs.py` and `scripts/test_bench_runs.py`, Python 3 standard library, no shell.
+Red first: `python3 -m unittest test_bench_runs` failed with `ModuleNotFoundError: No module named 'bench_runs'`
+(exit 1). Green: 13 tests OK. Run mode and method: warm is one `go test -bench -count=11` process; cold compiles the
+test binary once and runs it 11 times at `-test.benchtime=1x`, each in the package directory. It discards the first
+run, prints the median of the other 10 for every metric the benchmark reports (ns/op, B/op, allocs/op, and
+`ns/def` for E2), their spreads (maximum minus minimum over the median), and the iteration total of all 11 runs; it
+exits 1 with one `FAIL` line when ns/op's spread is over 10%, and 2 on a failing tool or a wrong number of runs.
+Only ns/op gates, because S43's noise rule is about time; the other spreads are for the record. The tests run
+through an injected command runner, so none starts a toolchain.
+Seen failing on a deliberately broken copy (scratch, never the tree): (a) keeping the first run (`kept = runs`)
+failed `test_warm_discards_first_and_takes_median` (`FAIL BenchmarkE1 warm: ns/op spread 857.1% is over 10.0%`) and
+`test_cold_compiles_once_and_runs_eleven_processes` (`median=505` for the expected `505.5`); (b) inverting the
+spread comparison (`gate < args.max_spread`) failed 4 tests, among them `test_spread_over_limit_fails_with_a_fail_line`.
+
+**Step 6, the baseline.** Command, once per set, under `run-heavy` (a driver run, label `eh0-baseline2`, 42 s, exit 0):
+`scripts/bench_runs.py --mode warm|cold --bench <name> --package internal/parity/cmd/paritygen`. Host load averages
+(1, 5 and 15 minutes) at the start: 7.73, 16.86, 18.42; at the end: 7.72, 15.62, 17.88. The queue ran nothing else
+while it ran, but the machine was not idle: other sessions' unqueued processes kept the load at 8 to 9 on its
+ten CPUs, so these are the numbers of a busy host, and the 10% rule held anyway. Every set passed on its first
+attempt:
+
+| Set | ns/op median | spread | B/op median | allocs/op median | iterations in the set |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| E1 warm (`BenchmarkRegenerateACP`, one process, `-count=11`) | 396.85 ms | 4.4% | 239.17 MB | 3,319,110 | 31 |
+| E1 cold (11 processes, 1 iteration each) | 1,035.10 ms | 1.4% | 470.04 MB | 6,282,950 | 11 |
+| E2 warm (`BenchmarkGeneratePerDefinition`) | 217.56 ms (763,366 ns/def) | 1.3% | 116.74 MB | 1,523,110 | 55 |
+| E2 cold | 218.47 ms (766,560 ns/def) | 1.9% | 116.74 MB | 1,523,720 | 11 |
+
+The spreads of B/op were 0.1% to 0.4% and of allocs/op 0.0% in every set. EH5's E1 comparison is against the warm
+median 396.85 ms (bound for the 10% rule: 436.5 ms) and against E1's accepted target (0001 MADR line 454). The
+cold figure is a different measurement (every run starts a process and imports the standard library from source) and
+is kept apart, as B9 requires. An earlier driver run, made before the parser fix below, is kept in the scratch
+log: its E1 warm set failed to parse, E1 cold's first set had a 23.5% spread and E2 warm's a 17.5% spread, each
+re-run once and then 4.4% and 2.4%, at host load (1 minute) 9 to 15. Those are noisy sets rerun by the S43 rule; the final
+table is the later complete run, in which no set needed a rerun.
+
+**Step 7, B12's sizing probe, on the benchmark host, in a scratch clone of `dfdfcf2` (never the tree).** The clone
+added `output.SharedBase()`, an exported read of the shared `FileSet.Base()`, and logged it after every iteration of
+`BenchmarkRegenerateACP`, then ran `-count=11` in one process under `run-heavy` (13.7 s, exit 0). Observed: 31
+iterations in the set (1, then 3 for each of the 10 later runs), `Base()` 9,263,988 after the first and 2,812,968
+more after each later one, ending at 93,653,028. So: 31 iterations, at most 46, and no reset lands inside the set
+(93,653,028 is under the 134,217,728 limit). The MADR's own end figure is 93,653,028 as well; its first-iteration
+figure, 9,263,987, is one lower than this run's and than its own arithmetic gives (9,263,987 plus 30 times 2,812,968
+is 93,653,027), so the difference is in that one digit of the MADR, not in the tree. Not a stop.
+
+**Step 8, the pointers (the earlier text kept, a dated parenthesis added in the cell).** 0001 MADR: row S21's outcome
+(line 568, the `false` half superseded by F2), the `additionalProperties` keyword-table entry (line 169, decode
+sentence not implemented, F3), and the `unevaluatedProperties` entry (line 174, `false` refused until P4, F11). 0001
+PLAN: the S21 row (line 212, the test's `false` half inverted by F2, built in EH1) and the S43 row (line 234, B1,
+B7, B8, B13 and B15 built by EH3; B17 and B3 stay with P4 and P7). Five pointers, no line moved.
+
+**Step 9, plant EH0-01.** Run by hand on a scratch copy of `docs`, `scripts` and the root files: the control exits 0;
+with the 0005 MADR deleted, `python3 scripts/check_records.py --check-all` exits 1 and prints `number 0005 has a PLAN
+but no MADR: docs/decisions/0005-PLAN-public-engine-fidelity-confinement-and-bounds.md`, plus three broken-link
+lines naming the deleted MADR. Not done: the `testdata/plants.json` entry for EH0-01 and `make plants PHASE=EH0`
+(see the deviation below).
+
+**Deviations, dated 2026-12-28.**
+
+1. EH0 step 9 and the "Files" line name `testdata/plants.json` and `docs/README.md`, which FM2 pass 4 is editing in
+   this tree. The coordinator's brief for this pass excluded both. So the EH0-01 entry and its `make plants
+   PHASE=EH0` run, and the two `docs/README.md` rows (this pair's PLAN row at its new status, and an "I want
+   to…" row for the runner), are not in this pass's commit: they are written to the coordinator's scratch notes for
+   whoever stages them after FM2 pass 4 lands. EH0's exit stays open on those two items, and on
+   `make pre-add-check`, which was not run because it covers the whole tree including FM2's uncommitted files.
+   Resolution: the owner's coordinator closes them in one small commit after FM2 pass 4; EH1 does not start before.
+2. The runner's first real run found a parser fault: a benchmark that logs to stderr splits its result line, so the
+   warm E1 set parsed 1 run of 11. The fault was in this pass's own new file, so it is a fix inside pass 1, not a
+   second pass: a red test for the split line, then the parser fix (13 tests OK), then the full baseline rerun.
+3. The recorded baseline host was busy (load 8 to 9 on 10 CPUs over one minute, 16 to 18 over five and fifteen). The
+   10% rule held on every set at first attempt, so no ruling is needed; EH5's comparison should be taken on a host
+   whose load the record names for the same reason.
+
+**Exit, as of this pass.** Met: every citation re-read and drift named (none that moves a row); every premise
+recorded with its source line; the warm and cold baselines recorded, spreads 1.3% to 4.4%; 31 iterations per E1 set,
+at most 46; the five pointers landed; EH0-01 seen caught on a scratch copy. Not met, and why: the `plants.json`
+entry and `make plants PHASE=EH0`, the `docs/README.md` rows, and `make pre-add-check` (deviation 1).
+
+### EH0, pass 2 (2026-12-28)
+
+**Tree.** `HEAD` `cc661a0` (FM2 committed). This pass edited `testdata/plants.json`, `docs/README.md` and this
+PLAN only.
+
+**Closes pass 1's three deviations.**
+
+1. Deviation 1 (the shared files): the `EH0-01-plan-without-madr` entry (phase `EH0`, row `X4`, action `delete` of
+   the 0005 MADR, command `python3 scripts/check_records.py --check-all`) was appended to `testdata/plants.json`
+   after FM2's entries, none altered. `make plants PHASE=EH0` exit 0:
+   `CAUGHT EH0-01-plan-without-madr (X4): exit 1, output has 'number 0005 has a PLAN but no MADR'`, 1 plant, 1
+   caught, 0 failed. The three `docs/README.md` rows landed (the 0005 PLAN row at in-progress, the MADR row's
+   "PLAN written 2026-12-28", the runner's "I want to..." row); `git diff --stat docs/README.md` shows 3
+   insertions and 1 deletion, nothing else. `make pre-add-check` through `run-heavy` exit 0 (53 s run, after a queue
+   wait behind another session's run).
+2. Deviation 2 (parser fault): closed in pass 1; no further action.
+3. Deviation 3 (busy baseline host): no ruling needed; EH5 names its host load, as recorded.
+
+**Exit.** EH0's exit is met: EH0-01 declared and caught, both README updates landed, `make pre-add-check` exit 0.
+The commit-time items of step 10 (the `%.12g` runner precision, the re-recorded `M`, the commit hash) are recorded
+with the closure commit; EH1 does not start before it. *(Recorded 2026-12-28, re-ground; see "EH0 commit-time items" below.)*
+
+**EH0 commit-time items (step 10), recorded 2026-12-28 at the re-ground.** The closure commit carries them; nothing below is claimed done before it.
+
+1. `%.12g` runner precision: at this record `scripts/bench_runs.py` line 150 still prints `median=...:g`. The closure commit changes median, min and max to `.12g`, with a unit test in `scripts/test_bench_runs.py` that a value such as `396850123.5` prints all its digits, seen failing under the old `:g` format first, and `python3 -B -m unittest discover -s scripts -p test_bench_runs.py` exit 0.
+2. Re-recorded `M`: after item 1, E1 warm is re-run once on `<bench-host>` through `run-heavy` (engine unchanged); `M` must lie within the S43 band, 357.165 ms to 436.535 ms (0.90 and 1.10 of pass 1's 396.85 ms); outside it, one re-measure, then stop for the owner. `M` and the host load averages are recorded in the closure commit's EH0 closure entry.
+3. The commit hash is recorded in the commit (the closure entry), not in this paragraph; no placeholder is left in this PLAN.
+
+**Items 1 and 2 done, 2026-12-28 (EH0 closure pass, before the commit).**
+
+1. `%.12g` precision: `scripts/bench_runs.py` line 150 now prints median, min and max with `:.12g`. New test `test_median_min_max_print_full_precision` (median 396850123.5, max 396850125.5) failed first under `:g` (`ns/op median=3.9685e+08 min=3.9685e+08 max=3.9685e+08`, exit 1, 1 failure in 14 tests) and passes after: `python3 -B -m unittest discover -s scripts -p test_bench_runs.py` exit 0, 14 tests OK.
+2. Re-recorded `M`: E1 warm (`BenchmarkRegenerateACP`, `scripts/bench_runs.py --mode warm --package internal/parity/cmd/paritygen`) through `run-heavy` on this macOS machine, alone in the queue (waited 0 s, 14 s run, exit 0), engine unchanged, one run, no rerun. **`M` = 401901771 ns/op (401.901771 ms)**, inside the S43 band 357.165 ms to 436.535 ms; min 394465430, max 430093097, spread 8.9% (at most 10%), 31 iterations in the set (at most 46); B/op median 239147613, allocs/op median 3319068.5. Host load averages (1, 5, 15 minutes) before: 7.11, 5.88, 6.76; after: 8.50, 6.27, 6.89. EH5's E1 bound is `1.10 * M` = 442.091948 ms.
+
+### Pre-EH1 record review and amendments, 2026-12-28
+
+This entry records a document-only review of blockers 1 to 4 found in the PLAN; it is not a phase pass and does not
+mark EH0 closed.
+
+**Pair amended.** [0005-MADR-public-engine-fidelity-confinement-and-bounds.md](0005-MADR-public-engine-fidelity-confinement-and-bounds.md)
+(amendments to C4, F14, B4, B5, B8, B9, B12, B13, B14 and B16, and a dated "Pre-EH1 review evidence" section with
+code and stdlib citations) and this PLAN (Prerequisites, Scope, Row-to-test map, Plants, Gates, EH0 step 10,
+EH1–EH5 steps, Stop rule, Interactions, Verification and Completion Criteria). Also corrected one phase label in
+EH0's own uncommitted pointer in `docs/decisions/0001-PLAN-shared-go-stdlib-schema-generator.md` row S43: the
+generated `Validate` depth B3 stays with P4 (0001 PLAN line 533), not P7. No other 0001 line was changed by this
+review.
+
+**Grounded findings and resolutions.**
+
+1. *Loader double walks / public raw-byte entry points.* Dropping `load.DuplicateKey` inside exported
+   `acpload.ParseManifest` (`manifest.go` line 90) contradicted `acpload/load_test.go` line 159 and left raw-byte
+callers such as `promote.go` lines 39 to 43 without duplicate checking; `parseMeta` (`meta.go` line 33) and repeated
+reads in `manifest.go` (`readRawDefs` line 332, `ManifestReproduces` lines 403 to 418) and `paritygen` `renderUnstable`
+also caused extra walks or reads on session paths. Resolution: `Loader.Acquire` bounds, charges and walks once and
+caches raw bytes in a run-scoped `acpload` input object; walk-free `decodeMeta`/`decodeManifest`/`DecodeSchema`
+decode those bytes into fresh values while exported `ParseManifest`, `parseMeta` and `DuplicateKey` stay
+self-checking for direct callers. Also kept duplicate-key descent inside `default` objects (suppressing only `enum`
+keyword counting) and kept RFC 6901 pointer formatting separate from the unchanged duplicate-key message.
+2. *Importer generation.* `output/check.go` hardcoded `sharedImporter()` at lines 115, 287 and 343. A naive
+per-`Check` external source importer would also split type identity for stdlib packages such as `context` because
+`srcimporter` (`srcimporter.go` lines 81 to 95 and 71) caches and resolves per importer instance with
+`&build.Default`. Resolution: pass the held generation (`FileSet` and importer router) explicitly through every
+helper, classify with `build.Default.Import(path, absSrcDir, 0)` before delegating so non-GOROOT paths never reach a
+shared importer, and run one complete private-generation host-check pass on non-GOROOT (discarding partial pass
+state). Replaced test (d)'s impossible shared `Base()` unchanged assertion (`FileSet.AddFile` advances `Base()` on
+every parse, `position.go` lines 448 to 454) with a shared-generation importer spy and source-edit staleness check,
+plus a `*bytes.Buffer` identity check. Kept `TestCheckConcurrently` `t.Parallel()` safe by using real CAS generation
+swaps instead of global seam mutations. Tightened `bench_runs.py` median precision to `%.12g` and set the EH5 gate
+to `1.10 * M` on `<bench-host>` with an S43 band guard on re-recording `M`.
+3. *`WaitDelay` test and plant.* Plant EH4-06 previously relied on a deadlock ended by `go test -timeout`, violating
+the MADR's no-wall-clock driver. Resolution: `newCrossCompileCommand` unit pin with a sentinel `waitDelay` decides
+EH4-06 immediately; the behavioral subtest uses a 50 ms `waitDelay` seam, a 4 s safety timer that only writes the
+helper's release file, a single main-goroutine `select` (`timedOut` bool), cross-OS `TMPDIR`/`TMP`/`TEMP` scratch
+redirection, and idempotent release + `Kill` cleanup of the helper PID. Tightened EH4-05 to assert `checkpoint("entry")`
+is the first hook event so a pre-stage check cannot mask the plant.
+4. *EH0 exit and tree state.* `git status` at this review showed FM2 pass 4 still uncommitted in shared files and
+EH0's artifacts uncommitted. Added EH0 step 10's exact staging list, runner precision step, `plants.json` and
+`docs/README.md` merge instructions (including fixing the stale "PLAN not yet written" index text) and made the
+standalone EH0 closure commit a hard prerequisite for EH1 to EH6.
+
+**Checks run by this review.** `make check-records` exit 0 (`python3 scripts/check_records.py --check-all`);
+`make markdownlint` exit 0 (0 issues in 25 files linted); `python3 -B -m unittest discover -s scripts -p
+ test_bench_runs.py` exit 0 (13 tests OK on the unmodified existing runner). Also structural checks over both edited
+records: no mismatched table pipe counts, stray placeholder tokens or unbalanced table rows. Not run: any Go
+engine test, plant run, benchmark, ACP parity or `make pre-add-check`. No files in `internal/mutate/`, `scripts/mutate_*`,
+`testdata/plants.json`, `docs/README.md` or `docs/architecture.md` were touched by this review, and nothing was staged
+or committed.
+### Pre-EH1 full grounding pass, 2026-12-28
+
+This entry records a full accuracy grounding of this PLAN and the MADR against the tree at `dfdfcf2`; it is a
+review, not a phase pass, and marks nothing closed. Method: both records read whole; every checkable claim
+re-checked against the source at `dfdfcf2` (file existence, line numbers, counts, make targets, plants.json
+structure, 0001 cross-references, ACP corpus re-scanned with an independent script).
+
+**Findings and fixes.**
+
+- EH0 step 5 claimed the runner prints the median with `%.12g` precision as built; `scripts/bench_runs.py` line 150
+  uses `:g`. Step 5 now describes the as-built `:g` output and names EH0 closure step 10 (item 1) as the point that
+  tightens the format and re-records `M`. EH5 step 4's cross-reference "EH0 closure step 5/10" now reads "step 10,
+  item 1". The `%.12g` change itself stays in step 10, where it is sequenced before staging.
+- Execution record Step 3 (EH0): `output/layout_test.go` has zero `Check` call sites, not one;
+  `output/write_test.go` has 12 `Write(` call sites, not 14; `acpemit` has five test files calling `Build(` (six
+  calling `Render(`), not six under `Build`. All three corrected inline with this date. Everything else in Step 3
+  re-verified: `model` 13 files / 61 `Build(Input` sites; `output/check_test.go` 19; `paritygen/main.go` 92, 96,
+  114, 119, 202; `paritygen/main_test.go` 348; `goVersion` 496; `acpload/meta.go` 68 and 102;
+  `acpmodel/plugin.go` 79; `acpemit/layout.go` 74; `acpemit/unstable.go` 93.
+- EH1 step 2 misattributed `sameShape` to `manifest.go` and framed the risk as a field-by-field copy dropping
+  unexported presence fields. `load.DeepCopyDefinition`'s `copyDef := *d` struct copy carries unexported fields
+  automatically; the real risk is `reflect.DeepEqual` refusing equal schemas that differ only in presence. The step
+  now names the actual sites: `sameShape` (`merge.go` line 437, comparing `withoutAnnotations` copies at line
+  438), the merge-path `reflect.DeepEqual` calls in `merge.go` (lines 211, 329, 356, 369), `sameMerge`'s definition
+  compare (`manifest.go` line 471), and `model/flatten.go`'s subschema compares (lines 169 and 173). EH1's Files
+  line now names `merge.go` and `model/flatten.go`.
+- MADR blocker-3 evidence cited "the MADR's line 78"; the no-wall-clock driver is the Decision Drivers bullet
+  added 2026-12-28 (file line 80). The citation now reads "the Decision Drivers' no-wall-clock rule".
+- ACP corpus facts re-scanned and confirmed unchanged: five files, 853,727 bytes; `additionalProperties: true`
+  423, `false` 0; zero `const: null`, `default: null` and pattern keywords; seven one-entry `enum` lists; maximum
+  nesting 11 open containers (counted from the root as 1, the token-walk metric) in `schema.json` and
+  `schema.unstable.json`; all 80 literal `false`s sit under capability `default` objects (instance data). The
+  earlier 12 in one scan counted scalar leaves, not open containers; the MADR's 11 stands.
+- Every other line citation spot-checked and confirmed: `load/load.go` (32 to 95, 91 to 94, 126, 152 to 190, 209 to
+  216, 235 to 242, 261 to 267, 276 to 320), `model/schema.go` (267 to 341, 286 to 289, 507 to 511, 532 to 538, 601
+  to 614, 621 to 640), `model/model.go` (691, 720 to 743, 816 to 832, 865 to 879, 1058 to 1109, 1338 to 1346),
+  `model/fields.go` (331, 340 to 348, 450 to 456, 699), `emit/file.go` (244 to 248, 284 to 287, 301 to 306, 451 to
+  454, 508), `emit/decode.go` (447 to 468, 576 to 635), `emit/types.go` (912, 1022 to 1025, 1211, 1431),
+  `output/write.go` (50 to 53, 56, 73 to 115, 131, 146, 158 to 163), `output/check.go` (112 to 141, 174 to 182, 213
+  to 220, 238, 248 to 262, 287, ~~325~~ 326, 343, 390 to 418, 555 to 561), `output/check_test.go` (154 to 173),
+  `output/write_test.go` (143 to 155), `enginetest/api.go` (23 to 31, 36 to 62, 66 to 118),
+  `acpload/meta.go` (32 to 44), `acpload/manifest.go` (89 to 112, 139 to 145, 180 to 280, 312, 332, 340, 384 to
+  392, 402, 467 to 481, 497), `acpload/promote.go` (39 to 59), `paritygen/main.go` (87, 92, 96, 114, 119, 175 to
+  196, 202, 216). `git diff --stat 6d7a4e9 dfdfcf2` confirmed: only `docs/README.md`, the MADR and the report
+  changed, so the MADR's line references hold at `dfdfcf2`.
+- Cross-checks confirmed: all 35 decided rows appear in the row-to-test map; the plants table holds 48 entries
+  (47 declared for `testdata/plants.json` across EH0 to EH5 plus EH6-01 by hand) and 34 decided rows carry plants
+  (all but the deliberately plant-free C8); the nine engine cases the rows keep all exist; `testdata/plants.json`
+  structure and phases accepted by the PLAN match `scripts/plants.py`'s schema (fields: `id`, `phase`, `row`,
+  `file`, `anchor`, `replacement`, `command`, `expect`, plus optional `action` (`replace`, `delete`, `create`), `content`, `executable` and `env`; *corrected 2026-12-28 at `cc661a0`: EH0-01 is a `delete` plant*); Makefile targets used by the gates all exist
+  (`plants`, `parity`, `pre-add-check`, `check-records`, `markdownlint`, `test-scripts`, `cross-check`);
+  `testdata/goos-gated-tests.txt` and `testdata/protocol-terms.txt` line 24 hold as cited; the CI pin is
+  golangci-lint v2.15.0 at `.github/workflows/ci.yml` line 72; `model/cycles.go` is 121 lines and `model/flatten.go`
+  189 lines.
+
+**Not changed.** No owner ruling, cap value, lower-only rule, parity rule or option choice moved. The PLAN's phase
+structure, the plants, the gates and the execution sequence are unchanged. FM2 pass 4's files
+(`internal/mutate/*`, `scripts/mutate_*`, `testdata/plants.json`, `docs/README.md`, `docs/architecture.md`, the
+0003 records) were not touched; nothing was staged or committed. Still not run: any Go engine test, plant run,
+benchmark, ACP parity or `make pre-add-check`. EH0 remains **not closed**; FM2 pass 4 remains uncommitted.
+
+### Re-ground at cc661a0 (2026-12-28)
+
+A review, not a pass; it marks nothing closed. Asked by the owner ("re-ground the go-schemagen madr and plan"). Baseline: EH0 pass 1 and the pre-EH1 grounding pass, both at `dfdfcf2`. `git diff --quiet dfdfcf2 cc661a0` over the engine, ACP plug-in, stub, build files, root `README.md` and both 0001 records exits 0, so every engine citation holds by construction; the cited ranges were re-read at `cc661a0` for older errors.
+
+Findings and edits:
+
+* **D1** (changed meaning): FM2's commit removed the two `docs/README.md` sentences the MADR's Context cites. MADR Context bullet annotated.
+* **D2** (older error): `keepExtra` runs 720 to 743, not 720 to 732; `admitsExtra` ends at 832. MADR line 41 and the grounding review list corrected.
+* **D3** (older error): `servingImporter.next` is line 326, not 325. EH5 step 2 and the pre-EH1 grounding list corrected.
+* **X3** (premise moved): the `docs/README.md` half of the bug was fixed by FM2's commit; the root `README.md` lines 6 to 7 are still false. The row's sentence struck and annotated; the outcome is unchanged.
+* **Stale FM2 text**: status note, Prerequisites, Phase order row 7, the Interactions heading and the Grounding Reference tree line now say FM2 is committed as `cc661a0`; EH0 step 10 item 2's re-anchoring is struck, because FM2 did not touch the 0001 files.
+* **Fields**: the `plants.json` field list gains `action`, `content`, `executable` and `env`.
+* **EH0 step 6**: the baseline host wording now says `run-heavy` on `<bench-host>`, as executed.
+* **Order**: EH0 closes, then EH1 to EH6; 0003 FM3 may run alongside; FM4 after 0005 or with a re-ground of 0005's 0001 citations (Interactions).
+* **Strict decode** (owner ruling the same day, go-mcp-lib 0030): the 0001 pair gains row S54 and P4 step 7; this pair's F3 row and Interactions now say P4 builds it.
+
+Unmoved: every state-table row other than X3 (49 rows: 14 F, 11 C, 20 B, 4 X; 35 decided, 14 out of scope); `go.mod` and the toolchain premises; the Make targets. Follow-ups, not pulled in: `TestCheckCancelReapsGo`'s wall-clock fallbacks under G-mutate load (watch at P3's first run); the 0003 PLAN row in `docs/README.md` still says FM2 is uncommitted (0003's to correct).
