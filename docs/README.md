@@ -23,6 +23,8 @@ This tree holds three kinds of document:
 | 0003 | PLAN | [Implement fast G-mutate runs: staged closure selection, sharded runs, confirmed FAILs](decisions/0003-PLAN-fast-mutation-runs.md) | in-progress; approved 2026-12-27 (FM0, then "Yes, FM1 to FM4"); FM0 done; FM1 pass 1 built 2026-12-27; sharded runs wait on dotfiles `0056-MADR-host-lock-for-detached-heavy-jobs.md` |
 | 0002 | MADR | [Make plants.py report a plant's position in the file](decisions/0002-MADR-plants-phase-names-file-index.md) | accepted 2026-12-24; rows I1 to I3 decided, no open row |
 | 0002 | PLAN | [Implement: Make plants.py report a plant's position in the file](decisions/0002-PLAN-plants-phase-names-file-index.md) | implemented 2026-12-24 (pass 1: 3 tests red then green, 3 plants caught) |
+| 0004 | REPORT | [Engine performance and hardening assessment](reports/0004-REPORT-engine-performance-and-hardening-assessment.md) | observed 2026-12-27; follow-up issue [#1](https://github.com/maccavelli/go-schemagen/issues/1); recommendations not approved |
+| 0005 | MADR | [Correct value-schema fidelity, confine output paths, and apply the already-decided load caps before P3 or adoption](decisions/0005-MADR-public-engine-fidelity-confinement-and-bounds.md) | accepted 2026-12-28; grounding review 2026-12-28 corrected 10 claims and added 9 rows; owner ruled F3, C10, B9, B12 and B15 on 2026-12-28 (B20 added); no open row; PLAN not yet written |
 
 ## I want to…
 
