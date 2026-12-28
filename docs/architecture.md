@@ -34,7 +34,7 @@ as amended 2026-12-26):
 | `emit` | Go emission through `go/ast`: `Layout`, `FileBuild`, `Render`, `RenderFile`, `GoFile` (with a plug-in's `Text` and its own helpers, `UseHelper`), the blocks `TypeDecls`, `DecodeHelpers`, `TypesFile`, `HelpersFile`, `HelperDecls`, the generated validation runtime (`validation_gen.go`, unless the layout's adopter writes it by hand), and the exported `go/ast` builders |
 | `output` | the `go/types` check of generated files before any write, and the write, both over an `emit.Layout` |
 | `enginetest` | test support: txtar cases, in-process type-checking, API listings, copying an adopter's runtime files |
-| `internal/mutate` | the mutation tester (G-mutate): per mutant one `go test` through an overlay; before any mutant the tree hash over the tracked files' blob ids (a dirty tree, a directory with no tracked file and any git error refused), an unmutated pre-flight run, and a build cache of the run's own; a free-space check before each mutant; `-list`, `-only-file`, `-select` (`module`), `-timeout`, `-timeout-floor`, `-min-free`; the first output line `mutate: method ...` (0003 MADR, phase FM1) |
+| `internal/mutate` | the mutation tester (G-mutate): per mutant one `go test` through an overlay; before any mutant the tree hash over the tracked files' blob ids (a dirty tree, a directory with no tracked file and any git error refused), an unmutated pre-flight run, and a build cache of the run's own; a free-space check before each mutant; `-list`, `-only-file`, `-select` (`module`, the default, or `closure`: only the test packages whose binary holds the mutant's package, in stages, the first that decides ending the mutant, each stage's timeout scaled from the pre-flight's clean times), `-last`, `-timeout`, `-timeout-floor`, `-min-free`; the first output line `mutate: method ...` (0003 MADR, phases FM1 and FM2) |
 
 A plug-in adds behaviour to the model by declaring its own type that embeds `*model.Model`, with its
 methods on that type, and keeps the value in `Model.Ext`, where its file builders find it. ACP is the
@@ -92,6 +92,7 @@ scripts/
   mutate_shard.py                                G-mutate: deal a -list site list into weighted shards and chunks; re-deal a pulled host; launch after a Go version check
   mutate_run_shard.py                            G-mutate: one host's chunks in one detached driver under a detached run-heavy ticket (the host lock)
   mutate_merge.py                                G-mutate: merge a sharded run's chunks, carried and re-run logs into one log and report
+  mutate_equiv.py                                G-mutate: a candidate run keeps every kill a reference run of the same tree makes, the tree proven by commit
   check_goos_tests.py                            G-mutate: every test with an operating-system condition is in testdata/goos-gated-tests.txt
   test_*.py                                      the scripts' tests, one file per script (unittest)
   testsupport.py                                 the tests' shared fixtures: temporary git repositories, script runs
@@ -136,6 +137,7 @@ before staging; `make ci-local` runs every target CI runs, in CI's order. Every 
 | none | `python3 scripts/check_sources.py --root <dir>` | The scratch source clones under `<dir>` are clean and at the commits in `testdata/sources.json`. Not in CI. |
 | `parity` | `python3 scripts/parity.py acp --clone $(ACP_CLONE)` | acp-go-sdk2's scratch clone regenerates byte-identically through the split engine, with no carriage return and under the version gate. Not in CI. |
 | none | `python3 scripts/mutate_parity.py --lift-log <f> --lift-src <dir> --split-log <f> --split-src <dir> --allow testdata/mutate/p2-lift-to-split.json` | Over one `internal/mutate` run of the verbatim lift and one of the split, mapped by mutated source line: every mutant the lift kills, the split kills (row S48). A lift log whose method line names any selection but `module` is a FAIL; `--fail-sites <f>` writes the split site of every FAIL for the confirmation re-run (rows F20 and F24 of the 0003 MADR). Not in CI: each run takes hours on one host. |
+| none | `python3 scripts/mutate_equiv.py --reference <f> --candidate <f> --reference-commit <commit>` | A candidate run (such as `-select=closure`) kills every mutant a reference run of the same tree kills; the candidate's tree hash must equal the one recomputed at the reference commit, or nothing is compared. Lists candidate kills where the reference timed out or did not build (rows F10, F21 and F42 of the 0003 MADR). Not in CI. |
 
 `bench-gate` exists as a target and refuses until its script arrives (phase P7).
 

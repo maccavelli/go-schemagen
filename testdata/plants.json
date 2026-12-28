@@ -1034,8 +1034,8 @@
       "phase": "FM1",
       "row": "F13",
       "file": "internal/mutate/main.go",
-      "anchor": "\tif err := preflight(ctx, cfg); err != nil {",
-      "replacement": "\tif err := error(nil); err != nil {",
+      "anchor": "\tclean, err := preflight(ctx, cfg, chosen)\n",
+      "replacement": "\tclean, err := map[string]time.Duration{}, error(nil)\n",
       "command": [
         "go",
         "test",
@@ -1959,6 +1959,316 @@
         "./internal/mutate"
       ],
       "expect": "--- FAIL: TestTreeHashRefusalNamesBothSidesOfARename"
+    },
+    {
+      "id": "FM2-01-closure-without-test",
+      "phase": "FM2",
+      "row": "F01",
+      "file": "internal/mutate/closure.go",
+      "anchor": "\"list\", \"-test\", \"-deps\", \"-json\"",
+      "replacement": "\"list\", \"-deps\", \"-json\"",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestClosure$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestClosure"
+    },
+    {
+      "id": "FM2-02-stop-after-stage-one",
+      "phase": "FM2",
+      "row": "F02",
+      "file": "internal/mutate/exec.go",
+      "anchor": "\t\tif r.Outcome != survived || ctx.Err() != nil {\n",
+      "replacement": "\t\tif true {\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestStagedRun$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestStagedRun"
+    },
+    {
+      "id": "FM2-03-stage-loop-ignores-context",
+      "phase": "FM2",
+      "row": "F14",
+      "file": "internal/mutate/exec.go",
+      "anchor": "\t\tstageCtx := mctx\n",
+      "replacement": "\t\tstageCtx := context.WithoutCancel(mctx)\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestRunAllInterrupted$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestRunAllInterrupted/closure,_between_stages"
+    },
+    {
+      "id": "FM2-04-lost-kill-not-failed",
+      "phase": "FM2",
+      "row": "F21",
+      "file": "scripts/mutate_equiv.py",
+      "anchor": "            if cand is None or cand.outcome != KILLED:\n",
+      "replacement": "            if False:\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_equiv.py"
+      ],
+      "expect": "FAIL: test_a_lost_reference_kill_is_a_fail_naming_the_site ("
+    },
+    {
+      "id": "FM2-05-per-stage-deadline",
+      "phase": "FM2",
+      "row": "F11",
+      "file": "internal/mutate/exec.go",
+      "anchor": "\t\tstageCtx := mctx\n",
+      "replacement": "\t\tstageCtx, _ := cfg.mutantContext(ctx)\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestStagedRun$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestStagedRun"
+    },
+    {
+      "id": "FM2-06-stages-run-after-a-kill",
+      "phase": "FM2",
+      "row": "F10",
+      "file": "internal/mutate/exec.go",
+      "anchor": "\t\tif r.Outcome != survived || ctx.Err() != nil {\n",
+      "replacement": "\t\tif (r.Outcome != survived && r.Outcome != killed) || ctx.Err() != nil {\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestStagedRun$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestStagedRun"
+    },
+    {
+      "id": "FM2-07-flat-twenty-minutes",
+      "phase": "FM2",
+      "row": "F12",
+      "file": "internal/mutate/closure.go",
+      "anchor": "\treturn min(max(10*clean, floor), limit)\n",
+      "replacement": "\treturn 20 * time.Minute\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestScaledTimeout$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestScaledTimeout"
+    },
+    {
+      "id": "FM2-08-pkgs-intersection-dropped",
+      "phase": "FM2",
+      "row": "F05",
+      "file": "internal/mutate/closure.go",
+      "anchor": "\t\tif !inPkgs[tested] {\n\t\t\tcontinue\n\t\t}\n",
+      "replacement": "",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestClosure$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestClosure"
+    },
+    {
+      "id": "FM2-09-closure-per-mutant",
+      "phase": "FM2",
+      "row": "F06",
+      "file": "internal/mutate/exec.go",
+      "anchor": "\t\trunStages(ctx, cfg, &r, overlay, s.File)\n",
+      "replacement": "\t\tcfg.plan, _ = computePlan(ctx, cfg, []site{s})\n\t\trunStages(ctx, cfg, &r, overlay, s.File)\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestClosure$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestClosure"
+    },
+    {
+      "id": "FM2-10-skip-left-off-stages",
+      "phase": "FM2",
+      "row": "F15",
+      "file": "internal/mutate/exec.go",
+      "anchor": "cfg.stageTimeout(st.pkgs).String(), cfg.skip, st.pkgs)",
+      "replacement": "cfg.stageTimeout(st.pkgs).String(), \"\", st.pkgs)",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestSkip$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestSkip"
+    },
+    {
+      "id": "FM2-11-floor-and-cap-hard-coded",
+      "phase": "FM2",
+      "row": "F12",
+      "file": "internal/mutate/closure.go",
+      "anchor": "\treturn scaledTimeout(slowest, cfg.floorD, cfg.wait)\n",
+      "replacement": "\treturn scaledTimeout(slowest, 2*time.Minute, 20*time.Minute)\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestScaledTimeout$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestScaledTimeout"
+    },
+    {
+      "id": "FM2-12-equiv-tree-check-removed",
+      "phase": "FM2",
+      "row": "F42",
+      "file": "scripts/mutate_equiv.py",
+      "anchor": "    if want != tree:\n",
+      "replacement": "    if False:\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_equiv.py"
+      ],
+      "expect": "FAIL: test_a_candidate_on_another_tree_is_refused ("
+    },
+    {
+      "id": "FM2-13-build-stage-skipped",
+      "phase": "FM2",
+      "row": "F04",
+      "file": "internal/mutate/exec.go",
+      "anchor": "\tif !buildStage(mctx, cfg, r, overlay, cfg.plan.build[cfg.plan.byDir[path.Dir(file)]]) {\n",
+      "replacement": "\tif false && !buildStage(mctx, cfg, r, overlay, cfg.plan.build[cfg.plan.byDir[path.Dir(file)]]) {\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestBuildStage$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestBuildStage"
+    },
+    {
+      "id": "FM2-14-worker-starts-after-end",
+      "phase": "FM2",
+      "row": "F14",
+      "file": "internal/mutate/main.go",
+      "anchor": "\t\tif ctx.Err() != nil {\n\t\t\tcontinue\n\t\t}\n\t\tstart(i)\n",
+      "replacement": "\t\tstart(i)\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestWorkerSkipsAfterEnd$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestWorkerSkipsAfterEnd"
+    },
+    {
+      "id": "FM2-15-build-timeout-case-deleted",
+      "phase": "FM2",
+      "row": "F04",
+      "file": "internal/mutate/exec.go",
+      "anchor": "\tcase errors.Is(ctx.Err(), context.DeadlineExceeded):\n\t\tr.Outcome = timedOut\n\tdefault:\n",
+      "replacement": "\tdefault:\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestBuildStage$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestBuildStage"
+    },
+    {
+      "id": "FM2-16-build-outside-mutant-deadline",
+      "phase": "FM2",
+      "row": "F11",
+      "file": "internal/mutate/exec.go",
+      "anchor": "\tif !buildStage(mctx, cfg, r, overlay, cfg.plan.build[cfg.plan.byDir[path.Dir(file)]]) {\n",
+      "replacement": "\tif !buildStage(context.WithoutCancel(ctx), cfg, r, overlay, cfg.plan.build[cfg.plan.byDir[path.Dir(file)]]) {\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestBuildStage$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestBuildStage"
+    },
+    {
+      "id": "FM2-17-preflight-build-not-refused",
+      "phase": "FM2",
+      "row": "F13",
+      "file": "internal/mutate/exec.go",
+      "anchor": "\t\tif err := preflightBuild(ctx, cfg, chosen); err != nil {\n",
+      "replacement": "\t\tif err := preflightBuild(ctx, cfg, chosen); false && err != nil {\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestPreflightBuilds$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestPreflightBuilds"
+    },
+    {
+      "id": "FM2-18-build-targets-own-package-only",
+      "phase": "FM2",
+      "row": "F04",
+      "file": "internal/mutate/closure.go",
+      "anchor": "\t\t\tif q != pkg && inPkgs[q] && slices.ContainsFunc(",
+      "replacement": "\t\t\tif false && q != pkg && inPkgs[q] && slices.ContainsFunc(",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestBuildStage$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestBuildStage"
     }
   ]
 }

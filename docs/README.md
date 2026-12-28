@@ -7,11 +7,12 @@ This tree holds three kinds of document:
 - guides you follow to do a thing.
 
 - **[architecture.md](architecture.md)** — how the pieces fit together, as they are now: the module, its
-  gates and CI. No engine code is built yet.
+  engine, gates and CI.
 - **[guides/](guides/)** — task-shaped walkthroughs: [skill-authoring.md](guides/skill-authoring.md).
 - **[decisions/](decisions/)** — numbered MADR/PLAN pairs. The founding decision is
   [0001-MADR-shared-go-stdlib-schema-generator.md](decisions/0001-MADR-shared-go-stdlib-schema-generator.md).
-- **reports/** — what was observed, deciding nothing. None exists yet; the first report creates this directory.
+- **[reports/](reports/)** — what was observed, deciding nothing. The first report is
+  [0004-REPORT-engine-performance-and-hardening-assessment.md](reports/0004-REPORT-engine-performance-and-hardening-assessment.md).
 
 ## Records
 
@@ -20,11 +21,11 @@ This tree holds three kinds of document:
 | 0001 | MADR | [Share one Go-stdlib schema generator across the fleet, split out of acp-go-sdk2's generator](decisions/0001-MADR-shared-go-stdlib-schema-generator.md) | accepted; rows S47, S48, S49 and SM18 amended through 2026-12-27 |
 | 0001 | PLAN | [Implement the shared Go-stdlib schema generator](decisions/0001-PLAN-shared-go-stdlib-schema-generator.md) | in-progress; P2 final parity 0 FAIL (2026-12-27) |
 | 0003 | MADR | [Make G-mutate runs fast: staged test selection over each mutant's reverse test dependencies, sharded runs, and every FAIL confirmed by the reference method](decisions/0003-MADR-fast-mutation-runs.md) | accepted 2026-12-27; no open row; the missing-case review has run and the owner ruled all 9 cases; F45 and F46 amended 2026-12-27 for dotfiles 0056's rulings |
-| 0003 | PLAN | [Implement fast G-mutate runs: staged closure selection, sharded runs, confirmed FAILs](decisions/0003-PLAN-fast-mutation-runs.md) | in-progress; approved 2026-12-27 (FM0, then "Yes, FM1 to FM4"); FM0 done; FM1 pass 1 built 2026-12-27; sharded runs wait on dotfiles `0056-MADR-host-lock-for-detached-heavy-jobs.md` |
-| 0002 | MADR | [Make plants.py report a plant's position in the file](decisions/0002-MADR-plants-phase-names-file-index.md) | accepted 2026-12-24; rows I1 to I3 decided, no open row |
-| 0002 | PLAN | [Implement: Make plants.py report a plant's position in the file](decisions/0002-PLAN-plants-phase-names-file-index.md) | implemented 2026-12-24 (pass 1: 3 tests red then green, 3 plants caught) |
+| 0003 | PLAN | [Implement fast G-mutate runs: staged closure selection, sharded runs, confirmed FAILs](decisions/0003-PLAN-fast-mutation-runs.md) | in-progress; approved 2026-12-27 (FM0, then "Yes, FM1 to FM4"); FM0 done; FM1 pass 1 committed 2026-12-27; FM2 pass 4 (stage-0 build, 2026-12-28) built, uncommitted; sharded runs wait on dotfiles `0056-MADR-host-lock-for-detached-heavy-jobs.md` |
 | 0004 | REPORT | [Engine performance and hardening assessment](reports/0004-REPORT-engine-performance-and-hardening-assessment.md) | observed 2026-12-27; follow-up issue [#1](https://github.com/maccavelli/go-schemagen/issues/1); recommendations not approved |
 | 0005 | MADR | [Correct value-schema fidelity, confine output paths, and apply the already-decided load caps before P3 or adoption](decisions/0005-MADR-public-engine-fidelity-confinement-and-bounds.md) | accepted 2026-12-28; grounding review 2026-12-28 corrected 10 claims and added 9 rows; owner ruled F3, C10, B9, B12 and B15 on 2026-12-28 (B20 added); no open row; PLAN not yet written |
+| 0002 | MADR | [Make plants.py report a plant's position in the file](decisions/0002-MADR-plants-phase-names-file-index.md) | accepted 2026-12-24; rows I1 to I3 decided, no open row |
+| 0002 | PLAN | [Implement: Make plants.py report a plant's position in the file](decisions/0002-PLAN-plants-phase-names-file-index.md) | implemented 2026-12-24 (pass 1: 3 tests red then green, 3 plants caught) |
 
 ## I want to…
 
@@ -40,3 +41,5 @@ This tree holds three kinds of document:
 | check the scratch source clones a phase reads | `python3 scripts/check_sources.py --root <dir>` |
 | check that CI and `make ci-local` run the same targets | `make ci-steps-check` (`scripts/check_ci_steps.py`) |
 | compare a split engine's mutation run with the lift's, site by site | `python3 scripts/mutate_parity.py` (see [architecture.md, Gates](architecture.md#gates)) |
+| see the measured performance and hardening findings | [0004-REPORT-engine-performance-and-hardening-assessment.md](reports/0004-REPORT-engine-performance-and-hardening-assessment.md) |
+| know what issue #1 should change, and what it should not | [0005-MADR-public-engine-fidelity-confinement-and-bounds.md](decisions/0005-MADR-public-engine-fidelity-confinement-and-bounds.md) |

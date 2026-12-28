@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -54,6 +55,7 @@ type testEvent struct {
 	Test        string
 	Output      string
 	FailedBuild string
+	Elapsed     float64
 }
 
 // grace is how long the go command may run beyond the test timeout, for
@@ -88,6 +90,10 @@ func runMutant(ctx context.Context, cfg config, work string, n int, s site, src 
 		r.Outcome, r.Error = invalid, err.Error()
 		return r
 	}
+	if cfg.sel == selClosure {
+		runStages(ctx, cfg, &r, overlay, s.File)
+		return r
+	}
 	ctx, cancel := context.WithTimeout(ctx, cfg.wait+grace)
 	defer cancel()
 	cmd := cfg.cmd(ctx, "go", testArgs(cfg, overlay)...)
@@ -101,6 +107,79 @@ func runMutant(ctx context.Context, cfg config, work string, n int, s site, src 
 	return r
 }
 
+// mutantContext returns a mutant's one deadline under -select=closure, the
+// timeout plus grace, which spans every stage (row F11), or the test seam's.
+func (cfg *config) mutantContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if cfg.deadline != nil {
+		return cfg.deadline(ctx)
+	}
+	return context.WithTimeout(ctx, cfg.wait+grace)
+}
+
+// runStages runs a mutant's stages in order under one deadline, each a go
+// test of its packages through overlay with the scaled timeout of row F12 and
+// the run's -skip (row F15), and sets r from them. A mutant with no stage
+// survives, stage 0, with no go test run (row F04): every test binary it
+// could change runs as it does unmutated. The first stage that kills, times
+// out or does not build decides the mutant, and later stages do not run (rows
+// F02, F09 and F10); it survives only when every stage passes, and its stage
+// is then the last. Once ctx ends no other stage starts (row F14).
+//
+// Before stage 1, stage 0 builds the packages the test binaries do not compile
+// for the mutant, which go test compiles in the module selection (row F04): a
+// mutant that breaks their compilation is invalid, stage 0.
+func runStages(ctx context.Context, cfg config, r *result, overlay, file string) {
+	mctx, cancel := cfg.mutantContext(ctx)
+	defer cancel()
+	r.Outcome = survived
+	if !buildStage(mctx, cfg, r, overlay, cfg.plan.build[cfg.plan.byDir[path.Dir(file)]]) {
+		return
+	}
+	stages := cfg.plan.stagesFor(file)
+	for _, st := range stages {
+		stageCtx := mctx
+		var sr result
+		cmd := cfg.cmd(stageCtx, "go", goTestArgs(overlay, cfg.stageTimeout(st.pkgs).String(), cfg.skip, st.pkgs)...)
+		cmd.Dir = cfg.dir
+		setEnv(cmd, cfg.env)
+		cmd.WaitDelay = 10 * time.Second
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		runErr := cmd.Run()
+		classify(&sr, runErr, mctx.Err(), &stdout, stderr.String())
+		r.Stage, r.Outcome, r.Failed, r.Error = st.n, sr.Outcome, sr.Failed, sr.Error
+		if r.Outcome != survived || ctx.Err() != nil {
+			return
+		}
+	}
+}
+
+// buildStage is stage 0 of a mutant: go build of pkgs through overlay, its
+// output discarded. It returns false, with r set, when the mutant is decided:
+// a build failure is invalid, and a deadline that ends is a timeout. Nothing
+// to build, or a build that succeeds, returns true.
+func buildStage(ctx context.Context, cfg config, r *result, overlay string, pkgs []string) bool {
+	if len(pkgs) == 0 {
+		return true
+	}
+	cmd := cfg.cmd(ctx, "go", append([]string{"build", "-overlay=" + overlay, "-o", os.DevNull}, pkgs...)...)
+	cmd.Dir = cfg.dir
+	setEnv(cmd, cfg.env)
+	cmd.WaitDelay = 10 * time.Second
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err := cmd.Run()
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		r.Outcome = timedOut
+	default:
+		r.Outcome, r.Error = invalid, strings.TrimSpace(out.String())
+	}
+	return false
+}
+
 // setEnv adds vars to the environment cmd inherits. It is called after
 // cmd.Dir is set, so the inherited environment keeps the PWD that names
 // cmd.Dir, by which the go command resolves -overlay's paths.
@@ -110,28 +189,50 @@ func setEnv(cmd *exec.Cmd, vars []string) {
 	}
 }
 
-// testArgs returns the go test arguments of a run: through overlay when it is
-// not empty, with the run's -timeout and -skip, over cfg.pkgs.
+// testArgs returns the go test arguments of a run under -select=module:
+// through overlay when it is not empty, with the run's -timeout and -skip,
+// over cfg.pkgs.
 func testArgs(cfg config, overlay string) []string {
+	return goTestArgs(overlay, cfg.timeout, cfg.skip, strings.Fields(cfg.pkgs))
+}
+
+// goTestArgs returns the arguments of one go test command: through overlay
+// when it is not empty, with timeout, and -skip when skip is not empty, over
+// pkgs.
+func goTestArgs(overlay, timeout, skip string, pkgs []string) []string {
 	args := []string{"test"}
 	if overlay != "" {
 		args = append(args, "-overlay="+overlay)
 	}
-	args = append(args, "-count=1", "-failfast", "-json", "-timeout="+cfg.timeout)
-	if cfg.skip != "" {
-		args = append(args, "-skip="+cfg.skip)
+	args = append(args, "-count=1", "-failfast", "-json", "-timeout="+timeout)
+	if skip != "" {
+		args = append(args, "-skip="+skip)
 	}
-	return append(args, strings.Fields(cfg.pkgs)...)
+	return append(args, pkgs...)
 }
 
-// preflight runs cfg.pkgs once on the unmutated tree, with the run's flags
-// and build cache, which it warms. A tree whose tests fail would credit every
-// mutant with a kill, so a failure is an error naming the failing packages
-// (row F13 of 0003-MADR-fast-mutation-runs.md).
-func preflight(ctx context.Context, cfg config) error {
+// preflight runs the tests once on the unmutated tree, with the run's flags
+// and build cache, which it warms: cfg.pkgs under -select=module, and under
+// -select=closure the union of the stages of chosen's mutants, nothing when
+// that is empty. A tree whose tests fail would credit every mutant with a
+// kill, so a failure is an error naming the failing packages (row F13 of
+// 0003-MADR-fast-mutation-runs.md). It returns each test package's elapsed
+// time, by import path, from which a stage's timeout is scaled (row F12).
+func preflight(ctx context.Context, cfg config, chosen []site) (map[string]time.Duration, error) {
+	args := testArgs(cfg, "")
+	if cfg.plan != nil {
+		if err := preflightBuild(ctx, cfg, chosen); err != nil {
+			return nil, err
+		}
+		union := cfg.plan.union(chosen)
+		if len(union) == 0 {
+			return map[string]time.Duration{}, nil
+		}
+		args = goTestArgs("", cfg.timeout, cfg.skip, union)
+	}
 	ctx, cancel := context.WithTimeout(ctx, cfg.wait+grace)
 	defer cancel()
-	cmd := cfg.cmd(ctx, "go", testArgs(cfg, "")...)
+	cmd := cfg.cmd(ctx, "go", args...)
 	cmd.Dir = cfg.dir
 	setEnv(cmd, cfg.env)
 	cmd.WaitDelay = 10 * time.Second
@@ -140,14 +241,63 @@ func preflight(ctx context.Context, cfg config) error {
 	err := cmd.Run()
 	switch {
 	case err == nil:
-		return nil
+		return cleanTimes(&stdout), nil
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return fmt.Errorf("pre-flight: the unmutated tree's tests did not end within %s", cfg.wait+grace)
+		return nil, fmt.Errorf("pre-flight: the unmutated tree's tests did not end within %s", cfg.wait+grace)
 	}
 	if failed := failedPackages(&stdout); len(failed) > 0 {
-		return fmt.Errorf("pre-flight: the unmutated tree fails go test in %s", strings.Join(failed, ", "))
+		return nil, fmt.Errorf("pre-flight: the unmutated tree fails go test in %s", strings.Join(failed, ", "))
 	}
-	return fmt.Errorf("pre-flight: go test of the unmutated tree failed: %w: %s", err, strings.TrimSpace(stderr.String()))
+	return nil, fmt.Errorf("pre-flight: go test of the unmutated tree failed: %w: %s", err, strings.TrimSpace(stderr.String()))
+}
+
+// preflightBuild builds, unmutated, the packages stage 0 builds for chosen's
+// mutants (row F04), which no test package's pre-flight run compiles: a
+// package among them that does not build already would make every mutant
+// importing it invalid, so the run is refused as the module selection's is
+// (row F13, amended 2026-12-28).
+func preflightBuild(ctx context.Context, cfg config, chosen []site) error {
+	var targets []string
+	for _, s := range chosen {
+		targets = append(targets, cfg.plan.build[cfg.plan.byDir[path.Dir(s.File)]]...)
+	}
+	slices.Sort(targets)
+	targets = slices.Compact(targets)
+	if len(targets) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, cfg.wait+grace)
+	defer cancel()
+	cmd := cfg.cmd(ctx, "go", append([]string{"build", "-o", os.DevNull}, targets...)...)
+	cmd.Dir = cfg.dir
+	setEnv(cmd, cfg.env)
+	cmd.WaitDelay = 10 * time.Second
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err := cmd.Run()
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return fmt.Errorf("pre-flight: the unmutated tree's build did not end within %s", cfg.wait+grace)
+	}
+	return fmt.Errorf("pre-flight: the unmutated tree does not build in %s: %w: %s", strings.Join(targets, ", "), err, strings.TrimSpace(out.String()))
+}
+
+// cleanTimes returns the elapsed time of each package that passed, from go
+// test -json events.
+func cleanTimes(stdout io.Reader) map[string]time.Duration {
+	out := map[string]time.Duration{}
+	dec := json.NewDecoder(stdout)
+	for {
+		var e testEvent
+		if dec.Decode(&e) != nil {
+			return out
+		}
+		if e.Action == "pass" && e.Test == "" && e.Package != "" {
+			out[e.Package] = time.Duration(e.Elapsed * float64(time.Second))
+		}
+	}
 }
 
 // failedPackages returns the packages whose test binary failed or did not

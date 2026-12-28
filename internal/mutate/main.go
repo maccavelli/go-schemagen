@@ -9,7 +9,16 @@
 //
 // Usage, in cmd/generate:
 //
-//	go run ./internal/mutate [-dir module] [-files glob,...] [-pkgs pattern] [-skip regexp] [-only file:line:col,...] [-only-file file] [-list] [-select module] [-n count] [-seed n] [-j count] [-timeout d] [-timeout-floor d] [-min-free size] [-o report.json]
+//	go run ./internal/mutate [-dir module] [-files glob,...] [-pkgs pattern] [-skip regexp] [-only file:line:col,...] [-only-file file] [-list] [-select module|closure] [-last pattern] [-n count] [-seed n] [-j count] [-timeout d] [-timeout-floor d] [-min-free size] [-o report.json]
+//
+// With -select=closure a mutant is tested only by the test packages whose
+// test binary holds its package, in stages: its own package's tests, then the
+// rest of that closure but the packages -last names, then those. The first
+// stage that kills, times out or does not build decides the mutant; it
+// survives only when every stage passes. One deadline spans the stages, and
+// each stage's go test -timeout is ten times the clean time of its slowest
+// package, between -timeout-floor and -timeout (rows F01 to F12 of
+// 0003-MADR-fast-mutation-runs.md).
 //
 // Before any mutant, a run hashes the paths and git blob ids of the tracked
 // files of -dir, and refuses a tree with uncommitted changes to them, a
@@ -48,7 +57,7 @@ import (
 
 // The test selections: the whole of -pkgs for each mutant (the default and
 // the reference method), or the mutated package's reverse test dependencies
-// (0003-PLAN-fast-mutation-runs.md, phase FM2; refused until it is built).
+// in stages (0003-MADR-fast-mutation-runs.md, rows F01 to F12).
 const (
 	selModule  = "module"
 	selClosure = "closure"
@@ -68,19 +77,22 @@ type config struct {
 	onlyFile string // a file of sites, split by newlines or commas, meaning what only means
 	list     bool   // print every site and run nothing
 	sel      string // the test selection; "" is selModule
-	last     string // the packages tested last under selClosure (phase FM2)
+	last     string // the packages tested last under selClosure, space-separated patterns
 	n        int    // mutants to run, 0 for all
 	jobs     int    // mutants run at once
 	seed     uint64 // the sample's seed
 	timeout  string // per mutant, as go test -timeout: the cap
-	floor    string // the least scaled timeout (phase FM2); "" is defaultFloor, or timeout when that is less
+	floor    string // the least scaled timeout; "" is defaultFloor, or timeout when that is less
 	minFree  uint64 // bytes the work volume must keep free before each mutant; 0 checks nothing
 	wait     time.Duration
+	floorD   time.Duration
 	out      string // the JSON report; "" is a new file in os.TempDir()
+	plan     *plan  // the stages under selClosure, computed once per run
 
 	progress  io.Writer                                                        // progress lines; nil is os.Stderr
 	command   func(ctx context.Context, name string, args ...string) *exec.Cmd // nil is exec.CommandContext
 	freeSpace func(path string) (uint64, error)                                // nil is diskFree
+	deadline  func(ctx context.Context) (context.Context, context.CancelFunc)  // a mutant's deadline under selClosure; nil is the timeout plus grace
 	env       []string                                                         // variables every go test command adds to the inherited environment
 }
 
@@ -125,7 +137,10 @@ type report struct {
 	Method  method                    `json:"method"`
 	Mutants []result                  `json:"mutants"`
 	Counts  map[string]map[string]int `json:"counts"`
-	path    string
+	// Clean is each test package's time, in seconds, in the unmutated
+	// pre-flight: the base of a stage's scaled timeout (row F12).
+	Clean map[string]float64 `json:"clean,omitempty"`
+	path  string
 }
 
 func main() {
@@ -138,7 +153,8 @@ func main() {
 	flag.StringVar(&cfg.only, "only", "", "run only these sites, file:line:col as a report lists them, comma-separated")
 	flag.StringVar(&cfg.onlyFile, "only-file", "", "run only the sites this file names, file:line:col split by newlines or commas")
 	flag.BoolVar(&cfg.list, "list", false, "print every site as file:line:col op orig -> repl and run nothing")
-	flag.StringVar(&cfg.sel, "select", selModule, "the tests each mutant runs: module (all of -pkgs)")
+	flag.StringVar(&cfg.sel, "select", selModule, "the tests each mutant runs: module (all of -pkgs) or closure (the test packages that hold its package, in stages)")
+	flag.StringVar(&cfg.last, "last", "", "under -select=closure, the packages tested in the last stage, space-separated patterns")
 	flag.IntVar(&cfg.n, "n", 0, "mutants to run, sampled with -seed; 0 runs all")
 	flag.IntVar(&cfg.jobs, "j", 1, "mutants run at once, each through its own overlay")
 	flag.Uint64Var(&cfg.seed, "seed", 1, "the sample's seed")
@@ -190,10 +206,12 @@ func (cfg *config) resolve() error {
 	}
 	switch cfg.sel {
 	case selModule:
+		if cfg.last != "" {
+			return fmt.Errorf("-last %s needs -select=%s", cfg.last, selClosure)
+		}
 	case selClosure:
-		return fmt.Errorf("-select=%s is not built yet (0003-PLAN-fast-mutation-runs.md, phase FM2)", selClosure)
 	default:
-		return fmt.Errorf("-select=%s: want %s", cfg.sel, selModule)
+		return fmt.Errorf("-select=%s: want %s or %s", cfg.sel, selModule, selClosure)
 	}
 	wait, err := time.ParseDuration(cfg.timeout)
 	if err != nil {
@@ -213,6 +231,7 @@ func (cfg *config) resolve() error {
 	if floor > wait {
 		return fmt.Errorf("-timeout-floor %s is above -timeout %s", cfg.floor, cfg.timeout)
 	}
+	cfg.floorD = floor
 	if cfg.only != "" && cfg.onlyFile != "" {
 		return errors.New("-only and -only-file name sites twice; give one")
 	}
@@ -336,10 +355,25 @@ func run(ctx context.Context, cfg config, w io.Writer) (*report, error) {
 	if _, err := fmt.Fprintln(cfg.progress, m.line()); err != nil {
 		return nil, err
 	}
-	if err := preflight(ctx, cfg); err != nil {
+	if cfg.sel == selClosure {
+		if cfg.plan, err = computePlan(ctx, cfg, chosen); err != nil {
+			return nil, stopped(ctx, err)
+		}
+	}
+	clean, err := preflight(ctx, cfg, chosen)
+	if err != nil {
 		return nil, stopped(ctx, err)
 	}
+	if cfg.plan != nil {
+		cfg.plan.clean = clean
+	}
 	rep := &report{Dir: cfg.dir, Pkgs: cfg.pkgs, Skip: cfg.skip, Sites: len(all), Seed: cfg.seed, Method: m, Counts: map[string]map[string]int{}}
+	if len(clean) > 0 {
+		rep.Clean = map[string]float64{}
+		for pkg, d := range clean {
+			rep.Clean[pkg] = d.Seconds()
+		}
+	}
 	if rep.Mutants, err = runAll(ctx, cfg, work, chosen, srcs); err != nil {
 		return nil, fmt.Errorf("stopped: %w", err)
 	}
@@ -359,12 +393,25 @@ func run(ctx context.Context, cfg config, w io.Writer) (*report, error) {
 	return rep, nil
 }
 
+// worker runs start for each mutant received from next until next closes. A
+// mutant received once ctx has ended is not started: the hand-over and the end
+// can be ready at once, and the dispatcher's select then picks either.
+func worker(ctx context.Context, next <-chan int, start func(i int)) {
+	for i := range next {
+		if ctx.Err() != nil {
+			continue
+		}
+		start(i)
+	}
+}
+
 // runAll runs the mutants of chosen, cfg.jobs at a time, and returns their
 // results in the order of chosen. Each mutant has its own file and overlay in
 // work, so mutants run at once do not meet. Before each mutant starts, the
 // free space of work's volume is checked against cfg.minFree. Once ctx ends,
-// or the space is short, the mutants running are ended and no other starts; a
-// mutant not started keeps a zero result, and the cause is returned.
+// or the space is short, the mutants running are ended and no other starts,
+// one already handed to a worker included; a mutant not started keeps a zero
+// result, and the cause is returned.
 func runAll(ctx context.Context, cfg config, work string, chosen []site, srcs map[string][]byte) ([]result, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -379,7 +426,7 @@ func runAll(ctx context.Context, cfg config, work string, chosen []site, srcs ma
 	var wg sync.WaitGroup
 	for range max(cfg.jobs, 1) {
 		wg.Go(func() {
-			for i := range next {
+			worker(ctx, next, func(i int) {
 				s := chosen[i]
 				r := runMutant(ctx, cfg, work, i, s, srcs[s.File])
 				out[i] = r
@@ -389,7 +436,7 @@ func runAll(ctx context.Context, cfg config, work string, chosen []site, srcs ma
 					cancel(fmt.Errorf("progress line: %w", err))
 				}
 				mu.Unlock()
-			}
+			})
 		})
 	}
 	for i := range chosen {

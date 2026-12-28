@@ -61,7 +61,7 @@ operators or to the P2 allow file.
 | F01 | FM2 | `TestClosure` | FM2-01 closure without `-test` |
 | F02 | FM2 | `TestStagedRun` (stage 1 and stage 3 kills, marker files) | FM2-02 stop after stage 1 |
 | F03 | FM2 | `TestStagedRun` (`-last ./a`, test-less `e`) | FM2-01, FM2-02 |
-| F04 | FM2 | `TestStagedRun` (package `f`, no dependents' tests) | FM2-02 |
+| F04 | FM2 | `TestStagedRun` (package `f`, no dependents' tests); `TestBuildStage` (test-less `g` and `h`, pass 4); `TestClosure` (build targets); `TestBuildStage` (pass 6: deadline in the build, importer-only break) | FM2-02; FM2-13 build stage skipped; FM2-15 timeout case deleted; FM2-16 build outside the deadline; FM2-18 importers not built |
 | F05 | FM2 | `TestClosure` (`-pkgs` subset) | FM2-08 intersection dropped |
 | F06 | FM2 | `TestSites` (existing); `TestClosure` (one `go list` per run) | FM2-09 closure recomputed per mutant |
 | F07 | FM2 | FM2's equivalence run (F21) | FM2-04 |
@@ -70,8 +70,8 @@ operators or to the P2 allow file.
 | F10 | FM2 | `TestStagedRun` (stage 1 kill, hanging `-last` test); `test_mutate_equiv.py` (the listed site) | FM2-06 remaining stages run after a kill |
 | F11 | FM2 | `TestStagedRun` (hanging stage 2 or injected context, small-value config; no clock decides) | FM2-05 per-stage deadline |
 | F12 | FM2 | `TestScaledTimeout` (bound table on the `-timeout` flag; small floor and cap from config; hanging fixture) | FM2-07 flat 20 minutes; FM2-11 floor and cap hard-coded |
-| F13 | FM1 | `TestPreflightRefusesFailingTree` | FM1-01 pre-flight skipped |
-| F14 | FM2 | `TestRunAllInterrupted` (`-select=closure`) | FM2-03 stage loop ignores the context |
+| F13 | FM1 | `TestPreflightRefusesFailingTree`; `TestPreflightBuilds` (FM2 pass 6) | FM1-01 pre-flight skipped; FM2-17 pre-flight build failure ignored |
+| F14 | FM2 | `TestRunAllInterrupted` (`-select=closure`); `TestWorkerSkipsAfterEnd` (pass 4) | FM2-03 stage loop ignores the context; FM2-14 worker starts a mutant received after the end |
 | F15 | FM2 | `TestSkip` (`-select=closure`, `-skip` on every stage) | FM2-10 `-skip` left off the stages |
 | F16 | FM1 | `TestProgressLineFormat` | FM1-02 extra field on the progress line |
 | F17 | FM1 | `TestTreeHash` (tracked files only; dirty tree refused) | FM1-03 `.go` files only; FM1-32 ignored files hashed; FM1-33 dirty tree not refused |
@@ -102,7 +102,7 @@ operators or to the P2 allow file.
 
 One plant per row (owner ruling 2026-12-27, case 8): every decided row that has a test also has a plant that breaks
 that row's own clause, so no row's test is covered only by another row's plant. The plants are FM1-01 to FM1-33
-(FM1-01 to FM1-14 as before, FM1-15 to FM1-33 added by the review), FM2-01 to FM2-12 and FM3-01 to FM3-07.
+(FM1-01 to FM1-14 as before, FM1-15 to FM1-33 added by the review), FM2-01 to FM2-12 (FM2-13 and FM2-14 added by FM2 pass 4) and FM3-01 to FM3-07.
 
 Each plant is an entry in `testdata/plants.json` (an anchor, a replacement, the command and the expected FAIL text),
 written with the code it plants into, and run by `python3 scripts/plants.py --phase FMn`. A plant is never applied
@@ -206,7 +206,7 @@ passing (their fixture committed to git since pass 2, assertions unchanged).
    (floor and cap of a few seconds) and a hanging fixture stage or an injected context, so `TestStagedRun` under
    `-race -count=50` fits run-heavy's 7,200 s cap and no wall clock decides (F11).
 5. `scripts/mutate_equiv.py` and its test (F21), with `--reference-commit` and the tree-equality refusal (F42).
-6. Plants FM2-01 to FM2-12; run `python3 scripts/plants.py --phase FM2`.
+6. Plants FM2-01 to FM2-12 (FM2-13 and FM2-14 from pass 4); run `python3 scripts/plants.py --phase FM2`.
 7. **Evidence run.** First check that the available-dev-hosts record of F46 is accepted, its host lock has landed
    and the execution record cites it by filename; if not, stop here and report (the run waits; steps 1 to 6 and 8's
    equivalence on an unsharded run do not). On a scratch snapshot of the review-fix tree (the P2 re-run's tree, its Go files byte-equal;
@@ -222,7 +222,10 @@ passing (their fixture committed to git since pass 2, assertions unchanged).
    half, three quarters and all of the CPU count. Record mutants per hour; the best `-j` is that host's.
 8. **Equivalence.** `mutate_equiv.py --reference-commit <the commit the P2 re-run ran at, recorded in the execution
    record> --reference <the P2 re-run's merged log for the ~~917~~ 919 sites of the final tree> --candidate <the
-   merged staged log>`. For each FAIL (a reference kill lost), run F22: re-run that site with `-select=module -j 1`
+   merged staged log>`. *Amended 2026-12-27 (FM2 pass 2, owner ruling "One-way check vs d3b21cc (Recommended)"):* the
+   reference commit is d3b21cc and the candidate runs on d3b21cc's tree; the check is one-way (F42's amendment): a lost
+   reference kill fails, an extra candidate kill is listed with the two-test-file difference (`model/defaults_test.go`
+   and `acpload/merge_edges_test.go`; the last 3 sites the second only) as its reason. For each FAIL (a reference kill lost), run F22: re-run that site with `-select=module -j 1`
    on `<bench-host>`. A site that kills again is a blocker: stop, and report to the owner with the site, both
    outcomes and the failed tests. A site that does not kill again is recorded as a load failure. Also record every
    candidate kill the reference did not make (F10's list, load-failure corrections).
@@ -626,6 +629,16 @@ the temporary-directory cleanup `PermissionError` that follows it). No file of t
 touched in this pass. The identical command, run once more, passed (151 tests, 253 s). The first failure is recorded
 as a flake of that detach test on Windows, not explained; it is a follow-up for the pre-push host run.
 
+**Dated deviation (2026-12-28, found in FM2 pass 4, fixed in FM2 pass 5): `TestTreeHash` depended on the host's git
+configuration.** The FM1 test built its CRLF checkout with `git clone -c core.autocrlf=true` and failed on the Windows
+laptop ("the autocrlf checkout of h.go has no CRLF"). Cause, from a probe there: the host's global config names a
+global attributes file (`core.attributesfile`) holding `* text=auto eol=lf`, plus `core.eol=lf`; the test's helper hid the
+system config (`GIT_CONFIG_NOSYSTEM`) but not the global config or that attributes file, and an `eol=lf` attribute
+outranks `core.autocrlf`. Fix: `gitRun` also sets `GIT_CONFIG_GLOBAL` to the null device, and the CRLF clone is built in
+isolation (`--no-checkout`, `core.attributesFile` the null device, a `* text` line in the clone's own `info/attributes`,
+then `checkout`). The assertion is unchanged (same tree hash across LF and CRLF checkouts, and the check that the
+checkout holds CRLF). See "FM2, pass 5".
+
 **Gates (this macOS machine unless named):**
 
 | Gate | Command | Result |
@@ -641,3 +654,348 @@ as a flake of that detach test on Windows, not explained; it is a follow-up for 
 **Exit.** No blocker; the three missed forms and the rename finding each fixed with a
 test and a plant; plants FM1-01 to FM1-51 caught. Nothing staged or committed. The staging list is
 `staging-fm1.txt` in the coordinator's scratch folder; pass 3 added no new path.
+
+### FM2, pass 1 (2026-12-27)
+
+Built on main at 6d7a4e9 (FM1, committed), uncommitted. The owner approved FM1 to FM4 and fast-tracked this
+repository on 2026-12-27. The pass gates on this macOS machine (`run-heavy`), with the plants on the Linux machine
+(`run-on-host --need linux --no-wsl`), one heavy run per host at a time.
+
+**Step 1, re-ground.** At 6d7a4e9: `internal/mutate/sites.go` lines 26 to 34 still hold the seven operator constants
+(F06). F09's citation of `classify`, `exec.go` lines 133 to 141, has moved with FM1: `classify` is lines 284 to 325
+at 6d7a4e9 (the precedence switch, build failure or no failed test first, then timeout, then killed, lines 316 to
+324), and its content is unchanged; F09's outcome stands. `main.go`'s `-select` refused `closure` until this phase,
+as FM1 recorded. No drift changes a row.
+
+**Red.** The Go tests were written against the new seams: with them over 6d7a4e9's runner in a scratch copy (`git
+archive HEAD`), `go test -run '^TestStagedRun$' ./internal/mutate` failed to build (`cfg.plan undefined`, `undefined:
+computePlan`, `cfg.deadline undefined`, `undefined: scaledTimeout`, `small.stageTimeout undefined`, ...). The new
+`test_mutate_equiv.py` over 6d7a4e9's scripts: 9 tests, 9 failures (no script).
+
+**Built, row by row, each with its test:**
+
+| Row | Built | Test |
+| :--- | :--- | :--- |
+| F01, F05, F06 | `closure.go` `computePlan`: one `go list -test -deps -json ./... <-pkgs> <-last>` per run; a test binary's main package (`p.test`) puts `p` in the closure of every package among its dependencies, test variants (`q [p.test]`) read as `q`; kept to the packages whose `Match` names a `-pkgs` pattern | `TestClosure` (closure of `a` is `a`, `b`, `c`; of the test-less `e` is `d`; of `f` empty; with `-pkgs ./a/... ./b/...` it is `a`, `b`; one `go list` for a run of three mutants) |
+| F02, F03, F04, F09, F10 | `stagesFor` (stage 1 the own package, 2 the rest but `-last`, 3 the `-last` packages; empty stages left out) and `runStages` (the first stage that kills, times out or does not build decides; survived needs every stage; no stage: survived, stage 0, no go test) | `TestStagedRun`, run 1 with `-last ./b`: kill in stage 1 (stages 2 and 3 never run, by markers and commands); kill only by `b` in stage 3; kill in stage 1 with `b`'s test hanging, which never runs (F10); invalid and timeout in stage 1; survivor through all three; `e` decided in stage 2; `f` survived, stage 0, no command. Run 2 with `-last ./a`: stage 1 empty, `a` last |
+| F11 | one deadline per mutant (`mutantContext`, a seam `cfg.deadline` for tests) spans every stage | `TestStagedRun`, run 3: the test ends the deadline made before the mutant's stage 1 as its stage 2 command is made; stage 2 is a timeout and stage 3 never starts; no clock decides |
+| F12 | `scaledTimeout` (10 times clean, clamped to floor and cap) and `stageTimeout` (the slowest package of a stage); the pre-flight records each test package's clean time from its `-json` pass events | `TestScaledTimeout`: the table at 2 and 20 minutes; floor 1 s and cap 5 s from the config; every stage command's `-timeout` against the report's clean times; a hanging test ends as timeout |
+| F13 (under closure) | the pre-flight runs the union of the chosen mutants' stages, nothing when it is empty | `TestSkip` (one pre-flight command), `TestStagedRun` |
+| F14 | the stage loop stops once the run's context ends | `TestRunAllInterrupted`, now three subtests: `module` (as before), `closure, between stages`, `closure, during a stage` |
+| F15 | `-skip` on the pre-flight and every stage command | `TestSkip` (new: see the deviation below) |
+| F21, F42, F10 (listing) | `scripts/mutate_equiv.py`: refuses (FAIL, nothing compared) a missing `--reference-commit`, a commit git cannot read, a candidate with no tree hash, or a hash that differs from the one recomputed at the commit from `git ls-tree -r`; then a FAIL for each reference kill the candidate does not keep; lists candidate kills where the reference timed out or did not build, and where it survived | `test_mutate_equiv.py` (9 cases); the candidate's hash in the tests is computed as the runner does, from `git ls-files -s` |
+
+**Decisions made inside the rows, for the owner to see** (none changes a row's outcome):
+
+* *The listing.* `./...` is always listed, so the closure is the module's and its intersection with `-pkgs` is an
+  explicit step (F05's plant breaks it). A site whose directory holds no listed package refuses the run, rather than
+  surviving with no test.
+* *The stage of a survivor* is the last stage run; `-select=module` keeps stage 0, as FM1 built.
+* *The report* gains `clean`, each test package's pre-flight seconds (MADR item 3: the pre-flight "records each
+  package's clean time"). A stage package with no clean time gets the cap.
+* *`-last` with `-select=module`* is refused.
+* *A mutant handed to a worker as the run's context ends* is not started (F14's note in the MADR): the hand-over and
+  the end can be ready at once, and the between-stages case would otherwise flake.
+* *Floor and cap in the fixtures* are 3 s and 6 s, not the 1 s and 5 s of F12's example: the fixture's tests take
+  milliseconds, and the larger floor keeps a loaded host from turning a passing stage into a timeout. The hang cases
+  end at 3 s.
+* *Fixtures.* `internal/mutate/testdata/staged` (packages `a` to `f`; `b` is the `-last` package, so `a`'s closure
+  is `a`, `b`, `c` as F01 states) and `testdata/interrupt` (`x`, `y`), each written with a `go.mod` into a new git
+  repository by the tests. Each fixture test leaves a marker in the directory `MUTATE_MARKERS` names, which the test's
+  command seam sets for a mutant's commands only, so the pre-flight's runs leave none.
+* *Plant FM2-04.* The row describes the test's case (a kill made a survivor in a copy of a log); the plant in
+  `testdata/plants.json` removes `mutate_equiv.py`'s lost-kill check, which that case catches.
+
+**Dated deviation (2026-12-27): `TestSkip` did not exist.** F15 named "`TestSkip` (existing), extended". No such test
+was in the tree; the module selection's `-skip` case is inside `TestRun`. `TestSkip` is new and covers
+`-select=closure`; F15 carries a dated correction. This corrects a fact and changes no decision.
+
+**Dated deviation (2026-12-27): plant FM1-01 re-anchored.** Its anchor named FM1's `preflight(ctx, cfg)` call,
+which now takes the chosen sites and returns the clean times; it now replaces that call with an empty result.
+
+**Dated deviation (2026-12-27): docs.** As in FM1, under the fleet docs ruling, `docs/architecture.md` gains
+`-select=closure` and `-last` in the runner's row, `mutate_equiv.py` in the scripts list and its gate row.
+
+**Step 7, the sharded evidence run: waits.** F46's record, dotfiles `0056-MADR-host-lock-for-detached-heavy-jobs.md`,
+is not built (`run-heavy --detached` does not exist), so step 7, the `-j` sweep and the wall-time measurement of step
+9 do not run.
+
+**Step 8, equivalence on an unsharded run: stopped for the owner.** Before launching the run, the reference was
+checked. F42 requires the reference tree proven equal to the candidate's by `--reference-commit`, and FM0's drift note
+names the final review-fix tree as the one the 919 re-run sites were decided on. That is not so. The final P2 commit,
+d3b21cc, differs in `.go` files from the tree the eight re-run reports (916 sites) ran on in two test files,
+`model/defaults_test.go` and `internal/parity/acp/acpload/merge_edges_test.go`, which gained the two tests that
+closed P2's three FAILs; the last 3 sites were re-run on a tree that differs from d3b21cc in the second of those files
+alone (`.go` files compared one by one, 169 each). No commit holds either tree, so `mutate_equiv.py` would compare the
+candidate at d3b21cc against results of other trees. The two trees differ only by added tests, which can add kills
+but not remove them, so a lost kill would still be real; but F42's proof would be false. The resolution is the
+owner's; the equivalence run has not started.
+
+**Follow-ups from FM1, not touched by this pass** (FM2 changed none of their files): (1) on the Windows laptop,
+`test_detached_driver_outlives_its_launcher_and_beats` flaked once; the likely cause is that the stand-in runner in
+`scripts/test_mutate_run_shard.py` (lines 52 to 56) catches only `ValueError` while reading `heartbeat.json`, and on
+Windows a read racing `os.replace` raises `PermissionError`: catch `(OSError, ValueError)`, and register the wait for
+the wrapper's exit with `addCleanup`. (2) `scripts/check_goos_tests.py` misses getters with parameters, method
+getters, multi-line composite literals and `build.Default.GOOS`; the review suggests a FAIL on any OS reference
+outside a test. (3) `scripts/mutate_merge.py`'s `read_json` reads a momentary Windows read failure as "not started", a
+misleading message.
+
+**Gates:**
+
+| Gate | Command | Host | Result |
+| :--- | :--- | :--- | :--- |
+| package tests | `go test -count=1 ./internal/mutate` (after the last edit) | this macOS machine | exit 0 (60 s) |
+| lint, three operating systems | `golangci-lint run ./internal/mutate/...`, plain, `GOOS=windows`, `CGO_ENABLED=0 GOOS=linux` | this macOS machine | first run 3 issues (a `strings.Cut` modernisation, two `strconv.Itoa`), fixed; then exit 0 each |
+| 32-bit cross-build | `make cross-check` | this macOS machine | exit 0 |
+| race | `GOMAXPROCS=2 go test -race -count=50 -timeout=7000s -run '^TestStagedRun$' ./internal/mutate`, then the same for `^TestRunAllInterrupted$`, each through `run-heavy` (floor 3 s and cap 6 s in the fixtures) | this macOS machine | status 0 (1,817 s); status 0 (159 s) |
+| plants | `python3 scripts/plants.py --phase FM2` through `run-on-host --need linux --no-wsl` | the Linux machine | 12 plants, 12 caught, 0 failed (remote status 0) |
+| plant FM1-01, re-anchored | `plants.py --phase FM1` over a file holding FM1-01 alone | this macOS machine | 1 caught |
+| pre-add | `make pre-add-check` through `run-heavy` | this macOS machine | status 0 (83 s): fmt, vet, lint `0 issues.`, `cross-check`, tidy, module, the scripts' 160 tests, ci-steps, records, markdownlint (22 files, 0 issues) |
+| records | `python3 scripts/check_records.py --check-all`; markdownlint; G-ident | this macOS machine | exit 0; exit 0; no host, account or real path in the changed files |
+
+**Not done in this pass, and why.** Steps 7 and 9 wait for F46; step 8 waits for the owner's ruling above. The Linux
+race repeat and the three-OS `ci-local` run belong to the pre-push host run.
+
+**Exit.** Not complete: F07, F08 and F21's run on real sites wait for step 8, and the wall time for step 7. Every
+other FM2 row, F01 to F06, F09 to F12, F14, F15, F21's script and F42, is tested red then green, and plants FM2-01 to
+FM2-12 are caught. Nothing staged or committed.
+
+### FM2, pass 2 (2026-12-27)
+
+Opened by the owner's ruling on pass 1's stop at step 8, verbatim: "One-way check vs d3b21cc (Recommended)". Uncommitted,
+on main at 6d7a4e9; no staging, no commit.
+
+**Records.** F42 carries a dated amendment (the two-file tree difference, the one-way rule, the owner quoted) and step 8
+carries the same note. `scripts/mutate_equiv.py` needed no new mode: it already fails on every lost reference kill and
+lists, without failing, every candidate kill the reference did not make;
+`test_a_lost_reference_kill_is_a_fail_naming_the_site` and `test_equal_trees_compare_and_keep_every_kill` pin both
+directions, and plant FM2-04 removes the lost-kill check. No script, test or plant changed in this pass.
+
+**Step 8, equivalence: launched, running.** The candidate is the new runner on a clean clone of this repository at
+d3b21cc (detached HEAD, no tracked change, so the runner's tree hash is d3b21cc's), the runner built from this tree. The
+site list is `-list` with the seven globs of the reference (`emit`, `load`, `model`, `output` and the three
+`internal/parity/acp` packages `acpemit`, `acpload`, `acpmodel`): 3,017 sites, set-equal to the 3,017 sites of the P2
+reference's merged split log (0 only in the list, 0 only in the log; without the globs the walk has 3,260 sites). Flags
+as the reference's, with the closure selection: `-select=closure -last ./internal/parity/cmd/paritygen -seed 1 -j 6
+-timeout 20m -dir . -skip "^TestGeneratedFilesUpToDate$" -files <the seven globs>`. One host (this macOS machine), one
+manifest of 8 chunks of at most 400 sites, driven by `mutate_run_shard.py drive`, started in its own session (it
+survives the launching process), with its heartbeat and per-chunk status files, so an interrupted run resumes by chunks.
+
+*Deviation, no host lock (recorded):* dotfiles `0056-MADR-host-lock-for-detached-heavy-jobs.md` is not built
+(`run-heavy --detached` does not exist), so the driver runs without its wrapping ticket and holds no run lock; the
+owner's instruction for this pass was to run it detached without the lock. It shares this machine's load with other
+queue users for its duration. Step 8's equivalence on an unsharded run does not wait for F46 (step 7's note), so this is
+not step 7: no `-j` sweep, no wall-time measurement against the 80-minute estimate (a sharded four-host figure).
+
+*Deviation 2026-12-27, the run moved to the Linux machine (owner: "Stop it, requeue on [the Linux machine] (Recommended)"):* the run
+above was launched directly on this macOS machine, outside the heavy-run queue, which broke the one-heavy-run-per-host
+rule (it competed with six queued jobs). It was stopped with SIGTERM to its process group after about 40 sites of chunk
+000 (no chunk finished); its logs are kept as evidence in `eq/shards/mac-stopped/`. It was relaunched on the Linux
+machine through `run-on-host --host <the Linux machine> --with-git --timeout 86400 --include .eqrun`, so that host's queue holds it
+(queued behind other jobs). Same candidate (the clean d3b21cc clone), same site list, same 8 chunks, same flags except
+`-j 4` instead of `-j 6` (the Linux machine has 4 CPUs) and a linux/amd64 build of the same runner source. The driver and
+manifest travel in an untracked, git-excluded `.eqrun/` directory of the clone, so the runner's tree hash is still
+d3b21cc's. Timeout 86,400 s, sized from about 90 s per surviving site over 3,017 sites at `-j 4` (about 19 h worst case).
+The run is not detached: a dropped ssh session could kill it, and a stop at the timeout leaves chunks resumable by
+`drive` (done chunks skip). Logs: `eq/linux-run.log` (run-on-host output); per-chunk logs and status land on the Linux
+machine in the run's work root under `.eqrun/shards/mac/`. Merge and equivalence steps below are unchanged and run
+locally after the chunk files are fetched back.
+
+**To finish when every chunk is `done`:** `mutate_merge.py --manifest <shards>/manifest.json --list <site list>
+--out-log <merged log> --out-report <merged report>`, then `mutate_equiv.py --reference <the P2 re-run's merged split
+log, 3,017 sites> --candidate <merged log> --reference-commit d3b21cc9f92170a1296fcae7f65c3ed76753b9d37c479bd9cb8de4ead710361c
+--report <equiv report>`. Any lost reference kill is F22: re-run the site with `-select=module -j 1`; a site that kills
+again is a blocker for the owner. Extra candidate kills are listed with the two-file difference as their reason.
+
+**Step 7 (F46): waits** for dotfiles 0056's host lock to be built; the sharded evidence run, the `-j` sweep and the
+wall-time measurement of step 9 do not run.
+
+**Exit.** Not complete: the equivalence result is pending the run above; steps 7 and 9 wait for F46. Nothing staged or
+committed; pass 1's staging list holds every path of this pass (the two records only).
+
+### FM2, pass 3 (2026-12-28)
+
+Opened by the owner's ruling on the stopped equivalence run, verbatim: "only run chunk 8, then aggregate the results, not a
+complete new run. this is exhausting." Uncommitted, on main; no staging, no commit, no new mutation run.
+
+**The two failed attempts on the Linux machine (recorded).** (1) The first relaunch failed at once: the shipped `.eqrun`
+driver imports `mutate_parity.py`, which was not among the files copied, so no chunk ran. (2) The relaunch with it
+copied ran, but seven of the eight chunks stopped partway on the runner's own free-space guard (`mutate: stopped: free
+space ... below -min-free 5368709120 bytes`; the volume holding the Go cache was at about 15 GiB free of 100 and the run's
+builds took the rest). Chunk 007 (index 7, 217 sites) finished (`done`, exit 0, its report JSON kept); chunks 000 to 006
+stopped after 184, 128, 162, 359, 273, 195 and 287 sites of 400.
+
+**Method (owner's ruling read as: no new run).** A scratch adapter in Python (standard library only, outside the tree;
+`scripts/mutate_equiv.py` and `mutate_parity.py` are unchanged and imported) reads the progress lines
+(`[i/N] file:line:col op orig -> repl: outcome (Ns)`) of every chunk log: the complete chunk 007, and the per-site lines
+the partial chunks 000 to 006 recorded. A line is written only when its site is decided, so each line is a whole
+result. The last 4 lines of each stopped chunk (4 is `-j`) are discarded: those sites were in flight when the guard
+stopped the chunk, and the first computation without that rule (all 1,805 sites) showed why: 13 of its 14 lost kills
+were `invalid` results in exactly those tails (0.0 s to 3.4 s, or a build that failed as the disk filled). The earlier
+stopped run on the macOS machine (40 sites of chunk 000 at `-j 6`, same candidate commit and flags) overlaps the Linux
+run's chunk 000 on all 40 sites; the Linux result is used, and 5 sites disagree (all in `emit/defaults.go`, Linux killed
+or survived, macOS `invalid`: the macOS run was stopped by SIGTERM, so those are in-flight results and are not used).
+Every log carries tree `596cfca1...ea90`; `mutate_equiv.py`'s own `prove_same_tree` accepts it against the reference
+commit d3b21cc (F42). The reference is the P2 re-run's merged split log, 3,017 sites, restricted to the covered sites;
+the comparison is `mutate_equiv.compare`, one-way as ruled.
+
+**Result: not a pass; one lost kill to triage.**
+
+| Item | Count |
+| --- | --- |
+| Covered sites (reference sites with a usable candidate result) | 1,777 of 3,017 (chunk 007 217; partial chunks 1,560; none outside the reference's sites) |
+| Unchecked reference sites | 1,240 (3,017 minus 1,777) |
+| Reference kills among the covered | 1,519; kept 1,518 |
+| Lost kills | 1: `internal/parity/acp/acpemit/gates.go:333:17 true-false false -> true`, reference killed, candidate `timeout` (127.8 s; chunk 001, line 42 of the log, mid-chunk, not a tail site) |
+| Extra kills | 23 listed: 7 where the reference survived (`model/validate.go` 478:34, 486:26, 488:69, 488:96, 491:12; `output/check.go` 147:12; `output/write.go` 169:9) and 16 where the reference timed out (`acpmodel/gates.go` 7 sites, `load/load.go` 311:68, `model/validate.go` 8 sites). Reason recorded: the two test files `model/defaults_test.go` and `internal/parity/acp/acpload/merge_edges_test.go` differ between the reference's tree and d3b21cc |
+| Candidate errors (`invalid` results among the covered) | 23 (the reference had 23 `invalid` among the same sites), 5 candidate `timeout`s (the reference 24) |
+
+The one lost kill is a timeout at the floor-scaled limit while the Linux machine's disk and CPU were loaded; the
+reference killed the site. Whether it is a load failure or a real loss is F22's question, which needs one re-run of that
+site with `-select=module -j 1` on a quiet host. That is a new mutation run (one site, not a chunk), so it was not run:
+**the owner decides** (resolutions below). The 1,240 unchecked sites (chunks 000 to 006 beyond their partial results)
+stay unchecked by the owner's ruling; the equivalence is therefore evidenced for 59% of the sites and not proven for the
+rest.
+
+*Resolutions to put to the owner:* (a) re-run the one site under F22 (cheapest, one site; recommended); (b) accept
+the timeout as a load failure on the record with no re-run (no cost; the claim stays unproven); (c) run the 1,240
+remaining sites on a host with disk (about 5 hours; the owner declined this).
+
+Evidence (scratch): `eq/pass3/partial_equiv.py` and `eq/pass3/report.json` under the session scratchpad; the logs in
+`eq/linux-shards-run2/` and `eq/shards/mac-stopped/`.
+
+**F22 triage (2026-12-28, dated line).** Re-run of the one site alone on this macOS machine, via `run-heavy`:
+`eq/mutate -dir eq/tree -only internal/parity/acp/acpemit/gates.go:333:17 -select module -j 1 -timeout 20m -o eq/f22-gates-333-17.json`
+(clone at d3b21cc, same runner binary as the eq run). Outcome: `timeout` at the full 20m cap (1206.6 s), not killed.
+It hit the full cap, not the 127.8 s seen in the eq run, so the eq timeout is not reproduced as a short load failure;
+the site stays a lost kill (unproven) until a kill is shown.
+
+**Verdict (2026-12-28, owner).** The owner ruled on the F22 result, verbatim: "Record as env crash; FM2 passes (Recommended)".
+
+* The site `internal/parity/acp/acpemit/gates.go:333:17 true-false false -> true` is recorded as an environment crash,
+  not as a lost kill, under F22's environment branch. Evidence: the reference's only kill of this site (`killed
+  (544.1s)`, with no failing test) comes from the 2026-12-24 split run at `-j 20` on a Windows host
+  (`schemagen-combine/mutate-520342899.json`, the only one of its 931 kills with no `failed` field). The shared
+  `classify` (`exec.go` lines 363 to 403, byte-identical to the old runner's lines 101 to 141) ~~counts a nonzero exit
+  with no failing test and no timeout panic as killed~~ *(corrected 2026-12-28, FM2 pass 4: a nonzero exit with no
+  `fail` event at all is already `invalid`, the `built || !failed` case; a crash counts as killed only when go test
+  reports a package-level `fail` event with no test named, the `fail` case that sets `failed` without adding to
+  `r.Failed`, `exec.go` lines 385 to 396 before pass 4 and 420 to 431 after)*, so that kill was an out-of-memory crash
+  of the test binary that go test reported as a failed package.
+  The mutant sets `inner.Items = true`, so `nestedGate` (`gates.go` lines 324 to 334) recurses without end while
+  memory grows quadratically (12,228 MiB RSS after 28 s on this macOS machine). No test can kill this mutant: it
+  ends by timeout or by a crash. The F22 re-run's 20-minute timeout above is consistent with that.
+* Therefore the one-way check on the 1,777 covered sites has **0 lost kills**, and FM2's equivalence step **passes**
+  on the covered set.
+* 1,240 reference sites remain unchecked, by the owner's earlier ruling. Equivalence is evidenced for 59 % of the
+  sites and is not proven for the rest.
+* The "Exit" below is superseded for the lost kill by this verdict; its unchecked-sites statement stands.
+* **Follow-up (2026-12-28):** `classify` should report a package-level `fail` event with no failing test named and
+  no timeout (a crashed test binary) as `crashed`, not `killed` (`exec.go`, the `fail` case). ~~A nonzero exit with no
+  failing test and no timeout~~ *(corrected 2026-12-28, FM2 pass 4: that case is already `invalid`)*. Not built under
+  this verdict; it changes the runner's outcome set and needs its own row.
+
+**Exit.** Not complete: 1 lost kill awaits F22 triage and 1,240 sites stay unchecked. Nothing staged or committed; the
+staging list is unchanged (the two records and the pass 1 paths).
+
+### FM2, pass 4 (2026-12-28)
+
+Opened by the owner's ruling on the code review's Important finding, verbatim: "Pass 4: add a build stage
+(Recommended)". Uncommitted, on main; nothing staged or committed.
+
+* **Stage 0 (F04, amended in the MADR the same day).** `closure.go` records, per package, the packages go test compiles
+  and no test binary of the closure does (`plan.build`, from `go list`'s `TestGoFiles` and `XTestGoFiles`); `exec.go`
+  `buildStage` runs `go build -overlay` over them before stage 1 under the mutant's one deadline. Fixture packages `g`
+  (test-less, compile-breaking mutant) and `h` (test-less importer of `g`) added to `testdata/staged`. `TestBuildStage`:
+  `g`'s broken mutant is `invalid`, stage 0, no go test run; `g`'s compiling mutant is `survived`, stage 0, after the
+  build of `g` and `h`; `f` is built alone; held packages have no build. `TestClosure` asserts the build targets
+  under two `-pkgs` settings. Plant FM2-13 skips the stage and the broken mutant reads `survived`.
+* **Worker guard (minor).** The worker loop moved out of `runAll` into `worker(ctx, next, start)` with no behaviour
+  change, so `TestWorkerSkipsAfterEnd` can hand it a channel that already holds mutants with the context ended:
+  neither interrupt test can force the dispatcher's two ready cases. Plant FM2-14 removes the guard.
+* **`mutate_equiv.py` (minor).** Prints `extra kill (F22): <site> candidate killed, reference survived` for each extra
+  kill; `test_equal_trees_compare_and_keep_every_kill` asserts the line.
+* **Correction.** The pass 3 verdict's `classify` wording is struck and corrected above (a nonzero exit with no `fail`
+  event is `invalid`; a crash is killed only through a package-level `fail` event naming no test).
+* Plants FM2-09 and FM2-13 each had a defect found by the first Windows plant run (FM2-09's anchor line changed with
+  the `runStages` signature; FM2-13's `if false {` left `path` unused); both fixed and re-run alone on this macOS
+  machine, caught.
+
+**Gates (host: the Windows laptop, native, no WSL).**
+
+| Gate | Result |
+| :--- | :--- |
+| `go test ./internal/mutate` | all pass but `TestTreeHash` (an FM1 test, not touched): "the autocrlf checkout of h.go has no CRLF"; fails again alone there, passes on this macOS machine. See blocker |
+| `make test-scripts PYTHON=python` | pass |
+| `make cross-check` | pass |
+| golangci-lint, GOOS windows, linux, darwin | 0 issues each |
+| `-race -count=50 GOMAXPROCS=2 -timeout 60m` of `TestBuildStage` and `TestWorkerSkipsAfterEnd` | ok (1,675 s) |
+| `plants.py --phase FM2` | 14 plants; 12 caught first run, FM2-09 and FM2-13 fixed and caught on re-run (2 of 2) |
+| `check_records.py --check-all`, markdownlint | pass |
+
+**Blocker (not fixed; the same step failed twice).** `TestTreeHash` fails on the Windows laptop only: `git clone -c
+core.autocrlf=true` leaves no CRLF in the checkout there (the host's global config sets `core.autocrlf=false`, its
+system config `true`). It is in the FM1 test, unrelated to pass 4; a decision is needed before the three-host run.
+*(Resolved 2026-12-28 in FM2 pass 5, below.)*
+
+### FM2, pass 5 (2026-12-28)
+
+Opened by the owner's ruling on pass 4's blocker, verbatim: "Pass 5: fix the test setup (Recommended)". Uncommitted, on
+main; nothing staged or committed. Only `internal/mutate/mutate_test.go` and this record changed.
+
+* **Cause (probe on the Windows laptop).** The host's global git config sets `core.autocrlf=false`, `core.eol=lf` and
+  `core.attributesfile` naming a user-global attributes file whose rule is `* text=auto eol=lf`; its system config sets
+  `core.autocrlf=true`. A `-c core.autocrlf=true` on the clone cannot beat an `eol=lf` attribute, so the checkout stayed
+  LF. The test's helper `gitRun` already hid the system config (`GIT_CONFIG_NOSYSTEM=1`) and left the rest of the host in.
+* **Fix.** `gitRun` also sets `GIT_CONFIG_GLOBAL` to the null device, on the command only. The CRLF clone is built in
+  isolation: `clone --no-checkout -c core.autocrlf=true -c core.attributesFile=<null device>`, a `* text` line written to
+  the clone's `.git/info/attributes` (which outranks every global attributes file), then `checkout main`. The assertions
+  are unchanged: the checkout of `h.go` holds CRLF, and the tree hash of the CRLF checkout equals the LF one and the
+  `git ls-tree` recomputation.
+* **Plants (scratch copy of the tree, this macOS machine, with `XDG_CONFIG_HOME` pointing at a global attributes file
+  `* -text`).** (a) the clone's `core.autocrlf` set to `false`: `TestTreeHash` fails, "the autocrlf checkout of h.go
+  has no CRLF"; (b) the isolation removed (no `info/attributes` text rule, no `core.attributesFile` override): the same
+  failure, reproducing the Windows laptop's symptom on this machine; the fixed test passes under that same hostile
+  attributes file.
+
+**Gates.**
+
+| Gate | Host | Result |
+| :--- | :--- | :--- |
+| `go test ./internal/mutate` | Windows laptop, native | exit 0 (289 s), `TestTreeHash` included |
+| `go test ./internal/mutate` | this macOS machine | exit 0 |
+| `plants.py --phase FM2` | Windows laptop, native | 14 plants, 14 caught |
+| `make pre-add-check` | this macOS machine | exit 0 |
+
+**Exit.** No blocker. No new path (the staging list is unchanged).
+
+### FM2, pass 6 (2026-12-28)
+
+Opened by the owner's ruling on the code review of passes 4 and 5, verbatim: "Pass 6: test both, fix minor
+(Recommended)". Uncommitted, on main; nothing staged or committed.
+
+* **Finding 1 (Important), tested.** F04's "a deadline that ends the build is `timeout`" and "the build runs under the
+  mutant's one deadline (F11)" had no test. `stageRecorder` gains `onBuild`, called when a mutant's `go build` is made
+  (event-ordered, no clock); `TestBuildStage` fires the mutant's deadline through the `deadlines` seam there and requires
+  `timeout`, stage 0, no error text and no go test run. Plants FM2-15 (timeout case deleted) and FM2-16 (build under
+  `context.WithoutCancel(ctx)`) are each caught by `TestBuildStage`.
+* **Finding 2 (Minor), fixed.** `preflightBuild` (exec.go) builds, unmutated, the stage-0 targets of the chosen mutants
+  before the test pre-flight, and a failure refuses the run as F13 does (MADR F13 amended). `TestPreflightBuilds` adds a
+  test-less package that imports `f` and does not compile, and requires a pre-flight refusal naming it, no progress line
+  and no report. Plant FM2-17 ignores the build's failure.
+* **Finding 3 (gap), closed.** `g.Size` (`const Size = 4 + 1`, mutant `4 - 1`) compiles in `g`; `h` declares an array of
+  length `g.Size - 4`, which does not compile at 3. `TestBuildStage` requires that mutant `invalid`, stage 0, builds of `g`
+  and `h`, no go test run. Plant FM2-18 leaves the importers out of the build targets, and the mutant reads `survived`.
+* **Fixture.** `g.go` and `h.go` changed (the new constant is appended, so no existing site moved). No new path.
+
+**Gates.**
+
+| Gate | Host | Result |
+| :--- | :--- | :--- |
+| `go test ./internal/mutate` | this macOS machine | exit 0 (62 s) |
+| `go test ./internal/mutate` | Windows laptop, native | exit 0 (303 s) |
+| `-race -count=50 GOMAXPROCS=2` of `TestBuildStage`, `TestPreflightBuilds` | Linux machine | exit 0 (776 s; the first run hit go test's default 10 minute limit while still progressing, rerun with `-timeout=60m`) |
+| `plants.py --phase FM2` | Windows laptop, native | 18 plants, 18 caught |
+| `make pre-add-check` | this macOS machine | exit 0 |
+
+**Exit.** No blocker. No new path (the staging list is unchanged).

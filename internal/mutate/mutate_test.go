@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -327,6 +328,12 @@ func TestReady(t *testing.T) {
 // is for an event: the mutant's test connecting, and runAll returning. No
 // wall-clock deadline decides the case; the go test timeout only guards a
 // hang (0001-PLAN, P2 review fix pass, ruling 4).
+//
+// Under -select=closure (row F14 of 0003-MADR-fast-mutation-runs.md) it
+// requires the same of a mutant blocked in its first stage, and, when the run
+// ends just as a mutant's second stage is made, that stage's tests never run.
+// The case between stages runs first: a stage loop that ignores the context
+// fails it, and the case during a stage, which would then hang, is not run.
 func TestRunAllInterrupted(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs go test for a mutant")
@@ -335,6 +342,17 @@ func TestRunAllInterrupted(t *testing.T) {
 		t.Fatalf("the go command is needed: %v", err)
 	}
 	t.Parallel()
+	if !t.Run("module", runAllInterruptedModule) {
+		return
+	}
+	if !t.Run("closure, between stages", runAllInterruptedBetweenStages) {
+		return
+	}
+	t.Run("closure, during a stage", runAllInterruptedDuringStage)
+}
+
+// runAllInterruptedModule is TestRunAllInterrupted under -select=module.
+func runAllInterruptedModule(t *testing.T) {
 	dir, work := t.TempDir(), t.TempDir()
 	for name, body := range blockFiles {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
@@ -403,6 +421,118 @@ func TestRunAllInterrupted(t *testing.T) {
 	}
 }
 
+// Sites of the interrupt fixture, testdata/interrupt: Ready's mutant blocks
+// x's test; Zero's passes it, so its mutant goes on to stage 2, y's tests.
+const (
+	siteReady = "x/x.go:6:35"
+	siteZero  = "x/x.go:9:34"
+)
+
+// interruptRun returns a -select=closure config over the interrupt fixture,
+// its plan computed, and the mutant at the site at, twice: the second is the
+// one that must not start.
+func interruptRun(t *testing.T, at string) (config, []site, map[string][]byte) {
+	t.Helper()
+	dir := fixtureModule(t, "interrupt", "example.com/i")
+	src, err := os.ReadFile(filepath.Join(dir, "x", "x.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := sites("x/x.go", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chosen, err := pick(all, at)
+	if err != nil || len(chosen) != 1 {
+		t.Fatalf("pick %s = %v, %v", at, chosen, err)
+	}
+	cfg := config{dir: dir, pkgs: "./...", sel: selClosure, timeout: "24h", floor: "24h", jobs: 1}
+	if err := cfg.resolve(); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.plan, err = computePlan(t.Context(), cfg, chosen); err != nil {
+		t.Fatal(err)
+	}
+	return cfg, []site{chosen[0], chosen[0]}, map[string][]byte{"x/x.go": src}
+}
+
+// runAllInterruptedBetweenStages ends the run as the first mutant's stage 2
+// command is made, through the command seam, and requires that stage's tests
+// never to run, runAll to return the context's cause, and the second mutant
+// not to start (row F14).
+func runAllInterruptedBetweenStages(t *testing.T) {
+	cfg, chosen, srcs := interruptRun(t, siteZero)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	rec := &stageRecorder{dir: cfg.dir, markers: t.TempDir()}
+	rec.onStage = func(_ string, pkgs []string) {
+		if slices.Contains(pkgs, "example.com/i/y") {
+			cancel()
+		}
+	}
+	cfg.command = rec.command
+	out, err := runAll(ctx, cfg, t.TempDir(), chosen, srcs)
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("runAll = %v, want the context's cause", err)
+	}
+	if got := rec.markersOf(t, 0); slices.Contains(got, "y") {
+		t.Errorf("stage 2's tests ran after the run ended: markers %v", got)
+	}
+	if out[1].File != "" {
+		t.Errorf("the second mutant ran after the context ended: %+v", out[1])
+	}
+}
+
+// runAllInterruptedDuringStage is the module case under -select=closure: the
+// run ends while the mutant's stage 1 test blocks, and runAll returns without
+// waiting for that test (row F14).
+func runAllInterruptedDuringStage(t *testing.T) {
+	cfg, chosen, srcs := interruptRun(t, siteReady)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	if err := os.WriteFile(filepath.Join(cfg.dir, "addr"), []byte(ln.Addr().String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	connected := make(chan net.Conn, 1)
+	go func() {
+		if c, err := ln.Accept(); err == nil {
+			connected <- c
+		}
+	}()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan []result, 1)
+	ended := make(chan error, 1)
+	go func() {
+		out, err := runAll(ctx, cfg, t.TempDir(), chosen, srcs)
+		ended <- err
+		done <- out
+	}()
+	var conn net.Conn
+	select {
+	case conn = <-connected:
+	case out := <-done:
+		t.Fatalf("runAll returned before the mutant's test started: %+v", out)
+	}
+	cancel()
+	out := <-done
+	if err := conn.Close(); err != nil {
+		t.Error(err)
+	}
+	if err := <-ended; !errors.Is(err, context.Canceled) {
+		t.Errorf("runAll = %v, want the context's cause", err)
+	}
+	if out[0].Outcome == timedOut {
+		t.Errorf("the first mutant ended on its deadline, not on cancellation: %+v", out[0])
+	}
+	if out[1].File != "" {
+		t.Errorf("the second mutant ran after the context ended: %+v", out[1])
+	}
+}
+
 // needGo skips a short run and fails without the go command.
 func needGo(t *testing.T) {
 	t.Helper()
@@ -453,6 +583,19 @@ func (r *recorder) command(ctx context.Context, name string, args ...string) *ex
 	r.calls = append(r.calls, append([]string{name}, args...))
 	r.mu.Unlock()
 	return exec.CommandContext(ctx, name, args...)
+}
+
+// goBuilds returns the recorded go build commands.
+func (r *recorder) goBuilds() [][]string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out [][]string
+	for _, c := range r.calls {
+		if len(c) > 1 && c[0] == "go" && c[1] == "build" {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // goTests returns the recorded go test commands.
@@ -585,7 +728,8 @@ func gitRun(t *testing.T, dir, stdin string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-c", "core.hooksPath=" + os.DevNull, "-C", dir}, args...)...)
 	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=fixture", "GIT_AUTHOR_EMAIL=fixture@example.invalid",
-		"GIT_COMMITTER_NAME=fixture", "GIT_COMMITTER_EMAIL=fixture@example.invalid", "GIT_CONFIG_NOSYSTEM=1")
+		"GIT_COMMITTER_NAME=fixture", "GIT_COMMITTER_EMAIL=fixture@example.invalid", "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL="+os.DevNull)
 	cmd.Stdin = strings.NewReader(stdin)
 	b, err := cmd.Output()
 	if err != nil {
@@ -730,7 +874,16 @@ func TestTreeHash(t *testing.T) {
 	// A checkout with CRLF line endings, as a Windows host makes, has other
 	// file contents and the same blobs, so the same hash.
 	crlf := filepath.Join(t.TempDir(), "crlf")
-	gitRun(t, a, "", "clone", "--quiet", "-c", "core.autocrlf=true", a, crlf)
+	// The checkout is built here and not left to the host: gitRun hides the
+	// host's system and global config, and the clone's own info/attributes
+	// (which outranks any global attributes file) marks every path as text, so
+	// core.autocrlf=true converts to CRLF whatever the host sets.
+	gitRun(t, a, "", "clone", "--quiet", "--no-checkout", "-c", "core.autocrlf=true",
+		"-c", "core.attributesFile="+os.DevNull, a, crlf)
+	if err := os.WriteFile(filepath.Join(crlf, ".git", "info", "attributes"), []byte("* text\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, crlf, "", "checkout", "--quiet", "main")
 	if b, err := os.ReadFile(filepath.Join(crlf, "h.go")); err != nil || !strings.Contains(string(b), "\r\n") {
 		t.Fatalf("the autocrlf checkout of h.go has no CRLF (%v); the case would prove nothing", err)
 	}
@@ -984,5 +1137,676 @@ func TestMinFreeStops(t *testing.T) {
 	}
 	if _, err := os.Stat(out); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("run wrote a report after stopping on free space: %v", err)
+	}
+}
+
+// fixtureModule writes the fixture module testdata/<name>, with a go.mod of
+// module path mod, into a new git repository (row F17) and returns its
+// directory, symbolic links resolved, so the go command and the overlay name
+// the same paths.
+func fixtureModule(t *testing.T, name, mod string) string {
+	t.Helper()
+	files := map[string]string{"go.mod": "module " + mod + "\n\ngo 1.27.5\n"}
+	root := filepath.Join("testdata", name)
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, p)
+		files[filepath.ToSlash(rel)] = string(b)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := filepath.EvalSymlinks(writeModule(t, files))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// stageRecorder is a command seam for -select=closure runs. It records every
+// command; it gives each go test command of a mutant (one with an -overlay)
+// MUTATE_MARKERS, a directory of its own named by the mutant's place in the
+// run, where the fixture's tests leave a file per package that ran; and it
+// calls onStage, when set, with the overlay and the packages of each such
+// command, once the command is made and before it starts. onBuild is the same
+// for each go build with an -overlay, the stage 0 build of a mutant; it
+// receives the overlay.
+type stageRecorder struct {
+	recorder
+	dir, markers string
+	onStage      func(overlay string, pkgs []string)
+	onBuild      func(overlay string)
+}
+
+func (s *stageRecorder) command(ctx context.Context, name string, args ...string) *exec.Cmd {
+	cmd := s.recorder.command(ctx, name, args...)
+	ov := overlayOf(args)
+	if ov == "" {
+		return cmd
+	}
+	m := filepath.Join(s.markers, strings.TrimSuffix(filepath.Base(ov), ".json"))
+	if err := os.MkdirAll(m, 0o750); err != nil {
+		panic(err)
+	}
+	cmd.Env = append(os.Environ(), "PWD="+s.dir, "MUTATE_MARKERS="+m)
+	if s.onStage != nil {
+		s.onStage(ov, pkgsOf(args))
+	}
+	if s.onBuild != nil && len(args) > 0 && args[0] == "build" {
+		s.onBuild(ov)
+	}
+	return cmd
+}
+
+// markersOf returns the packages whose tests ran for the mutant at place i.
+func (s *stageRecorder) markersOf(t *testing.T, i int) []string {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(s.markers, strconv.Itoa(i)))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, e := range entries {
+		out = append(out, e.Name())
+	}
+	return out
+}
+
+// stagesOf returns the packages of each go test command the mutant at place
+// i ran, in order, and the -timeout and -skip flag of each.
+func (s *stageRecorder) stagesOf(i int) (pkgs [][]string, flags [][2]string) {
+	for _, c := range s.goTests() {
+		ov := overlayOf(c)
+		if ov == "" || strings.TrimSuffix(filepath.Base(ov), ".json") != strconv.Itoa(i) {
+			continue
+		}
+		pkgs = append(pkgs, pkgsOf(c))
+		flags = append(flags, [2]string{flagOf(c, "-timeout="), flagOf(c, "-skip=")})
+	}
+	return pkgs, flags
+}
+
+// overlayOf returns the -overlay file of a go command's arguments, or "".
+func overlayOf(args []string) string {
+	return flagOf(args, "-overlay=")
+}
+
+// flagOf returns the value of the argument that starts with prefix, or "".
+func flagOf(args []string, prefix string) string {
+	for _, a := range args {
+		if v, ok := strings.CutPrefix(a, prefix); ok {
+			return v
+		}
+	}
+	return ""
+}
+
+// pkgsOf returns the packages of a go test command's arguments: those after
+// "test" that are not flags.
+func pkgsOf(args []string) []string {
+	var out []string
+	for i, a := range args {
+		if a == "test" {
+			for _, p := range args[i+1:] {
+				if !strings.HasPrefix(p, "-") {
+					out = append(out, p)
+				}
+			}
+			break
+		}
+	}
+	return out
+}
+
+// The sites of the staged-run fixture, testdata/staged; a/a.go's comments
+// say which stage decides each.
+const (
+	sitePos   = "a/a.go:9:33"  // killed in stage 1
+	siteLimit = "a/a.go:13:35" // killed only by b, the -last package: stage 3
+	siteNext  = "a/a.go:18:33" // killed in stage 1; b's test would hang
+	siteSpin  = "a/a.go:24:9"  // hangs a's own test: timeout in stage 1
+	siteClamp = "a/a.go:36:3"  // does not compile: invalid in stage 1
+	siteEven  = "a/a.go:43:36" // survives every stage
+	siteNeg   = "e/e.go:6:33"  // e has no tests: killed by d in stage 2
+	siteZeroF = "f/f.go:6:34"  // no test binary holds f: survived, stage 0
+	siteBreak = "g/g.go:13:3"  // g is test-less and held by no test binary: does not compile, invalid, stage 0
+	siteNextG = "g/g.go:20:33" // compiles: survived, stage 0, after the build of g and h
+	siteSize  = "g/g.go:24:16" // compiles in g and breaks only h, its importer: invalid, stage 0
+)
+
+// The staged fixture's packages.
+const (
+	pkgA = "example.com/s/a"
+	pkgB = "example.com/s/b"
+	pkgC = "example.com/s/c"
+	pkgD = "example.com/s/d"
+	pkgE = "example.com/s/e"
+	pkgF = "example.com/s/f"
+	pkgG = "example.com/s/g"
+	pkgH = "example.com/s/h"
+)
+
+// stagedConfig returns a -select=closure config over the staged fixture with
+// the small floor and cap of row F12 (owner ruling 2026-12-27, case 6): 3 s and
+// 6 s, far above the fixture's tests, which take milliseconds.
+func stagedConfig(dir, last, only string) config {
+	return config{dir: dir, files: "a/a.go,e/e.go,f/f.go,g/g.go", pkgs: "./...", sel: selClosure, last: last,
+		timeout: "6s", floor: "3s", jobs: 1, only: only}
+}
+
+// TestClosure requires the closure of a package to be the test packages whose
+// test binary depends on it, an external test's import included (row F01),
+// kept to the packages -pkgs names (row F05), and computed by one go list per
+// run (row F06).
+func TestClosure(t *testing.T) {
+	needGo(t)
+	t.Parallel()
+	ctx := t.Context()
+	dir := fixtureModule(t, "staged", "example.com/s")
+	for _, c := range []struct {
+		pkgs  string
+		want  map[string][]string
+		build map[string][]string // the packages stage 0 builds (row F04)
+	}{
+		{"./...", map[string][]string{pkgA: {pkgA, pkgB, pkgC}, pkgB: {pkgB, pkgC}, pkgE: {pkgD}, pkgF: nil},
+			map[string][]string{pkgA: nil, pkgE: nil, pkgF: {pkgF}, pkgG: {pkgG, pkgH}, pkgH: {pkgH}}},
+		{"./a/... ./b/...", map[string][]string{pkgA: {pkgA, pkgB}, pkgB: {pkgB}, pkgE: nil},
+			map[string][]string{pkgA: nil, pkgF: nil, pkgG: nil}},
+	} {
+		cfg := config{dir: dir, pkgs: c.pkgs, sel: selClosure, last: "./b", timeout: "6s", floor: "3s"}
+		if err := cfg.resolve(); err != nil {
+			t.Fatal(err)
+		}
+		p, err := computePlan(ctx, cfg, nil)
+		if err != nil {
+			t.Fatalf("-pkgs %s: %v", c.pkgs, err)
+		}
+		for pkg, want := range c.want {
+			if got := p.closure[pkg]; !slices.Equal(got, want) {
+				t.Errorf("-pkgs %s: the closure of %s is %v, want %v", c.pkgs, pkg, got, want)
+			}
+		}
+		for pkg, want := range c.build {
+			if got := p.build[pkg]; !slices.Equal(got, want) {
+				t.Errorf("-pkgs %s: stage 0 builds %v for %s, want %v", c.pkgs, got, pkg, want)
+			}
+		}
+		if !p.last[pkgB] || p.last[pkgA] {
+			t.Errorf("-pkgs %s: -last ./b names %v", c.pkgs, p.last)
+		}
+	}
+	rec := &recorder{}
+	cfg := stagedConfig(dir, "./b", sitePos+","+siteEven+","+siteNeg)
+	cfg.command = rec.command
+	rep := stagedRun(t, cfg)
+	var got []string
+	for _, r := range rep.Mutants {
+		got = append(got, fmt.Sprintf("%s:%d:%d %s", r.File, r.Line, r.Column, r.Outcome))
+	}
+	if want := []string{sitePos + " killed", siteEven + " survived", siteNeg + " killed"}; !slices.Equal(got, want) {
+		t.Errorf("mutants %v, want %v", got, want)
+	}
+	var lists int
+	for _, c := range rec.calls {
+		if len(c) > 1 && c[0] == "go" && c[1] == "list" {
+			lists++
+		}
+	}
+	if lists != 1 {
+		t.Errorf("%d go list commands for a run of three mutants, want one: %v", lists, rec.calls)
+	}
+}
+
+// firedContext is a mutant deadline the test ends itself: once fired, its
+// Err is context.DeadlineExceeded, as an expired deadline's is, so no clock
+// decides the case (row F11, owner ruling 2026-12-27, case 6).
+type firedContext struct {
+	context.Context
+	cancel context.CancelFunc
+	fired  atomic.Bool
+}
+
+func (c *firedContext) Err() error {
+	if c.fired.Load() {
+		return context.DeadlineExceeded
+	}
+	return c.Context.Err()
+}
+
+func (c *firedContext) fire() {
+	c.fired.Store(true)
+	c.cancel()
+}
+
+// deadlines is a deadline seam that hands out firedContexts and keeps them in
+// order.
+type deadlines struct {
+	mu  sync.Mutex
+	all []*firedContext
+}
+
+func (d *deadlines) next(ctx context.Context) (context.Context, context.CancelFunc) {
+	inner, cancel := context.WithCancel(ctx)
+	c := &firedContext{Context: inner, cancel: cancel}
+	d.mu.Lock()
+	d.all = append(d.all, c)
+	d.mu.Unlock()
+	return c, cancel
+}
+
+func (d *deadlines) snapshot() []*firedContext {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Clone(d.all)
+}
+
+// stagedWant is the expected result of one mutant of TestStagedRun.
+type stagedWant struct {
+	site    string
+	outcome string
+	stage   int
+	failed  []string
+	stages  [][]string // the packages of each go test command, in order
+	markers []string   // the packages whose tests ran
+}
+
+// TestStagedRun runs mutants of the staged fixture under -select=closure and
+// requires each outcome, the stage that decided it, the go test command of
+// each stage, and the tests that ran, seen through the markers the fixture's
+// tests leave (rows F02 to F04 and F09 to F11):
+//
+//   - a kill in stage 1 ends the mutant: stages 2 and 3 never run;
+//   - a mutant killed only by the -last package is decided in stage 3;
+//   - a kill in stage 1 counts as killed though the -last package's test
+//     would hang, and that test never runs (F10);
+//   - a mutant that does not build is invalid in stage 1, and one that hangs
+//     its own package's test is a timeout in stage 1 (F09);
+//   - a mutant every stage passes survives, its stage the last;
+//   - a test-less package is decided in stage 2, its empty stage 1 skipped
+//     (F03); a package no test binary holds survives, stage 0, with no go
+//     test run (F04);
+//   - with -last naming the mutated package, its own tests run in stage 3;
+//   - the one deadline spans every stage: the test ends it, through the
+//     deadline seam, as a mutant's stage 2 is made, and that stage is a
+//     timeout and stage 3 never starts (F11). The deadline the test ends is
+//     the one made before the mutant's stage 1, so a deadline made per stage
+//     does not stop stage 2.
+func TestStagedRun(t *testing.T) {
+	needGo(t)
+	t.Parallel()
+	dir := fixtureModule(t, "staged", "example.com/s")
+	aOnly := [][]string{{pkgA}}
+	every := [][]string{{pkgA}, {pkgC}, {pkgB}}
+	wants := []stagedWant{
+		{sitePos, killed, 1, []string{"TestA"}, aOnly, []string{"a"}},
+		{siteLimit, killed, 3, []string{"TestB"}, every, []string{"a", "b", "c"}},
+		{siteNext, killed, 1, []string{"TestA"}, aOnly, []string{"a"}},
+		{siteSpin, timedOut, 1, nil, aOnly, []string{"a"}},
+		{siteClamp, invalid, 1, nil, aOnly, nil},
+		{siteEven, survived, 3, nil, every, []string{"a", "b", "c"}},
+		{siteNeg, killed, 2, []string{"TestD"}, [][]string{{pkgD}}, []string{"d"}},
+		{siteZeroF, survived, 0, nil, nil, nil},
+	}
+	var only []string
+	for _, w := range wants {
+		only = append(only, w.site)
+	}
+	rec := &stageRecorder{dir: dir, markers: t.TempDir()}
+	cfg := stagedConfig(dir, "./b", strings.Join(only, ","))
+	cfg.command = rec.command
+	rep := stagedRun(t, cfg)
+	checkStaged(t, rec, rep, wants)
+
+	// -last names the mutated package: stage 1 is empty, and a's own tests
+	// run last (F03).
+	rec = &stageRecorder{dir: dir, markers: t.TempDir()}
+	cfg = stagedConfig(dir, "./a", sitePos)
+	cfg.command = rec.command
+	rep = stagedRun(t, cfg)
+	checkStaged(t, rec, rep, []stagedWant{{sitePos, killed, 3, []string{"TestA"}, [][]string{{pkgB, pkgC}, {pkgA}}, []string{"a", "b", "c"}}})
+
+	// One deadline spans the stages (F11): Even's mutant passes stage 1;
+	// the test ends its deadline as stage 2 is made.
+	rec = &stageRecorder{dir: dir, markers: t.TempDir()}
+	dl := &deadlines{}
+	var before []*firedContext
+	rec.onStage = func(_ string, pkgs []string) {
+		switch {
+		case slices.Equal(pkgs, []string{pkgA}):
+			before = dl.snapshot()
+		case slices.Equal(pkgs, []string{pkgC}):
+			for _, c := range before {
+				c.fire()
+			}
+		}
+	}
+	cfg = stagedConfig(dir, "./b", siteEven)
+	cfg.command, cfg.deadline = rec.command, dl.next
+	rep = stagedRun(t, cfg)
+	checkStaged(t, rec, rep, []stagedWant{{siteEven, timedOut, 2, nil, [][]string{{pkgA}, {pkgC}}, []string{"a"}}})
+}
+
+// TestBuildStage requires stage 0 (row F04, amended 2026-12-28): a mutant that
+// breaks the compilation of a package no test binary holds, one with no test
+// files that go test compiles in the module selection, is invalid, stage 0,
+// with no go test run, not survived. g is such a package and h, which imports
+// it, has no tests either, so a build of g's mutant covers both. A mutant that
+// compiles survives stage 0 after that build; a package a test binary holds
+// has no build of its own, and its mutants are decided by their stages as
+// before.
+func TestBuildStage(t *testing.T) {
+	needGo(t)
+	t.Parallel()
+	dir := fixtureModule(t, "staged", "example.com/s")
+	type want struct {
+		site    string
+		outcome string
+		stage   int
+		builds  []string // the packages the stage-0 go build names; nil is no build
+		tests   bool     // whether a go test command ran
+	}
+	// In the report's order: the files as -files lists them.
+	wants := []want{
+		{sitePos, killed, 1, nil, true},
+		{siteNeg, killed, 2, nil, true},
+		{siteZeroF, survived, 0, []string{pkgF}, false},
+		{siteBreak, invalid, 0, []string{pkgG, pkgH}, false},
+		{siteNextG, survived, 0, []string{pkgG, pkgH}, false},
+		{siteSize, invalid, 0, []string{pkgG, pkgH}, false},
+	}
+	var only []string
+	for _, w := range wants {
+		only = append(only, w.site)
+	}
+	rec := &stageRecorder{dir: dir, markers: t.TempDir()}
+	cfg := stagedConfig(dir, "./b", strings.Join(only, ","))
+	cfg.command = rec.command
+	rep := stagedRun(t, cfg)
+	if len(rep.Mutants) != len(wants) {
+		t.Fatalf("%d mutants, want %d", len(rep.Mutants), len(wants))
+	}
+	for i, w := range wants {
+		r := rep.Mutants[i]
+		if site := fmt.Sprintf("%s:%d:%d", r.File, r.Line, r.Column); site != w.site {
+			t.Fatalf("mutant %d is %s, want %s", i, site, w.site)
+		}
+		if r.Outcome != w.outcome || r.Stage != w.stage {
+			t.Errorf("%s: %s, stage %d; want %s, stage %d (error %q)", w.site, r.Outcome, r.Stage, w.outcome, w.stage, r.Error)
+		}
+		if w.outcome == invalid && r.Error == "" {
+			t.Errorf("%s: invalid with no build error", w.site)
+		}
+		var builds []string
+		for _, c := range rec.goBuilds() {
+			if strings.TrimSuffix(filepath.Base(overlayOf(c)), ".json") == strconv.Itoa(i) {
+				for _, a := range c {
+					if strings.HasPrefix(a, "example.com/") {
+						builds = append(builds, a)
+					}
+				}
+			}
+		}
+		if !slices.Equal(builds, w.builds) {
+			t.Errorf("%s: go build of %v, want %v", w.site, builds, w.builds)
+		}
+		if tests, _ := rec.stagesOf(i); (len(tests) > 0) != w.tests {
+			t.Errorf("%s: go test commands over %v, want some: %v", w.site, tests, w.tests)
+		}
+	}
+
+	// The mutant's one deadline (F11) covers stage 0: the test ends it as the
+	// mutant's go build is made, and that is a timeout, stage 0, not invalid,
+	// with no go test run. A build under any other context would not stop.
+	rec = &stageRecorder{dir: dir, markers: t.TempDir()}
+	dl := &deadlines{}
+	rec.onBuild = func(string) {
+		for _, c := range dl.snapshot() {
+			c.fire()
+		}
+	}
+	cfg = stagedConfig(dir, "./b", siteNextG)
+	cfg.command, cfg.deadline = rec.command, dl.next
+	rep = stagedRun(t, cfg)
+	if len(rep.Mutants) != 1 {
+		t.Fatalf("%d mutants, want one", len(rep.Mutants))
+	}
+	if r := rep.Mutants[0]; r.Outcome != timedOut || r.Stage != 0 || r.Error != "" {
+		t.Errorf("%s with the deadline ended in its build: %s, stage %d, error %q; want timeout, stage 0", siteNextG, r.Outcome, r.Stage, r.Error)
+	}
+	if tests, _ := rec.stagesOf(0); len(tests) != 0 {
+		t.Errorf("go test commands %v ran after the deadline ended the build", tests)
+	}
+}
+
+// TestPreflightBuilds requires the closure pre-flight to build the packages
+// stage 0 builds (row F04), and a run over a tree where one does not build,
+// before any mutation, to be refused as the module selection's is (row F13,
+// amended 2026-12-28): i, a package with no tests that imports f and does not
+// compile, would otherwise make every mutant of f invalid.
+func TestPreflightBuilds(t *testing.T) {
+	needGo(t)
+	t.Parallel()
+	dir := fixtureModule(t, "staged", "example.com/s")
+	broken := "package i\n\nimport \"example.com/s/f\"\n\nvar _ = f.Zero(0) + 1\n"
+	if err := os.MkdirAll(filepath.Join(dir, "i"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "i", "i.go"), []byte(broken), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec := &stageRecorder{dir: dir, markers: t.TempDir()}
+	var progress bytes.Buffer
+	out := filepath.Join(t.TempDir(), "report.json")
+	cfg := stagedConfig(dir, "./b", siteZeroF)
+	cfg.command, cfg.progress, cfg.out = rec.command, &progress, out
+	_, err := run(t.Context(), cfg, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "pre-flight") || !strings.Contains(err.Error(), "example.com/s/i") {
+		t.Errorf("run = %v, want a pre-flight refusal naming example.com/s/i", err)
+	}
+	if strings.Contains(progress.String(), "[1/") {
+		t.Errorf("a mutant ran after a failing pre-flight:\n%s", progress.String())
+	}
+	if _, err := os.Stat(out); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("run wrote a report after a failing pre-flight: %v", err)
+	}
+}
+
+// TestWorkerSkipsAfterEnd requires a worker that receives a mutant once the
+// context has ended not to start it (row F14). runAll's dispatcher can hand a
+// mutant over and see the context end at once, which no interrupt test can
+// force, so the worker is run directly over a channel already holding the
+// mutant, with the context ended: its guard is the only thing that stops it.
+func TestWorkerSkipsAfterEnd(t *testing.T) {
+	t.Parallel()
+	next := make(chan int, 2)
+	next <- 0
+	next <- 1
+	close(next)
+	var started []int
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	worker(ctx, next, func(i int) { started = append(started, i) })
+	if len(started) != 0 {
+		t.Errorf("a worker started mutants %v after the context ended", started)
+	}
+	next = make(chan int, 2)
+	next <- 0
+	next <- 1
+	close(next)
+	started = nil
+	worker(t.Context(), next, func(i int) { started = append(started, i) })
+	if !slices.Equal(started, []int{0, 1}) {
+		t.Errorf("a worker with a live context started %v, want [0 1]", started)
+	}
+}
+
+// stagedRun runs cfg with a report in a temporary directory.
+func stagedRun(t *testing.T, cfg config) *report {
+	t.Helper()
+	cfg.out = filepath.Join(t.TempDir(), "report.json")
+	rep, err := run(t.Context(), cfg, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rep
+}
+
+// checkStaged requires rep's mutants, in the order of wants, to be wants.
+func checkStaged(t *testing.T, rec *stageRecorder, rep *report, wants []stagedWant) {
+	t.Helper()
+	if len(rep.Mutants) != len(wants) {
+		t.Fatalf("%d mutants, want %d", len(rep.Mutants), len(wants))
+	}
+	for i, w := range wants {
+		r := rep.Mutants[i]
+		if site := fmt.Sprintf("%s:%d:%d", r.File, r.Line, r.Column); site != w.site {
+			t.Fatalf("mutant %d is %s, want %s", i, site, w.site)
+		}
+		if r.Outcome != w.outcome || r.Stage != w.stage || !slices.Equal(r.Failed, w.failed) {
+			t.Errorf("%s: %s, stage %d, failed %v; want %s, stage %d, failed %v (error %q)",
+				w.site, r.Outcome, r.Stage, r.Failed, w.outcome, w.stage, w.failed, r.Error)
+		}
+		stages, _ := rec.stagesOf(i)
+		if fmt.Sprint(stages) != fmt.Sprint(w.stages) {
+			t.Errorf("%s: go test commands over %v, want %v", w.site, stages, w.stages)
+		}
+		if got := rec.markersOf(t, i); !slices.Equal(got, w.markers) {
+			t.Errorf("%s: the tests of %v ran, want %v", w.site, got, w.markers)
+		}
+	}
+}
+
+// TestScaledTimeout requires a stage's go test -timeout to be ten times the
+// clean time of its slowest package, at least the floor and at most the cap,
+// both read from the config (row F12, owner rulings 2026-12-26 and
+// 2026-12-27): as a table, through the config's settings, and on the flag
+// each stage's go command is given, against the clean times the run's report
+// records. A mutant that hangs its package's test ends as a timeout.
+func TestScaledTimeout(t *testing.T) {
+	t.Parallel()
+	const floor, limit = 2 * time.Minute, 20 * time.Minute
+	for _, c := range []struct{ clean, want time.Duration }{
+		{0, floor},
+		{time.Second, floor},
+		{11 * time.Second, floor},
+		{12 * time.Second, floor},
+		{13 * time.Second, 130 * time.Second},
+		{30 * time.Second, 5 * time.Minute},
+		{119 * time.Second, 1190 * time.Second},
+		{120 * time.Second, limit},
+		{141 * time.Second, limit},
+	} {
+		if got := scaledTimeout(c.clean, floor, limit); got != c.want {
+			t.Errorf("scaledTimeout(%s, 2m, 20m) = %s, want %s", c.clean, got, c.want)
+		}
+	}
+	small := config{timeout: "5s", floor: "1s", sel: selClosure}
+	if err := small.resolve(); err != nil {
+		t.Fatal(err)
+	}
+	small.plan = &plan{clean: map[string]time.Duration{"p": 300 * time.Millisecond, "q": 50 * time.Millisecond, "r": 2 * time.Second}}
+	for _, c := range []struct {
+		pkgs []string
+		want time.Duration
+	}{
+		{[]string{"p"}, 3 * time.Second},
+		{[]string{"q"}, time.Second},
+		{[]string{"r"}, 5 * time.Second},
+		{[]string{"q", "p"}, 3 * time.Second},
+		{[]string{"q", "unknown"}, 5 * time.Second},
+	} {
+		if got := small.stageTimeout(c.pkgs); got != c.want {
+			t.Errorf("floor 1s, cap 5s: stageTimeout(%v) = %s, want %s", c.pkgs, got, c.want)
+		}
+	}
+	def := config{timeout: "20m", sel: selClosure}
+	if err := def.resolve(); err != nil {
+		t.Fatal(err)
+	}
+	def.plan = &plan{clean: map[string]time.Duration{"p": 30 * time.Second, "q": time.Second}}
+	if got := def.stageTimeout([]string{"p"}); got != 5*time.Minute {
+		t.Errorf("the default floor and cap: stageTimeout(30s) = %s, want 5m", got)
+	}
+	if got := def.stageTimeout([]string{"q"}); got != 2*time.Minute {
+		t.Errorf("the default floor and cap: stageTimeout(1s) = %s, want 2m", got)
+	}
+
+	needGo(t)
+	dir := fixtureModule(t, "staged", "example.com/s")
+	rec := &stageRecorder{dir: dir, markers: t.TempDir()}
+	cfg := stagedConfig(dir, "./b", siteLimit+","+siteSpin)
+	cfg.command = rec.command
+	rep := stagedRun(t, cfg)
+	if got := rep.Mutants[1].Outcome; got != timedOut {
+		t.Errorf("%s, which hangs a's test: %s, want timeout", siteSpin, got)
+	}
+	cfg.floorD, cfg.wait = 3*time.Second, 6*time.Second
+	for i := range rep.Mutants {
+		pkgs, flags := rec.stagesOf(i)
+		if len(pkgs) == 0 {
+			t.Errorf("mutant %d ran no stage", i)
+		}
+		for j, ps := range pkgs {
+			var slowest time.Duration
+			for _, p := range ps {
+				secs, ok := rep.Clean[p]
+				if !ok {
+					t.Fatalf("the report has no clean time for %s: %v", p, rep.Clean)
+				}
+				slowest = max(slowest, time.Duration(secs*float64(time.Second)))
+			}
+			if want := scaledTimeout(slowest, cfg.floorD, cfg.wait).String(); flags[j][0] != want {
+				t.Errorf("mutant %d, stage over %v: -timeout=%s, want %s (clean %s)", i, ps, flags[j][0], want, slowest)
+			}
+		}
+	}
+}
+
+// TestSkip requires -skip under -select=closure on the pre-flight and on
+// every stage's go command, so the tests it names never decide a mutant (row
+// F15). Limit's mutant, which only b's TestB kills, then survives. The
+// module selection's -skip is TestRun's case.
+func TestSkip(t *testing.T) {
+	needGo(t)
+	t.Parallel()
+	dir := fixtureModule(t, "staged", "example.com/s")
+	rec := &stageRecorder{dir: dir, markers: t.TempDir()}
+	cfg := stagedConfig(dir, "./b", siteLimit)
+	cfg.skip = "TestB"
+	cfg.command = rec.command
+	rep := stagedRun(t, cfg)
+	if r := rep.Mutants[0]; r.Outcome != survived || r.Stage != 3 {
+		t.Errorf("%s with -skip TestB: %s, stage %d; want survived, stage 3", siteLimit, r.Outcome, r.Stage)
+	}
+	var pre int
+	for _, c := range rec.goTests() {
+		if overlayOf(c) == "" {
+			pre++
+			if flagOf(c, "-skip=") != "TestB" {
+				t.Errorf("the pre-flight %v lacks -skip=TestB", c)
+			}
+		}
+	}
+	if pre != 1 {
+		t.Errorf("%d pre-flight commands, want one", pre)
+	}
+	pkgs, flags := rec.stagesOf(0)
+	if len(pkgs) != 3 {
+		t.Errorf("stages %v, want three", pkgs)
+	}
+	for j, f := range flags {
+		if f[1] != "TestB" {
+			t.Errorf("stage %d over %v has -skip=%q, want TestB", j+1, pkgs[j], f[1])
+		}
 	}
 }
