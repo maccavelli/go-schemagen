@@ -1028,6 +1028,937 @@
         "."
       ],
       "expect": "holds the protocol term \"word:sdk\""
+    },
+    {
+      "id": "FM1-01-preflight-skipped",
+      "phase": "FM1",
+      "row": "F13",
+      "file": "internal/mutate/main.go",
+      "anchor": "\tif err := preflight(ctx, cfg); err != nil {",
+      "replacement": "\tif err := error(nil); err != nil {",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestPreflightRefusesFailingTree$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestPreflightRefusesFailingTree"
+    },
+    {
+      "id": "FM1-02-progress-line-extra-field",
+      "phase": "FM1",
+      "row": "F16",
+      "file": "internal/mutate/main.go",
+      "anchor": "\"[%d/%d] %s:%d:%d %s %s -> %s: %s (%.1fs)\\n\"",
+      "replacement": "\"[%d/%d] %s:%d:%d %s %s -> %s: %s (%.1fs) stage=0\\n\"",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestProgressLineFormat$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestProgressLineFormat"
+    },
+    {
+      "id": "FM1-03-tree-hash-go-files-only",
+      "phase": "FM1",
+      "row": "F17",
+      "file": "internal/mutate/exec.go",
+      "anchor": "\t\tentries = append(entries, treeEntry{path: p, blob: fields[1]})\n",
+      "replacement": "\t\tif strings.HasSuffix(p, \".go\") {\n\t\t\tentries = append(entries, treeEntry{path: p, blob: fields[1]})\n\t\t}\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestTreeHash$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestTreeHash"
+    },
+    {
+      "id": "FM1-04-only-file-drops-last-line",
+      "phase": "FM1",
+      "row": "F18",
+      "file": "internal/mutate/main.go",
+      "anchor": "\treturn strings.Join(strings.FieldsFunc(string(b), func(r rune) bool {",
+      "replacement": "\treturn strings.Join(strings.FieldsFunc(string(b)[:strings.LastIndex(string(b), \"\\n\")+1], func(r rune) bool {",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestOnlyFile$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestOnlyFile"
+    },
+    {
+      "id": "FM1-05-reference-method-unchecked",
+      "phase": "FM1",
+      "row": "F20",
+      "file": "scripts/mutate_parity.py",
+      "anchor": "    if fields is not None and fields.get(\"select\", REFERENCE_SELECT) != REFERENCE_SELECT:",
+      "replacement": "    if False:",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_parity.py"
+      ],
+      "expect": "FAIL: test_lift_log_with_select_closure_fails ("
+    },
+    {
+      "id": "FM1-06-shard-remainder-dropped",
+      "phase": "FM1",
+      "row": "F23",
+      "file": "scripts/mutate_shard.py",
+      "anchor": "    for i in by_remainder[:n - sum(out)]:\n        out[i] += 1\n",
+      "replacement": "",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_shard.py"
+      ],
+      "expect": "FAIL: test_union_equals_the_list_with_shares_within_one_site_of_the_weights ("
+    },
+    {
+      "id": "FM1-07-fail-sites-without-timeouts",
+      "phase": "FM1",
+      "row": "F24",
+      "file": "scripts/mutate_parity.py",
+      "anchor": "        fail_sites.append(mu.pair.site)",
+      "replacement": "        if mu.pair.outcome != \"timeout\":\n            fail_sites.append(mu.pair.site)",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_parity.py"
+      ],
+      "expect": "FAIL: test_fail_sites_lists_every_failing_split_site_including_timeouts ("
+    },
+    {
+      "id": "FM1-08-merge-tree-hash-uncompared",
+      "phase": "FM1",
+      "row": "F25",
+      "file": "scripts/mutate_merge.py",
+      "anchor": "    if tree and other.method.get(\"tree\") != ref.method.get(\"tree\"):",
+      "replacement": "    if False:",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_merge.py"
+      ],
+      "expect": "FAIL: test_tree_hash_mismatch_fails ("
+    },
+    {
+      "id": "FM1-09-gocache-not-set",
+      "phase": "FM1",
+      "row": "F28",
+      "file": "internal/mutate/main.go",
+      "anchor": "\tcfg.env = []string{\"GOCACHE=\" + cache}",
+      "replacement": "\tcfg.env = nil",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestRunUsesOwnCache$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestRunUsesOwnCache"
+    },
+    {
+      "id": "FM1-10-free-space-checked-at-start-only",
+      "phase": "FM1",
+      "row": "F29",
+      "file": "internal/mutate/main.go",
+      "anchor": "\t\tif err := cfg.checkFree(work); err != nil {",
+      "replacement": "\t\tif i > 0 {\n\t\t\t// checked only at start\n\t\t} else if err := cfg.checkFree(work); err != nil {",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestMinFreeStops$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestMinFreeStops"
+    },
+    {
+      "id": "FM1-11-merge-ignores-missing-chunk",
+      "phase": "FM1",
+      "row": "F40",
+      "file": "scripts/mutate_merge.py",
+      "anchor": "        gate.fail(f\"chunk {chunk['id']}: no log {chunk['log']} (status {state}) (F40)\")\n",
+      "replacement": "",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_merge.py"
+      ],
+      "expect": "FAIL: test_manifest_chunk_with_no_log_fails_naming_it ("
+    },
+    {
+      "id": "FM1-12-invalid-rate-flag-removed",
+      "phase": "FM1",
+      "row": "F41",
+      "file": "scripts/mutate_merge.py",
+      "anchor": "        if n >= MIN_RESULTS and inv >= MIN_INVALID and Fraction(inv, n) > RATE_FACTOR * max(pooled, RATE_FLOOR):",
+      "replacement": "        if False:",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_merge.py"
+      ],
+      "expect": "FAIL: test_anomalous_host_is_refused_unless_accepted ("
+    },
+    {
+      "id": "FM1-13-redeal-drops-last-site",
+      "phase": "FM1",
+      "row": "F41",
+      "file": "scripts/mutate_shard.py",
+      "anchor": "    decided = decided_sites(root, pulled_chunks)\n",
+      "replacement": "    pool = pool[:-1]\n    decided = decided_sites(root, pulled_chunks)\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_shard.py"
+      ],
+      "expect": "FAIL: test_redeal_returns_every_pulled_site_exactly_once_and_supersedes ("
+    },
+    {
+      "id": "FM1-14-driver-stops-after-failed-chunk",
+      "phase": "FM1",
+      "row": "F40",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "            if code != 0:\n                failed += 1\n",
+      "replacement": "            if code != 0:\n                failed += 1\n                break\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_failed_chunk_does_not_stop_the_next ("
+    },
+    {
+      "id": "FM1-15-merge-compares-goos",
+      "phase": "FM1",
+      "row": "F43",
+      "file": "scripts/mutate_merge.py",
+      "anchor": "EXEMPT = frozenset({\"j\", \"goos\"})",
+      "replacement": "EXEMPT = frozenset({\"j\"})",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_merge.py"
+      ],
+      "expect": "FAIL: test_shards_differing_only_in_j_and_goos_merge ("
+    },
+    {
+      "id": "FM1-16-merge-ignores-go-version",
+      "phase": "FM1",
+      "row": "F43",
+      "file": "scripts/mutate_merge.py",
+      "anchor": "EXEMPT = frozenset({\"j\", \"goos\"})",
+      "replacement": "EXEMPT = frozenset({\"j\", \"goos\", \"go\"})",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_merge.py"
+      ],
+      "expect": "FAIL: test_go_version_differing_fails_naming_both ("
+    },
+    {
+      "id": "FM1-17-launch-version-check-removed",
+      "phase": "FM1",
+      "row": "F43",
+      "file": "scripts/mutate_shard.py",
+      "anchor": "    if len(set(versions.values())) > 1:",
+      "replacement": "    if False:",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_shard.py"
+      ],
+      "expect": "FAIL: test_launch_refuses_mismatched_go_versions_before_launching_anything ("
+    },
+    {
+      "id": "FM1-18-scan-ignores-runtime-goos",
+      "phase": "FM1",
+      "row": "F44",
+      "file": "scripts/check_goos_tests.py",
+      "anchor": "GOOS_REF = r\"\\bruntime\\.GOOS\\b|Getenv\\(\\s*\\\"GOOS\\\"\\s*\\)\"",
+      "replacement": "GOOS_REF = r\"Getenv\\(\\s*\\\"GOOS\\\"\\s*\\)\"",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_check_goos_tests.py"
+      ],
+      "expect": "FAIL: test_unlisted_runtime_goos_condition_fails ("
+    },
+    {
+      "id": "FM1-19-no-heartbeat-or-pid",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "    (hdir / \"driver.pid\").write_text(f\"{os.getpid()}\\n\", encoding=\"utf-8\")\n    beat = Heartbeat(hdir / \"heartbeat.json\", args.heartbeat_s)\n    beat.start()\n",
+      "replacement": "    beat = Heartbeat(hdir / \"heartbeat.json\", args.heartbeat_s)\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_detached_driver_outlives_its_launcher_and_beats ("
+    },
+    {
+      "id": "FM1-20-driver-without-its-wrapping-ticket",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "    argv = [*wrap, *wrap_args, \"--\", *job]",
+      "replacement": "    argv = job",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_driver_runs_only_under_its_wrapping_command ("
+    },
+    {
+      "id": "FM1-21-carried-input-merged-unflagged",
+      "phase": "FM1",
+      "row": "F47",
+      "file": "scripts/mutate_merge.py",
+      "anchor": "        compare_methods(ref, r, gate, rest=False)",
+      "replacement": "        pass",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_merge.py"
+      ],
+      "expect": "FAIL: test_carried_input_without_its_flag_is_refused ("
+    },
+    {
+      "id": "FM1-22-retired-chunks-still-required",
+      "phase": "FM1",
+      "row": "F47",
+      "file": "scripts/mutate_merge.py",
+      "anchor": "    retired = set(manifest.get(\"retired\", []))\n    shards: list[Input] = []",
+      "replacement": "    retired: set[str] = set()\n    shards: list[Input] = []",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_merge.py"
+      ],
+      "expect": "FAIL: test_superseding_manifest_needs_no_retired_chunk ("
+    },
+    {
+      "id": "FM1-23-decided-sites-not-returned",
+      "phase": "FM1",
+      "row": "F47",
+      "file": "scripts/mutate_shard.py",
+      "anchor": "    decided = decided_sites(root, pulled_chunks)\n",
+      "replacement": "    decided = decided_sites(root, pulled_chunks)\n    pool = [s for s in pool if s not in decided]\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_shard.py"
+      ],
+      "expect": "FAIL: test_redeal_returns_every_pulled_site_exactly_once_and_supersedes ("
+    },
+    {
+      "id": "FM1-24-five-result-minimum-removed",
+      "phase": "FM1",
+      "row": "F41",
+      "file": "scripts/mutate_merge.py",
+      "anchor": "        if n >= MIN_RESULTS and inv >= MIN_INVALID and Fraction(inv, n) > RATE_FACTOR * max(pooled, RATE_FLOOR):",
+      "replacement": "        if inv >= MIN_INVALID and Fraction(inv, n) > RATE_FACTOR * max(pooled, RATE_FLOOR):",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_merge.py"
+      ],
+      "expect": "FAIL: test_thresholds ("
+    },
+    {
+      "id": "FM1-25-three-invalid-minimum-removed",
+      "phase": "FM1",
+      "row": "F41",
+      "file": "scripts/mutate_merge.py",
+      "anchor": "        if n >= MIN_RESULTS and inv >= MIN_INVALID and Fraction(inv, n) > RATE_FACTOR * max(pooled, RATE_FLOOR):",
+      "replacement": "        if n >= MIN_RESULTS and Fraction(inv, n) > RATE_FACTOR * max(pooled, RATE_FLOOR):",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_merge.py"
+      ],
+      "expect": "FAIL: test_thresholds ("
+    },
+    {
+      "id": "FM1-26-one-percent-floor-removed",
+      "phase": "FM1",
+      "row": "F41",
+      "file": "scripts/mutate_merge.py",
+      "anchor": "        if n >= MIN_RESULTS and inv >= MIN_INVALID and Fraction(inv, n) > RATE_FACTOR * max(pooled, RATE_FLOOR):",
+      "replacement": "        if n >= MIN_RESULTS and inv >= MIN_INVALID and Fraction(inv, n) > RATE_FACTOR * pooled:",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_merge.py"
+      ],
+      "expect": "FAIL: test_thresholds ("
+    },
+    {
+      "id": "FM1-27-constraint-check-removed",
+      "phase": "FM1",
+      "row": "F27",
+      "file": "scripts/mutate_shard.py",
+      "anchor": "    if len(goos) < 2:\n        return\n    for file in",
+      "replacement": "    return\n    for file in",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_shard.py"
+      ],
+      "expect": "FAIL: test_constrained_file_with_mixed_operating_systems_fails ("
+    },
+    {
+      "id": "FM1-28-default-select-closure",
+      "phase": "FM1",
+      "row": "F19",
+      "file": "internal/mutate/main.go",
+      "anchor": "\tif cfg.sel == \"\" {\n\t\tcfg.sel = selModule\n\t}",
+      "replacement": "\tif cfg.sel == \"\" {\n\t\tcfg.sel = selClosure\n\t}",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestDefaultSelectModule$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestDefaultSelectModule"
+    },
+    {
+      "id": "FM1-29-merge-compares-hash-only",
+      "phase": "FM1",
+      "row": "F26",
+      "file": "scripts/mutate_merge.py",
+      "anchor": "        if key in EXEMPT or key == \"tree\":\n            continue",
+      "replacement": "        if True:\n            continue",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_merge.py"
+      ],
+      "expect": "FAIL: test_any_other_method_field_differing_fails ("
+    },
+    {
+      "id": "FM1-30-list-omits-a-site",
+      "phase": "FM1",
+      "row": "F18",
+      "file": "internal/mutate/main.go",
+      "anchor": "\t\tfor _, s := range all {\n\t\t\tif _, err := fmt.Fprintf(w,",
+      "replacement": "\t\tfor _, s := range all[1:] {\n\t\t\tif _, err := fmt.Fprintf(w,",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestListMatchesSites$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestListMatchesSites"
+    },
+    {
+      "id": "FM1-31-oldest-result-wins",
+      "phase": "FM1",
+      "row": "F24",
+      "file": "scripts/mutate_merge.py",
+      "anchor": "            final[r.site] = r  # the newest result decides (F24)",
+      "replacement": "            final.setdefault(r.site, r)  # the oldest result wins",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_merge.py"
+      ],
+      "expect": "FAIL: test_newest_result_decides ("
+    },
+    {
+      "id": "FM1-32-tree-hash-every-file",
+      "phase": "FM1",
+      "row": "F17",
+      "file": "internal/mutate/exec.go",
+      "anchor": "\tls, err := cfg.git(ctx, \"ls-files\", \"-s\", \"-z\")",
+      "replacement": "\tif _, err := cfg.git(ctx, \"add\", \"--all\", \"--force\", \".\"); err != nil {\n\t\treturn \"\", err\n\t}\n\tls, err := cfg.git(ctx, \"ls-files\", \"-s\", \"-z\")",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestTreeHash$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestTreeHash"
+    },
+    {
+      "id": "FM1-33-dirty-tree-not-refused",
+      "phase": "FM1",
+      "row": "F17",
+      "file": "internal/mutate/exec.go",
+      "anchor": "\tif len(st) > 0 {",
+      "replacement": "\tif st == nil && len(st) > 0 {",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestTreeHash$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestTreeHash"
+    },
+    {
+      "id": "FM1-34-list-runs-a-command",
+      "phase": "FM1",
+      "row": "F18",
+      "file": "internal/mutate/main.go",
+      "anchor": "\tif cfg.list {\n\t\tfor _, s := range all {",
+      "replacement": "\tif cfg.list {\n\t\t_ = cfg.cmd(ctx, \"go\", \"env\", \"GOVERSION\").Run()\n\t\tfor _, s := range all {",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestListMatchesSites$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestListMatchesSites"
+    },
+    {
+      "id": "FM1-35-tree-hash-over-file-content",
+      "phase": "FM1",
+      "row": "F17",
+      "file": "internal/mutate/exec.go",
+      "anchor": "\t\tentries = append(entries, treeEntry{path: p, blob: fields[1]})\n",
+      "replacement": "\t\tb, err := os.ReadFile(filepath.Join(cfg.dir, filepath.FromSlash(p)))\n\t\tif err != nil {\n\t\t\treturn \"\", err\n\t\t}\n\t\tsum := sha256.Sum256(b)\n\t\tentries = append(entries, treeEntry{path: p, blob: hex.EncodeToString(sum[:])})\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestTreeHash$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestTreeHash"
+    },
+    {
+      "id": "FM1-36-no-tracked-files-hashed",
+      "phase": "FM1",
+      "row": "F17",
+      "file": "internal/mutate/exec.go",
+      "anchor": "\tif len(entries) == 0 {",
+      "replacement": "\tif len(entries) < 0 {",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestTreeHashRefuses$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestTreeHashRefuses"
+    },
+    {
+      "id": "FM1-37-git-error-becomes-tree-none",
+      "phase": "FM1",
+      "row": "F17",
+      "file": "internal/mutate/exec.go",
+      "anchor": "\tst, err := cfg.git(ctx, \"status\", \"--porcelain=v1\", \"-z\", \"--untracked-files=no\", \"--\", \".\")\n\tif err != nil {\n\t\treturn \"\", err\n\t}",
+      "replacement": "\tst, err := cfg.git(ctx, \"status\", \"--porcelain=v1\", \"-z\", \"--untracked-files=no\", \"--\", \".\")\n\tif err != nil {\n\t\treturn \"none\", nil\n\t}",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestTreeHashRefuses$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestTreeHashRefuses"
+    },
+    {
+      "id": "FM1-38-merge-accepts-input-without-tree-hash",
+      "phase": "FM1",
+      "row": "F17",
+      "file": "scripts/mutate_merge.py",
+      "anchor": "        if tree is None or not TREE_RE.fullmatch(tree):",
+      "replacement": "        if False:",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_merge.py"
+      ],
+      "expect": "FAIL: test_input_without_a_tree_hash_fails ("
+    },
+    {
+      "id": "FM1-39-min-free-size-wraps",
+      "phase": "FM1",
+      "row": "F29",
+      "file": "internal/mutate/main.go",
+      "anchor": "\tif hi != 0 {",
+      "replacement": "\tif hi != 0 && false {",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestParseSize$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestParseSize"
+    },
+    {
+      "id": "FM1-40-widen-without-int32",
+      "phase": "FM1",
+      "row": "F29",
+      "file": "internal/mutate/freespace_unix.go",
+      "anchor": "func widen[T ~int32 | ~int64 | ~uint32 | ~uint64](v T) uint64 {",
+      "replacement": "func widen[T ~int64 | ~uint32 | ~uint64](v T) uint64 {",
+      "command": [
+        "make",
+        "cross-check"
+      ],
+      "expect": "does not satisfy"
+    },
+    {
+      "id": "FM1-41-status-write-not-retried",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "    for attempt in range(1, REPLACE_TRIES + 1):\n        try:\n            replace(tmp, path)\n            return\n        except PermissionError:\n            if attempt == REPLACE_TRIES:\n                raise\n            time.sleep(REPLACE_PAUSE_S)\n",
+      "replacement": "    replace(tmp, path)\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "ERROR: test_permission_error_is_retried_until_the_replace_lands ("
+    },
+    {
+      "id": "FM1-42-heartbeat-thread-dies-on-oserror",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "            try:\n                self.write(\"running\")\n            except OSError as err:\n                self.missed += 1\n",
+      "replacement": "            if True:\n                self.write(\"running\")\n            else:\n                err = None\n                self.missed += 1\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_a_failed_write_does_not_end_the_heartbeat ("
+    },
+    {
+      "id": "FM1-43-condition-outside-a-test-ignored",
+      "phase": "FM1",
+      "row": "F44",
+      "file": "scripts/check_goos_tests.py",
+      "anchor": "            for n, where in scan.outside:",
+      "replacement": "            for n, where in []:",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_check_goos_tests.py"
+      ],
+      "expect": "FAIL: test_condition_in_a_helper_or_at_package_level_fails ("
+    },
+    {
+      "id": "FM1-44-methods-not-matched",
+      "phase": "FM1",
+      "row": "F44",
+      "file": "scripts/check_goos_tests.py",
+      "anchor": "FUNC_RE = re.compile(r\"^func\\s+(?:\\((?P<recv>[^)]*)\\)\\s*)?(?P<name>\\w+)\\s*[\\[(]\")",
+      "replacement": "FUNC_RE = re.compile(r\"^func\\s+(?P<recv>)(?P<name>\\w+)\\s*[\\[(]\")",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_check_goos_tests.py"
+      ],
+      "expect": "FAIL: test_condition_in_a_method_is_outside_a_test_and_not_the_previous_function ("
+    },
+    {
+      "id": "FM1-45-local-alias-not-followed",
+      "phase": "FM1",
+      "row": "F44",
+      "file": "scripts/check_goos_tests.py",
+      "anchor": "        if current:\n            local |= new_aliases(code, ref)\n",
+      "replacement": "",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_check_goos_tests.py"
+      ],
+      "expect": "FAIL: test_aliases_of_goos_are_followed_in_a_function_and_across_the_package ("
+    },
+    {
+      "id": "FM1-46-package-alias-not-followed",
+      "phase": "FM1",
+      "row": "F44",
+      "file": "scripts/check_goos_tests.py",
+      "anchor": "                facts.aliases |= new_aliases(code, ref)\n",
+      "replacement": "                pass\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_check_goos_tests.py"
+      ],
+      "expect": "FAIL: test_aliases_of_goos_are_followed_in_a_function_and_across_the_package ("
+    },
+    {
+      "id": "FM1-47-runner-guard-below-the-test-bound",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/test_mutate_run_shard.py",
+      "anchor": "RUNNER_BOUND_S = 10 * BOUND_S",
+      "replacement": "RUNNER_BOUND_S = 0",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_detached_driver_outlives_its_launcher_and_beats ("
+    },
+    {
+      "id": "FM1-48-getter-not-followed",
+      "phase": "FM1",
+      "row": "F44",
+      "file": "scripts/check_goos_tests.py",
+      "anchor": "                    facts.getters.add(func)\n",
+      "replacement": "                    pass\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_check_goos_tests.py"
+      ],
+      "expect": "FAIL: test_a_getter_returning_the_operating_system_is_a_reference ("
+    },
+    {
+      "id": "FM1-49-parameter-not-tainted",
+      "phase": "FM1",
+      "row": "F44",
+      "file": "scripts/check_goos_tests.py",
+      "anchor": "                                facts.tainted.setdefault(call[\"name\"], set()).add(names[pos])\n",
+      "replacement": "                                pass\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_check_goos_tests.py"
+      ],
+      "expect": "FAIL: test_the_operating_system_passed_as_a_parameter_taints_the_callee ("
+    },
+    {
+      "id": "FM1-50-comment-cut-ignores-strings",
+      "phase": "FM1",
+      "row": "F44",
+      "file": "scripts/check_goos_tests.py",
+      "anchor": "        if c in \"\\\"'\":\n            j = i + 1\n",
+      "replacement": "        if False:\n            j = i + 1\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_check_goos_tests.py"
+      ],
+      "expect": "FAIL: test_a_double_slash_inside_a_string_does_not_cut_the_line ("
+    },
+    {
+      "id": "FM1-51-staged-rename-source-path-dropped",
+      "phase": "FM1",
+      "row": "F17",
+      "file": "internal/mutate/exec.go",
+      "anchor": "\t\tfollow = strings.ContainsAny(e[:2], \"RC\")\n",
+      "replacement": "\t\tfollow = false\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestTreeHashRefusalNamesBothSidesOfARename$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestTreeHashRefusalNamesBothSidesOfARename"
     }
   ]
 }

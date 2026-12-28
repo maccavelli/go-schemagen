@@ -24,7 +24,7 @@ GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.9.0
 PHASE ?=
 
 .PHONY: check-records markdownlint test race vet fmt-check tidy-check lint module-check vuln \
-	test-scripts ci-steps-check plants parity bench-gate ci-local pre-add-check
+	test-scripts ci-steps-check plants parity bench-gate ci-local pre-add-check cross-check
 
 check-records:
 	$(PYTHON) scripts/check_records.py --check-all
@@ -51,6 +51,14 @@ tidy-check:
 
 lint:
 	$(GOLANGCI_LINT) run ./...
+
+# internal/mutate has per-OS files (freespace_unix.go, freespace_windows.go)
+# whose syscall types differ by architecture: vet them, tests included, for
+# the 32-bit targets lint does not cover (0003-PLAN-fast-mutation-runs.md, FM1).
+cross-check:
+	CGO_ENABLED=0 GOOS=linux GOARCH=386 $(GO) vet ./internal/mutate
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm $(GO) vet ./internal/mutate
+	CGO_ENABLED=0 GOOS=windows GOARCH=386 $(GO) vet ./internal/mutate
 
 module-check:
 	$(PYTHON) scripts/check_module.py
@@ -88,4 +96,4 @@ ci-local: module-check test race vuln fmt-check vet tidy-check lint check-record
 
 # The checks to run before staging: formatting, vet, lint, tidiness, the module
 # gate, the scripts' tests and the record checks.
-pre-add-check: fmt-check vet lint tidy-check module-check test-scripts ci-steps-check check-records markdownlint
+pre-add-check: fmt-check vet lint cross-check tidy-check module-check test-scripts ci-steps-check check-records markdownlint

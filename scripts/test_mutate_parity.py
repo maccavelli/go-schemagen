@@ -81,12 +81,18 @@ SITES = [
 ]
 SPLIT_ONLY = [("emit/thing.go:8:11", "eq-neq", "!=", "==")]
 
+# A method line as internal/mutate writes it (row F16 of 0003-MADR-fast-mutation-runs.md).
+METHOD = ("mutate: method select={select} last= j=4 timeout=20m floor=2m skip=^TestGeneratedFilesUpToDate$ "
+          "tree=" + "a" * 64 + " goos=linux go=go1.27.5")
 
-def log_text(rows: list[tuple[str, str, str, str, str]], *, closed: bool = True) -> str:
-    """A mutate log: one progress line per (site, op, orig, repl, outcome), then the closing line."""
+
+def log_text(rows: list[tuple[str, str, str, str, str]], *, closed: bool = True, method: str | None = None) -> str:
+    """A mutate log: the method line when given, one progress line per (site, op, orig, repl, outcome), then the
+    closing line."""
     n = len(rows)
-    lines = [f"[{i}/{n}] {site} {op} {orig} -> {repl}: {outcome} (1.0s)"
-             for i, (site, op, orig, repl, outcome) in enumerate(rows, 1)]
+    lines = [method] if method is not None else []
+    lines += [f"[{i}/{n}] {site} {op} {orig} -> {repl}: {outcome} (1.0s)"
+              for i, (site, op, orig, repl, outcome) in enumerate(rows, 1)]
     if closed:
         lines.append(f"mutate: {n} of {n} sites run; report r.json")
     return "\n".join(lines) + "\n"
@@ -105,7 +111,8 @@ class MutateParityTest(unittest.TestCase):
         write_files(self.split_src, SPLIT_SRC)
 
     def run_gate(self, lift_outcomes: dict[str, str] | None = None, split_outcomes: dict[str, str] | None = None,
-                 *, allow: dict | None = None, lift_closed: bool = True, crlf: bool = False):
+                 *, allow: dict | None = None, lift_closed: bool = True, crlf: bool = False,
+                 lift_method: str | None = None, fail_sites: Path | None = None):
         lift_outcomes = lift_outcomes or {}
         split_outcomes = split_outcomes or {}
         lift_rows = [(s, op, o, r, lift_outcomes.get(s, "killed")) for s, op, o, r, _ in SITES]
@@ -113,11 +120,13 @@ class MutateParityTest(unittest.TestCase):
         split_rows += [(s, op, o, r, split_outcomes.get(s, "killed")) for s, op, o, r in SPLIT_ONLY]
         lift_log = self.root / "lift.log"
         split_log = self.root / "split.log"
-        text = log_text(lift_rows, closed=lift_closed)
+        text = log_text(lift_rows, closed=lift_closed, method=lift_method)
         lift_log.write_bytes((text.replace("\n", "\r\n") if crlf else text).encode())
-        split_log.write_text(log_text(split_rows), encoding="utf-8")
+        split_log.write_text(log_text(split_rows, method=METHOD.format(select="closure")), encoding="utf-8")
         args = ["--lift-log", str(lift_log), "--lift-src", str(self.lift_src),
                 "--split-log", str(split_log), "--split-src", str(self.split_src)]
+        if fail_sites is not None:
+            args += ["--fail-sites", str(fail_sites)]
         if allow is not None:
             path = self.root / "allow.json"
             path.write_text(json.dumps(allow), encoding="utf-8")
@@ -211,6 +220,44 @@ class MutateParityTest(unittest.TestCase):
         proc = self.run_gate(allow=self.ALLOW_GONE)
         self.assertEqual(proc.returncode, 1, proc.stdout)
         self.assertIn("FAIL split source emit/thing.go: not in", proc.stdout)
+
+    def test_lift_log_with_select_closure_fails(self) -> None:
+        # Row F20: the reference side runs the whole module for every mutant.
+        proc = self.run_gate(allow=self.ALLOW_GONE, lift_method=METHOD.format(select="closure"))
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertEqual(len(fail_lines(proc.stdout)), 1, proc.stdout)
+        self.assertIn("method select=closure; a reference run uses select=module (F20)", proc.stdout)
+
+    def test_lift_log_with_select_module_or_no_method_line_passes(self) -> None:
+        proc = self.run_gate(allow=self.ALLOW_GONE, lift_method=METHOD.format(select="module"))
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        proc = self.run_gate(allow=self.ALLOW_GONE)
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+
+    def test_malformed_lift_method_line_fails(self) -> None:
+        proc = self.run_gate(allow=self.ALLOW_GONE, lift_method="mutate: method select=module skip=\"^Test")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn("malformed method line", proc.stdout)
+
+    def test_fail_sites_lists_every_failing_split_site_including_timeouts(self) -> None:
+        # Row F24: every FAIL with a split site is re-run with the reference method, timeouts included.
+        out = self.root / "fail-sites.txt"
+        proc = self.run_gate({}, {"internal/parity/acp/acpmodel/gates.go:12:30": "survived",
+                                  "emit/thing.go:4:11": "timeout",
+                                  "internal/parity/acp/acpmodel/gates.go:6:23": "invalid"},
+                             allow=self.ALLOW_GONE, fail_sites=out)
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertEqual(out.read_text(encoding="utf-8").splitlines(), [
+            "emit/thing.go:4:11",
+            "internal/parity/acp/acpmodel/gates.go:12:30",
+            "internal/parity/acp/acpmodel/gates.go:6:23",
+        ])
+
+    def test_fail_sites_is_empty_when_every_kill_is_kept(self) -> None:
+        out = self.root / "fail-sites.txt"
+        proc = self.run_gate(allow=self.ALLOW_GONE, fail_sites=out)
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(out.read_text(encoding="utf-8"), "")
 
     def test_missing_log_is_a_usage_error(self) -> None:
         proc = run_script("mutate_parity.py", "--lift-log", str(self.root / "none.log"), "--lift-src",

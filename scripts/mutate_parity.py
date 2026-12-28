@@ -2,7 +2,7 @@
 """G-mutate: the split engine must kill every mutant the verbatim lift kills, site by site.
 
 Usage: mutate_parity.py --lift-log FILE --lift-src DIR --split-log FILE --split-src DIR
-                        [--allow FILE] [--report FILE]
+                        [--allow FILE] [--report FILE] [--fail-sites FILE]
 
 Each log is the output of one run of `go run ./internal/mutate` (its `[i/N] file:line:col op orig -> repl:
 outcome (Ns)` progress lines and its closing `mutate: N of M sites run` line). Each source directory is the
@@ -30,14 +30,22 @@ lines than it ran) is a FAIL.
 Allow file: {"map": [{"lift": "model/x.go:12:5", "split": "model/y.go:40:5", "reason": "..."}],
              "allow": [{"site": "model/x.go:30:9", "reason": "..."}]}.
 Its sites are those of the two trees the logs name, so it belongs with the split tree it was written against.
+
+The lift is the reference side: its log's `mutate: method ...` line, when it has one, must say `select=module`;
+any other selection is a FAIL, and a log with no method line (the P2 lift) counts as `module`. `--fail-sites FILE`
+writes the split site of every FAIL that has one (a lift kill the split survived, timed out on or did not build),
+one per line, as an `-only-file` for the confirmation re-run with the reference method.
+
 Exit 0 when the split keeps every lift kill, 1 on any FAIL, 2 on a usage error.
-Decision: docs/decisions/0001-MADR-shared-go-stdlib-schema-generator.md, row S48; phase P2 of its PLAN.
+Decision: docs/decisions/0001-MADR-shared-go-stdlib-schema-generator.md, row S48; phase P2 of its PLAN; and
+docs/decisions/0003-MADR-fast-mutation-runs.md, rows F20 and F24.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import re
+import shlex
 import sys
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -50,6 +58,8 @@ LINE_RE = re.compile(
     r"^\[(?P<i>\d+)/(?P<n>\d+)\] (?P<file>\S+):(?P<line>\d+):(?P<col>\d+) (?P<op>\S+) "
     r"(?P<orig>.+?) -> (?P<repl>.+): (?P<outcome>" + "|".join(OUTCOMES) + r") \((?P<secs>[\d.]+)s\)$")
 SUMMARY_RE = re.compile(r"^mutate: (?P<run>\d+) of (?P<sites>\d+) sites run")
+METHOD_PREFIX = "mutate: method "
+REFERENCE_SELECT = "module"
 FUNC_RE = re.compile(r"^func (?:\(\s*(?:\w+\s+)?\*?(?P<recv>\w+)[^)]*\)\s*)?(?P<name>\w+)")
 # The packages whose qualifiers the split added or moved: the engine's and the ACP plug-in's.
 QUALIFIER_RE = re.compile(r"\b(?:load|model|emit|output|enginetest|acpload|acpmodel|acpemit|util)\.")
@@ -101,6 +111,43 @@ def normalise(text: str) -> str:
     """A source line as the key compares it."""
     text = SPACE_RE.sub(" ", text.strip()).lower()
     return QUALIFIER_RE.sub("", text)
+
+
+def parse_method(line: str) -> dict[str, str] | None:
+    """The key=value fields of a `mutate: method` line, or None when the line is not one.
+
+    Raises ValueError on a malformed line (an unbalanced quote, or a field with no '=').
+    """
+    if not line.startswith(METHOD_PREFIX):
+        return None
+    fields: dict[str, str] = {}
+    for word in shlex.split(line[len(METHOD_PREFIX):]):
+        key, sep, value = word.partition("=")
+        if not sep:
+            raise ValueError(f"method field {word!r} has no '='")
+        fields[key] = value
+    return fields
+
+
+def read_method(path: Path) -> dict[str, str] | None:
+    """The fields of a log's first method line, or None for a log with none (written before row F16)."""
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        fields = parse_method(raw.rstrip("\r"))
+        if fields is not None:
+            return fields
+    return None
+
+
+def check_reference_method(path: Path, gate: Gate) -> None:
+    """FAIL unless the lift log's method line, if any, names the reference selection (row F20)."""
+    try:
+        fields = read_method(path)
+    except ValueError as err:
+        gate.fail(f"lift log {path}: malformed method line: {err}")
+        return
+    if fields is not None and fields.get("select", REFERENCE_SELECT) != REFERENCE_SELECT:
+        gate.fail(f"lift log {path}: method select={fields.get('select')}; a reference run uses "
+                  f"select={REFERENCE_SELECT} (F20)")
 
 
 def read_log(path: Path, name: str, gate: Gate) -> list[Mutant]:
@@ -224,6 +271,7 @@ def compare(lift: list[Mutant], split: list[Mutant], allow: dict[str, str], gate
     """FAIL on every lift kill the split does not keep; return the counts."""
     kept = 0
     allowed = 0
+    fail_sites: list[str] = []
     used = {m.site for m in lift if m.pair is None and m.site in allow}
     for mu in sorted(lift, key=Mutant.order):
         if mu.outcome != KILLED:
@@ -238,6 +286,7 @@ def compare(lift: list[Mutant], split: list[Mutant], allow: dict[str, str], gate
             kept += 1
             continue
         gate.fail(f"lift kills {mu.describe()}; split {mu.pair.outcome} at {mu.pair.describe()}")
+        fail_sites.append(mu.pair.site)
     for site in sorted(set(allow) - used):
         gate.fail(f"allow entry {site}: names no unmapped lift mutant")
     new = [m for m in split if m.pair is None]
@@ -252,6 +301,7 @@ def compare(lift: list[Mutant], split: list[Mutant], allow: dict[str, str], gate
         "split_only": len(new),
         "split_only_survived": sorted(m.describe() for m in new if m.outcome != KILLED),
         "lift_only_not_killed": sorted(m.describe() for m in lift if m.pair is None and m.outcome != KILLED),
+        "fail_sites": sorted(set(fail_sites)),
     }
 
 
@@ -263,6 +313,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--split-src", type=Path, required=True)
     ap.add_argument("--allow", type=Path)
     ap.add_argument("--report", type=Path, help="write the counts and lists as JSON")
+    ap.add_argument("--fail-sites", type=Path,
+                    help="write the split site of every FAIL, one per line, as an -only-file (row F24)")
     args = ap.parse_args(argv)
     for p in (args.lift_log, args.split_log):
         if not p.is_file():
@@ -273,6 +325,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"mutate_parity: no source tree {p}", file=sys.stderr)
             return 2
     gate = Gate()
+    check_reference_method(args.lift_log, gate)
     lift = read_log(args.lift_log, "lift", gate)
     split = read_log(args.split_log, "split", gate)
     attach_source(lift, args.lift_src, "lift", gate)
@@ -284,6 +337,9 @@ def main(argv: list[str] | None = None) -> int:
     counts["fails"] = len(gate.fails)
     if args.report:
         args.report.write_text(json.dumps(counts, indent=2) + "\n", encoding="utf-8")
+    if args.fail_sites:
+        sites = counts["fail_sites"]
+        args.fail_sites.write_text("".join(f"{s}\n" for s in sites), encoding="utf-8", newline="\n")
     print(f"lift {counts['lift']} mutants, {counts['lift_killed']} killed; split {counts['split']} mutants, "
           f"{counts['split_killed']} killed; {counts['mapped']} lift mutants mapped; {counts['kills_kept']} lift "
           f"kills kept, {counts['allowed']} allowed; {counts['split_only']} split mutants of new code; "

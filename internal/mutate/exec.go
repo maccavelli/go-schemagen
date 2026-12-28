@@ -3,12 +3,16 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,6 +38,11 @@ type result struct {
 	Outcome  string   `json:"outcome"`
 	Failed   []string `json:"failed,omitempty"`
 	Seconds  float64  `json:"seconds"`
+	// Stage is the test stage that decided the mutant, 0 when no stage ran
+	// (row F16 of 0003-MADR-fast-mutation-runs.md; stages arrive in FM2).
+	Stage int `json:"stage"`
+	// GOOS is the operating system the mutant ran on (row F44).
+	GOOS string `json:"goos"`
 	// Error is the go command's output when the mutant did not build.
 	Error string `json:"error,omitempty"`
 }
@@ -41,6 +50,7 @@ type result struct {
 // testEvent is the part of a go test -json event the runner reads.
 type testEvent struct {
 	Action      string
+	Package     string
 	Test        string
 	Output      string
 	FailedBuild string
@@ -53,7 +63,7 @@ const grace = 2 * time.Minute
 // runMutant writes the mutant of s into work, and runs go test in dir with an
 // overlay that puts it in place of the file, so the tree is never written.
 func runMutant(ctx context.Context, cfg config, work string, n int, s site, src []byte) (r result) {
-	r = result{File: s.File, Line: s.Line, Column: s.Col, Operator: s.Op, Original: s.Orig, Mutant: s.Repl}
+	r = result{File: s.File, Line: s.Line, Column: s.Col, Operator: s.Op, Original: s.Orig, Mutant: s.Repl, GOOS: runtime.GOOS}
 	start := time.Now()
 	defer func() { r.Seconds = time.Since(start).Round(10 * time.Millisecond).Seconds() }()
 	out, err := mutant(s.File, src, s)
@@ -80,19 +90,192 @@ func runMutant(ctx context.Context, cfg config, work string, n int, s site, src 
 	}
 	ctx, cancel := context.WithTimeout(ctx, cfg.wait+grace)
 	defer cancel()
-	args := []string{"test", "-overlay=" + overlay, "-count=1", "-failfast", "-json", "-timeout=" + cfg.timeout}
-	if cfg.skip != "" {
-		args = append(args, "-skip="+cfg.skip)
-	}
-	args = append(args, strings.Fields(cfg.pkgs)...)
-	cmd := exec.CommandContext(ctx, "go", args...) //nolint:gosec // G204: the go command, with the tool's own flags.
+	cmd := cfg.cmd(ctx, "go", testArgs(cfg, overlay)...)
 	cmd.Dir = cfg.dir
+	setEnv(cmd, cfg.env)
 	cmd.WaitDelay = 10 * time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	runErr := cmd.Run()
 	classify(&r, runErr, ctx.Err(), &stdout, stderr.String())
 	return r
+}
+
+// setEnv adds vars to the environment cmd inherits. It is called after
+// cmd.Dir is set, so the inherited environment keeps the PWD that names
+// cmd.Dir, by which the go command resolves -overlay's paths.
+func setEnv(cmd *exec.Cmd, vars []string) {
+	if len(vars) > 0 {
+		cmd.Env = append(cmd.Environ(), vars...)
+	}
+}
+
+// testArgs returns the go test arguments of a run: through overlay when it is
+// not empty, with the run's -timeout and -skip, over cfg.pkgs.
+func testArgs(cfg config, overlay string) []string {
+	args := []string{"test"}
+	if overlay != "" {
+		args = append(args, "-overlay="+overlay)
+	}
+	args = append(args, "-count=1", "-failfast", "-json", "-timeout="+cfg.timeout)
+	if cfg.skip != "" {
+		args = append(args, "-skip="+cfg.skip)
+	}
+	return append(args, strings.Fields(cfg.pkgs)...)
+}
+
+// preflight runs cfg.pkgs once on the unmutated tree, with the run's flags
+// and build cache, which it warms. A tree whose tests fail would credit every
+// mutant with a kill, so a failure is an error naming the failing packages
+// (row F13 of 0003-MADR-fast-mutation-runs.md).
+func preflight(ctx context.Context, cfg config) error {
+	ctx, cancel := context.WithTimeout(ctx, cfg.wait+grace)
+	defer cancel()
+	cmd := cfg.cmd(ctx, "go", testArgs(cfg, "")...)
+	cmd.Dir = cfg.dir
+	setEnv(cmd, cfg.env)
+	cmd.WaitDelay = 10 * time.Second
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return fmt.Errorf("pre-flight: the unmutated tree's tests did not end within %s", cfg.wait+grace)
+	}
+	if failed := failedPackages(&stdout); len(failed) > 0 {
+		return fmt.Errorf("pre-flight: the unmutated tree fails go test in %s", strings.Join(failed, ", "))
+	}
+	return fmt.Errorf("pre-flight: go test of the unmutated tree failed: %w: %s", err, strings.TrimSpace(stderr.String()))
+}
+
+// failedPackages returns the packages whose test binary failed or did not
+// build, from go test -json events, sorted.
+func failedPackages(stdout io.Reader) []string {
+	var out []string
+	dec := json.NewDecoder(stdout)
+	for {
+		var e testEvent
+		if dec.Decode(&e) != nil {
+			break
+		}
+		if e.Action == "fail" && e.Test == "" && e.Package != "" && !slices.Contains(out, e.Package) {
+			out = append(out, e.Package)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// treeEntry is one tracked file: its path relative to the run's -dir, with
+// forward slashes, and the id of its blob in git's object store.
+type treeEntry struct {
+	path, blob string
+}
+
+// hashEntries returns the tree hash of entries: the sha256 over each path and
+// blob id, NUL-terminated, in byte order of path. A blob id is the hash of the
+// file's content as git stores it, after line-ending conversion, so the same
+// commit hashes the same on every operating system, and the hash can be
+// recomputed at a commit from git ls-tree -r (rows F17 and F42).
+func hashEntries(entries []treeEntry) string {
+	entries = slices.Clone(entries)
+	slices.SortFunc(entries, func(a, b treeEntry) int { return strings.Compare(a.path, b.path) })
+	h := sha256.New()
+	for _, e := range entries {
+		h.Write([]byte(e.path + "\x00" + e.blob + "\x00"))
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// git runs git in cfg.dir with optional locks off, so a run never rewrites
+// the tree's index, and returns its output. A failure is returned with git's
+// own message, or the context's error once ctx has ended.
+func (cfg *config) git(ctx context.Context, args ...string) ([]byte, error) {
+	cmd := cfg.cmd(ctx, "git", append([]string{"-C", cfg.dir}, args...)...)
+	cmd.Env = append(cmd.Environ(), "GIT_OPTIONAL_LOCKS=0")
+	out, err := cmd.Output()
+	if err == nil {
+		return out, nil
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if ee, ok := errors.AsType[*exec.ExitError](err); ok {
+		if msg := strings.TrimSpace(string(ee.Stderr)); msg != "" {
+			return nil, fmt.Errorf("git %s: %w: %s", args[0], err, msg)
+		}
+	}
+	return nil, fmt.Errorf("git %s: %w", args[0], err)
+}
+
+// porcelainPaths returns the paths named by git status --porcelain=v1 -z
+// output. A record is "XY path"; when X or Y is R or C (a rename or a copy)
+// the next record is the original path alone, with no "XY " prefix, and is
+// named too.
+func porcelainPaths(st []byte) []string {
+	var names []string
+	follow := false
+	for e := range strings.SplitSeq(strings.TrimRight(string(st), "\x00"), "\x00") {
+		if follow {
+			names = append(names, e)
+			follow = false
+			continue
+		}
+		if len(e) <= 3 {
+			continue
+		}
+		names = append(names, e[3:])
+		follow = strings.ContainsAny(e[:2], "RC")
+	}
+	return names
+}
+
+// treeHash returns the tree hash of the files git tracks under cfg.dir: the
+// sha256 over the path and blob id of each (hashEntries), from git ls-files
+// -s, so ignored and untracked files do not count. It refuses, with the
+// reason, a tracked file that differs from the index or HEAD (the hash would
+// not name a commit), a directory with no tracked files, and any git error:
+// a run's tree is always known (row F17, owner ruling 2026-12-27).
+func treeHash(ctx context.Context, cfg config) (string, error) {
+	st, err := cfg.git(ctx, "status", "--porcelain=v1", "-z", "--untracked-files=no", "--", ".")
+	if err != nil {
+		return "", err
+	}
+	if len(st) > 0 {
+		return "", fmt.Errorf("the tree has uncommitted changes to tracked files, refused: %s", strings.Join(porcelainPaths(st), ", "))
+	}
+	ls, err := cfg.git(ctx, "ls-files", "-s", "-z")
+	if err != nil {
+		return "", err
+	}
+	var entries []treeEntry
+	for rec := range strings.SplitSeq(string(ls), "\x00") {
+		if rec == "" {
+			continue
+		}
+		// <mode> SP <object> SP <stage> TAB <path>
+		meta, p, ok := strings.Cut(rec, "\t")
+		fields := strings.Fields(meta)
+		if !ok || len(fields) != 3 {
+			return "", fmt.Errorf("git ls-files -s: malformed entry %q", rec)
+		}
+		entries = append(entries, treeEntry{path: p, blob: fields[1]})
+	}
+	if len(entries) == 0 {
+		return "", fmt.Errorf("no file under %s is tracked by git, refused: the tree hash names the tracked files, so a run needs a git work tree (row F17)", cfg.dir)
+	}
+	return hashEntries(entries), nil
+}
+
+// goVersion returns the version of the go command the run's tests use.
+func goVersion(ctx context.Context, cfg config) (string, error) {
+	b, err := cfg.cmd(ctx, "go", "env", "GOVERSION").Output()
+	if err != nil {
+		return "", fmt.Errorf("go env GOVERSION: %w", err)
+	}
+	return strings.TrimSpace(string(b)), nil
 }
 
 // classify sets r's outcome from the go command's exit and its -json events:

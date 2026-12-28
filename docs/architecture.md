@@ -34,7 +34,7 @@ as amended 2026-12-26):
 | `emit` | Go emission through `go/ast`: `Layout`, `FileBuild`, `Render`, `RenderFile`, `GoFile` (with a plug-in's `Text` and its own helpers, `UseHelper`), the blocks `TypeDecls`, `DecodeHelpers`, `TypesFile`, `HelpersFile`, `HelperDecls`, the generated validation runtime (`validation_gen.go`, unless the layout's adopter writes it by hand), and the exported `go/ast` builders |
 | `output` | the `go/types` check of generated files before any write, and the write, both over an `emit.Layout` |
 | `enginetest` | test support: txtar cases, in-process type-checking, API listings, copying an adopter's runtime files |
-| `internal/mutate` | the mutation tester (G-mutate) |
+| `internal/mutate` | the mutation tester (G-mutate): per mutant one `go test` through an overlay; before any mutant the tree hash over the tracked files' blob ids (a dirty tree, a directory with no tracked file and any git error refused), an unmutated pre-flight run, and a build cache of the run's own; a free-space check before each mutant; `-list`, `-only-file`, `-select` (`module`), `-timeout`, `-timeout-floor`, `-min-free`; the first output line `mutate: method ...` (0003 MADR, phase FM1) |
 
 A plug-in adds behaviour to the model by declaring its own type that embeds `*model.Model`, with its
 methods on that type, and keeps the value in `Model.Ext`, where its file builders find it. ACP is the
@@ -88,7 +88,11 @@ scripts/
   check_sources.py                               G-sources: the scratch source clones are clean and at their recorded commits
   plants.py                                      G-plants: each plant, applied to a scratch copy, is caught
   parity.py                                      G-parity: regenerate an adopter's scratch clone through the engine, byte for byte
-  mutate_parity.py                               G-mutate: the split kills every mutant the verbatim lift kills, site by site
+  mutate_parity.py                               G-mutate: the split kills every mutant the verbatim lift kills, site by site; --fail-sites lists the FAILs to confirm
+  mutate_shard.py                                G-mutate: deal a -list site list into weighted shards and chunks; re-deal a pulled host; launch after a Go version check
+  mutate_run_shard.py                            G-mutate: one host's chunks in one detached driver under a detached run-heavy ticket (the host lock)
+  mutate_merge.py                                G-mutate: merge a sharded run's chunks, carried and re-run logs into one log and report
+  check_goos_tests.py                            G-mutate: every test with an operating-system condition is in testdata/goos-gated-tests.txt
   test_*.py                                      the scripts' tests, one file per script (unittest)
   testsupport.py                                 the tests' shared fixtures: temporary git repositories, script runs
 testdata/
@@ -96,6 +100,7 @@ testdata/
   sources.json                                   the source repositories and the commits the PLAN's P0 recorded
   protocol-terms.txt                             the terms TestEngineHasNoProtocol refuses in any engine file (row S47)
   mutate/p2-lift-to-split.json                   G-mutate's allow file: lift lines the split rewrote, paired or allowed with a reason
+  goos-gated-tests.txt                           the tests that assert differently by operating system (row F44 of the 0003 MADR)
 docs/
   README.md                                      ToC and the "I want to…" matrix
   architecture.md                                this file
@@ -122,14 +127,15 @@ before staging; `make ci-local` runs every target CI runs, in CI's order. Every 
 | `vet` | `go vet ./...` | Exit 0. |
 | `tidy-check` | `go mod tidy -diff`, and in `bench/` once it exists | Exit 0. |
 | `lint` | `golangci-lint run ./...` | golangci-lint v2.15.0 under `.golangci.yml`. |
+| `cross-check` | `go vet ./internal/mutate` with `CGO_ENABLED=0` for `linux/386`, `linux/arm` and `windows/386` | `internal/mutate` and its tests vet clean for the 32-bit targets `lint` does not cover (the per-OS files `freespace_unix.go` and `freespace_windows.go` use syscall types that differ by architecture). In `pre-add-check`, not in `ci-local`. |
 | `check-records` | `python3 scripts/check_records.py --check-all` | Record filenames and placement; MADR, PLAN and GATES pairing; frontmatter `status` and `date`; every relative link and `#anchor` in the records, the root `README.md`, `docs/README.md`, `docs/architecture.md` and `docs/guides/`; no unfilled `{{…}}` slot. `--next` prints the next record number. |
 | `markdownlint` | `npx --yes markdownlint-cli2@0.23.2` | Every Markdown file: the human style rules, and the record profile for MADRs and PLANs. |
 | `ci-steps-check` | `python3 scripts/check_ci_steps.py` | Every make target `ci.yml` runs is in `ci-local`, in the same order, and the reverse. |
-| `test-scripts` | `python3 -m unittest discover -s scripts -p "test_*.py"` | The scripts' tests. |
+| `test-scripts` | `python3 -m unittest discover -s scripts -p "test_*.py"` | The scripts' tests, including the GOOS scan gate over this tree (`scripts/check_goos_tests.py`, row F44 of the 0003 MADR). |
 | `plants` | `python3 scripts/plants.py --phase PN` (`PHASE=PN`), or `--all` | Every plant of the phase, applied to a scratch copy of HEAD plus the work tree's changes, makes its command fail with its expected text. Not in CI. |
 | none | `python3 scripts/check_sources.py --root <dir>` | The scratch source clones under `<dir>` are clean and at the commits in `testdata/sources.json`. Not in CI. |
 | `parity` | `python3 scripts/parity.py acp --clone $(ACP_CLONE)` | acp-go-sdk2's scratch clone regenerates byte-identically through the split engine, with no carriage return and under the version gate. Not in CI. |
-| none | `python3 scripts/mutate_parity.py --lift-log <f> --lift-src <dir> --split-log <f> --split-src <dir> --allow testdata/mutate/p2-lift-to-split.json` | Over one `internal/mutate` run of the verbatim lift and one of the split, mapped by mutated source line: every mutant the lift kills, the split kills (row S48). Not in CI: each run takes hours on one host. |
+| none | `python3 scripts/mutate_parity.py --lift-log <f> --lift-src <dir> --split-log <f> --split-src <dir> --allow testdata/mutate/p2-lift-to-split.json` | Over one `internal/mutate` run of the verbatim lift and one of the split, mapped by mutated source line: every mutant the lift kills, the split kills (row S48). A lift log whose method line names any selection but `module` is a FAIL; `--fail-sites <f>` writes the split site of every FAIL for the confirmation re-run (rows F20 and F24 of the 0003 MADR). Not in CI: each run takes hours on one host. |
 
 `bench-gate` exists as a target and refuses until its script arrives (phase P7).
 

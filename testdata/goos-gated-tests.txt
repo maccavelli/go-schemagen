@@ -1,0 +1,7 @@
+# Tests that assert differently by operating system (row F44 of
+# docs/decisions/0003-MADR-fast-mutation-runs.md): one `<package directory> <TestName>` per line.
+# scripts/check_goos_tests.py keeps this list equal to the tree; mutate_parity.py re-checks the kills
+# these tests make off Windows on the Windows reference host.
+output TestWriteReplacesChangedFiles
+output TestWriteStagingFailureReplacesNothing
+output TestCheckOtherPlatforms
