@@ -447,7 +447,7 @@ func withoutAnnotations(d *load.Definition, defaults bool) *load.Definition {
 	d.Description, d.Title = "", ""
 	DropDocsIgnore(d)
 	if defaults {
-		d.Default = nil
+		d.ClearDefault()
 	}
 	for _, p := range d.Properties {
 		withoutAnnotations(p, defaults)

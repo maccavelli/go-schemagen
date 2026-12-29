@@ -3,6 +3,7 @@ package load
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -139,7 +140,103 @@ func TestDefaultKeepsDigits(t *testing.T) {
 		t.Errorf("list's default = %#v", got)
 	}
 	if got := props["null"].Default; got != nil {
-		t.Errorf("null's default = %#v, want none", got)
+		t.Errorf("null's default = %#v, want nil", got)
+	}
+	// "default": null is present and holds nil; an absent keyword is neither
+	// (row F6 of the 0005 MADR).
+	if !props["null"].HasDefault() {
+		t.Error("null's default is reported absent; \"default\": null is present")
+	}
+	if props["big"].HasConst() || props["null"].HasConst() {
+		t.Error("a property without const reports one")
+	}
+	bare := s.Defs["T"]
+	if bare.HasDefault() || bare.HasConst() {
+		t.Error("T has neither keyword")
+	}
+}
+
+// TestConstPresence pins that "const": null is present with the value nil,
+// beside an absent const and a const of another value, at every depth (row F5
+// of the 0005 MADR), and that a copy keeps the presence (row F12).
+func TestConstPresence(t *testing.T) {
+	t.Parallel()
+	s, err := ParseSchema([]byte(`{"$defs":{"U":{"anyOf":[
+		{"title":"None","const":null},{"title":"Typed","type":"null","const":null},
+		{"title":"Str","const":"a"},{"title":"Free","type":"string"}]}}}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []struct{ has, null bool }{{true, true}, {true, true}, {true, false}, {false, false}} {
+		for name, d := range map[string]*Definition{"parsed": s.Defs["U"].AnyOf[i], "copied": DeepCopyDefinition(s.Defs["U"].AnyOf[i])} {
+			if d.HasConst() != want.has || (d.HasConst() && d.Const == nil) != want.null {
+				t.Errorf("member %d, %s: HasConst %v, Const %#v; want present %v, null %v", i, name, d.HasConst(), d.Const, want.has, want.null)
+			}
+		}
+	}
+	if s.Defs["U"].HasConst() {
+		t.Error("U has no const")
+	}
+	d := DeepCopyDefinition(s.Defs["U"].AnyOf[0])
+	d.Default, d.defaultSet = nil, true
+	if !d.HasDefault() {
+		t.Error("a default of null set by hand is reported absent")
+	}
+	d.ClearDefault()
+	if d.HasDefault() {
+		t.Error("ClearDefault left the default present")
+	}
+}
+
+// TestPresenceEscapedKeys pins that a keyword written with a JSON escape is the
+// same keyword: const and default presence, the default's number text (row
+// S50) and a registered x- keyword read an escaped spelling exactly as the
+// plain one (rows F5, F6 and F12 of the 0005 MADR; found in the review of EH1
+// pass 1, the byte pre-check of splitNode read only the plain spelling).
+func TestPresenceEscapedKeys(t *testing.T) {
+	t.Parallel()
+	ext := Extensions{"x-lenient": func(*Definition, json.RawMessage) error { return nil }}
+	nullConst := func(d *Definition) string {
+		if !d.HasConst() || d.Const != nil {
+			return fmt.Sprintf("HasConst %v, Const %#v; want present and null", d.HasConst(), d.Const)
+		}
+		return ""
+	}
+	for _, tt := range []struct {
+		name, plain, escaped string
+		problem              func(d *Definition) string
+	}{
+		{"const null", `{"N":{"const":null}}`, `{"N":{"\u0063onst":null}}`, nullConst},
+		{"const null, key escaped in the upper hex digits", `{"N":{"const":null}}`, `{"N":{"c\u006Fnst":null}}`, nullConst},
+		{"default null", `{"N":{"type":"string","default":null}}`, `{"N":{"type":"string","\u0064efault":null}}`, func(d *Definition) string {
+			if !d.HasDefault() || d.Default != nil {
+				return fmt.Sprintf("HasDefault %v, Default %#v; want present and null", d.HasDefault(), d.Default)
+			}
+			return ""
+		}},
+		{"default number text", `{"N":{"type":"number","default":1.50}}`, `{"N":{"type":"number","\u0064efault":1.50}}`, func(d *Definition) string {
+			if n, ok := d.Default.(json.Number); !ok || n != "1.50" {
+				return fmt.Sprintf("Default %#v; want json.Number 1.50, the schema's own digits", d.Default)
+			}
+			return ""
+		}},
+		{"extension", `{"N":{"type":"string","x-lenient":[1, 2]}}`, `{"N":{"type":"string","\u0078-lenient":[1, 2]}}`, func(d *Definition) string {
+			if got := string(d.Extensions["x-lenient"]); got != `[1,2]` {
+				return fmt.Sprintf("Extensions[x-lenient] = %q; want the compacted [1,2]", got)
+			}
+			return ""
+		}},
+	} {
+		for form, in := range map[string]string{"plain": tt.plain, "escaped": tt.escaped} {
+			s, err := ParseSchema([]byte(`{"$defs":`+in+`}`), ext)
+			if err != nil {
+				t.Errorf("%s, %s: %v", tt.name, form, err)
+				continue
+			}
+			if p := tt.problem(s.Defs["N"]); p != "" {
+				t.Errorf("%s, %s: %s", tt.name, form, p)
+			}
+		}
 	}
 }
 
@@ -180,6 +277,8 @@ func TestDeepCopyDefinitionCoversEveryField(t *testing.T) {
 		Extensions:            map[string]json.RawMessage{"x-k": json.RawMessage(`1`)},
 		Decoding:              Decoding{DefaultOnError: true, SkipInvalidItems: true, DefaultOnNull: true},
 		boolSchema:            &b,
+		constSet:              true,
+		defaultSet:            true,
 	}
 	ov := reflect.ValueOf(orig).Elem()
 	for i := range ov.NumField() {

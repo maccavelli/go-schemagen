@@ -37,3 +37,57 @@ func (*ClientSideConnection).DroppedNotifications() uint64
 func (*ClientSideConnection).Err() error
 func (*ClientSideConnection).SetLogger(l *slog.Logger)
 func (*ClientSideConnection).Wait() error
+-- behaviour_test.go --
+package acp
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+// A null default applies nothing: an absent key and an explicit null both
+// leave the field nil, a supplied value is kept, and a value constructed in Go
+// survives an encode and a decode (row F6 of
+// 0005-MADR-public-engine-fidelity-confinement-and-bounds.md). Opts has no
+// Validate, so there is no default for it to insert.
+func TestNullDefault(t *testing.T) {
+	for _, tt := range []struct {
+		in   string
+		want *string
+	}{
+		{`{}`, nil},
+		{`{"note":null}`, nil},
+		{`{"note":"x"}`, new("x")},
+		{`{"note":""}`, new("")},
+	} {
+		var o Opts
+		if err := json.Unmarshal([]byte(tt.in), &o); err != nil {
+			t.Fatalf("%s: %v", tt.in, err)
+		}
+		if (o.Note == nil) != (tt.want == nil) || (o.Note != nil && *o.Note != *tt.want) {
+			t.Errorf("%s decoded as %+v, want note %v", tt.in, o, tt.want)
+		}
+	}
+	built := Opts{Note: new("kept")}
+	b, err := json.Marshal(built)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"note":"kept"}`; string(b) != want {
+		t.Fatalf("constructed value encoded as %s, want %s", b, want)
+	}
+	var back Opts
+	if err := json.Unmarshal(b, &back); err != nil {
+		t.Fatal(err)
+	}
+	if back.Note == nil || *back.Note != "kept" {
+		t.Errorf("constructed value decoded back as %+v", back)
+	}
+	empty, err := json.Marshal(Opts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(empty) != `{}` {
+		t.Errorf("the zero value encoded as %s, want {}", empty)
+	}
+}

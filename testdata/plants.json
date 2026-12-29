@@ -2282,6 +2282,380 @@
         "--check-all"
       ],
       "expect": "number 0005 has a PLAN but no MADR"
+    },
+    {
+      "id": "EH1-01-true-schema-refused",
+      "phase": "EH1",
+      "row": "F1",
+      "file": "model/fidelity.go",
+      "anchor": "func checkBoolSchema(at site, v bool, keyword string) error {\n\tif v {",
+      "replacement": "func checkBoolSchema(at site, v bool, keyword string) error {\n\tif false {",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestBooleanSchema$",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestBooleanSchema"
+    },
+    {
+      "id": "EH1-02-false-position-unchecked",
+      "phase": "EH1",
+      "row": "F2",
+      "file": "model/fidelity.go",
+      "anchor": "return fmt.Errorf(\"%s: the boolean schema false matches",
+      "replacement": "return nil\n\treturn fmt.Errorf(\"%s: the boolean schema false matches",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestFalseSchemaRefused$",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestFalseSchemaRefused"
+    },
+    {
+      "id": "EH1-03-closed-object-extra",
+      "phase": "EH1",
+      "row": "F3",
+      "file": "model/model.go",
+      "anchor": "\tv, ok := ap.BoolSchema()\n\treturn !ok || v\n}",
+      "replacement": "\t_, _ = ap.BoolSchema()\n\treturn true\n}",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestClosedObjectContract$",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestClosedObjectContract"
+    },
+    {
+      "id": "EH1-04-catch-all-not-false",
+      "phase": "EH1",
+      "row": "F4",
+      "file": "model/fidelity.go",
+      "anchor": "\tcase kwNot:\n\t\treturn fmt.Errorf(",
+      "replacement": "\tcase kwNot:\n\t\treturn nil\n\t\treturn fmt.Errorf(",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestNotFalseRefused$",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestNotFalseRefused"
+    },
+    {
+      "id": "EH1-05-const-presence-dropped",
+      "phase": "EH1",
+      "row": "F5",
+      "file": "load/load.go",
+      "anchor": "\t_, has.constSet = obj[\"const\"]\n",
+      "replacement": "\thas.constSet = false\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestNullConstMember$",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestNullConstMember"
+    },
+    {
+      "id": "EH1-06-default-presence-dropped",
+      "phase": "EH1",
+      "row": "F6",
+      "file": "load/load.go",
+      "anchor": "\t\thas.defaultSet = true\n",
+      "replacement": "\t\thas.defaultSet = false\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestNullDefaultPlacement$",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestNullDefaultPlacement"
+    },
+    {
+      "id": "EH1-07-null-variant-needs-const",
+      "phase": "EH1",
+      "row": "F7",
+      "file": "model/model.go",
+      "anchor": "isNull := (ok && s == SchemaTypeNull) || nullConst(facts)",
+      "replacement": "isNull := (ok && s == SchemaTypeNull && facts.HasConst()) || nullConst(facts)",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^(TestEngineCases|TestEngineBehaviour)$",
+        "./internal/parity/cmd/paritygen"
+      ],
+      "expect": "--- FAIL: TestEngineBehaviour"
+    },
+    {
+      "id": "EH1-08-keep-extra-dropped",
+      "phase": "EH1",
+      "row": "F8",
+      "file": "model/model.go",
+      "anchor": "\tt.KeepExtra = true\n\treturn nil\n}",
+      "replacement": "\tt.KeepExtra = false\n\treturn nil\n}",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestGeneratedFilesUpToDate$",
+        "./internal/parity/cmd/paritygen"
+      ],
+      "expect": "--- FAIL: TestGeneratedFilesUpToDate"
+    },
+    {
+      "id": "EH1-09-unevaluated-false-at-catch-all",
+      "phase": "EH1",
+      "row": "F11",
+      "file": "model/fidelity.go",
+      "anchor": "\tcase kwUnevaluated:\n\t\treturn fmt.Errorf(",
+      "replacement": "\tcase kwUnevaluated:\n\t\treturn nil\n\t\treturn fmt.Errorf(",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestUnevaluatedFalseRefused$",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestUnevaluatedFalseRefused"
+    },
+    {
+      "id": "EH1-10-copy-drops-presence",
+      "phase": "EH1",
+      "row": "F12",
+      "file": "load/copy.go",
+      "anchor": "\tcopyDef := *d\n",
+      "replacement": "\tcopyDef := *d\n\tcopyDef.constSet, copyDef.defaultSet = false, false\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestNullPlacementsRefused$",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestNullPlacementsRefused"
+    },
+    {
+      "id": "EH1-11-closed-empty-object-map",
+      "phase": "EH1",
+      "row": "F13",
+      "file": "model/fidelity.go",
+      "anchor": "\treturn ok && !v\n}",
+      "replacement": "\treturn ok && !v && false\n}",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestClosedEmptyObjectNotMap$",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestClosedEmptyObjectNotMap"
+    },
+    {
+      "id": "EH1-12-definitions-in-map-order",
+      "phase": "EH1",
+      "row": "F14",
+      "file": "model/schema.go",
+      "anchor": "\tfor _, name := range slices.Sorted(maps.Keys(schema.Defs)) {\n\t\tif err := checkFidelity(",
+      "replacement": "\tfor name := range schema.Defs {\n\t\tif err := checkFidelity(",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestRefusalOrderDeterministic$",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestRefusalOrderDeterministic"
+    },
+    {
+      "id": "EH1-13-typeless-object-rejects-null",
+      "phase": "EH1",
+      "row": "F5",
+      "file": "model/fidelity.go",
+      "anchor": "\treturn !admitsNull(schema, w, map[string]bool{})\n",
+      "replacement": "\treturn !admitsNull(schema, w, map[string]bool{}) || len(w.Properties) > 0\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestNullConstMember$",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestNullConstMember"
+    },
+    {
+      "id": "EH1-14-presence-from-bytes",
+      "phase": "EH1",
+      "row": "F6",
+      "file": "load/load.go",
+      "anchor": "search for the plain spelling finds.\n\tif !bytes.HasPrefix(bytes.TrimSpace(b), []byte(\"{\")) {\n",
+      "replacement": "search for the plain spelling finds.\n\tif !bytes.HasPrefix(bytes.TrimSpace(b), []byte(\"{\")) || (!bytes.Contains(b, []byte(`\"x-`)) &&\n\t\t!bytes.Contains(b, []byte(`\"default\"`)) && !bytes.Contains(b, []byte(`\"const\"`))) {\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestPresenceEscapedKeys$",
+        "./load"
+      ],
+      "expect": "--- FAIL: TestPresenceEscapedKeys"
+    },
+    {
+      "id": "EH1-15-pointer-drops-source-name",
+      "phase": "EH1",
+      "row": "Issue1",
+      "file": "model/schema.go",
+      "anchor": "func (s site) String() string { return s.file + \"#\" + s.ptr }",
+      "replacement": "func (s site) String() string { return \"#\" + s.ptr }",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestRefusalPointer",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestRefusalPointer"
+    },
+    {
+      "id": "EH1-16-pointer-unescaped",
+      "phase": "EH1",
+      "row": "Issue1",
+      "file": "model/schema.go",
+      "anchor": "strings.NewReplacer(\"~\", \"~0\", \"/\", \"~1\").Replace(key)",
+      "replacement": "key",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestRefusalPointers$",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestRefusalPointers"
+    },
+    {
+      "id": "EH1-17-null-default-emitted",
+      "phase": "EH1",
+      "row": "F6",
+      "file": "model/fields.go",
+      "anchor": "\t\tif prop.Default != nil {",
+      "replacement": "\t\tif prop.Default != nil || prop.HasDefault() {",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^(TestEngineCases|TestEngineBehaviour)$",
+        "./internal/parity/cmd/paritygen"
+      ],
+      "expect": "--- FAIL: TestEngineCases/accept-default-null ("
+    },
+    {
+      "id": "EH1-18-new-definition-field-unplaced",
+      "phase": "EH1",
+      "row": "S14",
+      "file": "load/load.go",
+      "anchor": "\tboolSchema *bool `json:\"-\"`\n",
+      "replacement": "\tboolSchema *bool `json:\"-\"`\n\tnewKeyword *string `json:\"-\"`\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestDefinitionFieldsCovered$",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestDefinitionFieldsCovered"
+    },
+    {
+      "id": "EH1-19-null-default-always-sent",
+      "phase": "EH1",
+      "row": "F6",
+      "file": "model/fields.go",
+      "anchor": "\t\t\t\tfld.Tag = key + \",omitempty\"\n\t\t\t}\n\t\t}\n\t\tif dp := fld.Default;",
+      "replacement": "\t\t\t\tfld.Tag = key + \",omitempty\"\n\t\t\t\tif prop.HasDefault() {\n\t\t\t\t\tfld.Tag = key\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t\tif dp := fld.Default;",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestEngineBehaviour$",
+        "./internal/parity/cmd/paritygen"
+      ],
+      "expect": "--- FAIL: TestNullDefault "
+    },
+    {
+      "id": "EH1-20-validate-nil-guard-dropped",
+      "phase": "EH1",
+      "row": "F6",
+      "file": "emit/types.go",
+      "anchor": "\tif c.Shape == model.RefPointer {\n\t\tcond = Binary(Binary(Dot(\"v\", c.Field), token.NEQ, NilExpr()), token.LAND, cond)\n\t}\n\treturn IfStmt(nil, cond, Ret(",
+      "replacement": "\treturn IfStmt(nil, cond, Ret(",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestEngineBehaviour$",
+        "./internal/parity/cmd/paritygen"
+      ],
+      "expect": "--- FAIL: TestNullDefaultValidate"
+    },
+    {
+      "id": "EH1-21-onlyconst-title-unread",
+      "phase": "EH1",
+      "row": "S14",
+      "file": "model/model.go",
+      "anchor": " && p.Title == \"\"",
+      "replacement": "",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestOnlyConstReadsEveryField$",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestOnlyConstReadsEveryField"
+    },
+    {
+      "id": "EH1-22-onlyconst-decoding-unread",
+      "phase": "EH1",
+      "row": "S14",
+      "file": "model/model.go",
+      "anchor": " && !p.XOpenEnum && p.Decoding == (load.Decoding{})",
+      "replacement": " && !p.XOpenEnum",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestOnlyConstReadsEveryField$",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestOnlyConstReadsEveryField"
     }
   ]
 }

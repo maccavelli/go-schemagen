@@ -9,7 +9,10 @@ import (
 // DeepCopyDefinition returns a copy of d that shares no node, slice, map or
 // JSON value with it: Type, Const, Default and the elements of Enum are
 // copied to their leaves, and so are the registered extensions and the
-// boolean-schema mark (row S52).
+// boolean-schema mark (row S52). The copy keeps which of const and default
+// the input held, null values included: the struct copy below carries those
+// marks, and TestDeepCopyDefinitionCoversEveryField fails when it does not
+// (row F12 of the 0005 MADR).
 func DeepCopyDefinition(d *Definition) *Definition {
 	if d == nil {
 		return nil

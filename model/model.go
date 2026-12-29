@@ -329,7 +329,17 @@ type Param struct {
 	Type  TypeRef
 }
 
-// Build resolves in.
+// Build resolves in. It refuses, naming the location, a value schema it would
+// otherwise widen or drop: the boolean schema false at a value-schema position
+// (a fragment passed straight to Build included), unevaluatedProperties false,
+// a closed object without properties as a property, items schema or map value,
+// const null anywhere but the null variant of a union, an overlapping null
+// branch, and default null anywhere but an optional nullable pointer field.
+// additionalProperties false on an object with properties is not a refusal: it
+// builds as the same object without it and drops unknown keys on decode. When
+// several refusals apply, the one returned is the first in sorted definition
+// order and then in subschema order. See docs/architecture.md, "Boolean
+// schemas and null".
 func Build(in Input) (*Model, error) {
 	m, err := resolve(in)
 	if err != nil {
@@ -347,7 +357,7 @@ func resolve(in Input) (*Model, error) {
 	if p == nil {
 		p = &Plugin{}
 	}
-	if err := checkRefs(schema); err != nil {
+	if err := checkRefs(schema, in.File); err != nil {
 		return nil, err
 	}
 	r, err := newRules(&p.Rules)
@@ -941,7 +951,7 @@ func negatesSibling(t *Type, idx int, not *load.Definition) bool {
 		return false
 	}
 	value, ok := p.Const.(string)
-	if !ok || !reflect.DeepEqual(*p, load.Definition{Const: value}) {
+	if !ok || !onlyConst(p, value) {
 		return false
 	}
 	bare := *not
@@ -955,6 +965,15 @@ func negatesSibling(t *Type, idx int, not *load.Definition) bool {
 		}
 	}
 	return false
+}
+
+// onlyConst reports whether p is the schema {"const": value}: no other
+// keyword and no annotation. A const's presence is a mark of the loader, so
+// the comparison is by field, not against a literal Definition.
+func onlyConst(p *load.Definition, value string) bool {
+	_, isBool := p.BoolSchema()
+	return p.Const == value && !isBool && slices.Equal(refSiblings(p), []string{kwConst}) && p.Ref == "" &&
+		p.Description == "" && p.Title == "" && !p.Deprecated && !p.XOpenEnum && p.Decoding == (load.Decoding{})
 }
 
 // checkOwnKeys refuses a union with properties of its own and a variant that
@@ -1055,8 +1074,11 @@ func buildVariant(schema *load.Schema, n *Namer, t *Type, owner string, idx int,
 	if target, ok := strings.CutPrefix(v.Ref, RefPrefix); ok && schema.Defs[target] != nil {
 		facts = ExpandAllOf(schema, schema.Defs[target])
 	}
+	// The null variant is a member of type null, or an exact-null const
+	// member, which checkFidelity has found bare and, with checkNullBranches,
+	// found to overlap no other member (row F5 of the 0005 MADR).
 	s, ok := facts.Type.(string)
-	isNull := ok && s == SchemaTypeNull
+	isNull := (ok && s == SchemaTypeNull) || nullConst(facts)
 
 	dv, err := discriminatorValue(owner, facts, discKey)
 	if err != nil {

@@ -52,6 +52,34 @@ first plug-in, a test-only copy kept until acp-go-sdk2 adopts the module:
 `testdata/sources.json` records, builds `paritygen`, removes the generated files, regenerates the clone and
 requires every file unchanged.
 
+## Boolean schemas and null
+
+`model.Build` refuses a value schema it would otherwise widen or drop, before any emit. The rules are rows F1 to
+F8 and F11 to F14 of `docs/decisions/0005-MADR-public-engine-fidelity-confinement-and-bounds.md`, built by phase
+EH1:
+
+| Form | Contract |
+| :--- | :--- |
+| `true` as a definition, property, `items` or member | permissive: no Go type of its own, raw JSON in a field; `additionalProperties: true` keeps the other keys |
+| `false` at a value-schema position, under `not` included | refused, naming the position; never lowered to a permissive type. `load` still reads it (`Definition.BoolSchema`) |
+| `additionalProperties: false` on an object with properties | unknown keys are dropped on decode, as with no `additionalProperties`; nothing is kept and nothing is refused. Strict decode is P4's (row S54 of the 0001 MADR) |
+| `additionalProperties: false` on an object with no properties, as a property, `items` schema or map value | refused: it would type as `map[string]any`. As a definition it is the empty struct |
+| `not: false` | refused, at a catch-all too: it is not a closed-object form and nothing generated implements "not nothing" (row F4) |
+| `unevaluatedProperties: false` | refused, at a catch-all too, until P4 implements the applicator (row F11) |
+| `const: null` | the null variant of a union, as a bare direct `anyOf` or `oneOf` member of a definition whose other members are each proven to reject null (their `type` excludes it, or an enum or const does); a member with no `type` admits null, whatever `properties` and `required` it has, and is refused as unproven; refused anywhere else, and beside another assertion |
+| `default: null` | supported on an optional pointer field of a definition's object whose schema admits null, where the decoder's nil for an absent key is the default (no code, no "Defaults to" line); refused anywhere else |
+
+`load` records that `const` and `default` were present, so `"const": null` is told from no const
+(`Definition.HasConst`, `HasDefault`); `DeepCopyDefinition` and the ACP merge keep the mark. When one input
+breaks several of these rules the refusal reported is deterministic, the same on every run and every OS (row F14):
+definitions are checked in sorted order, and for each one `checkFidelity` walks its subschemas in the order of
+`model.subschemas` (`items`, `additionalProperties`, `not`, `unevaluatedProperties`, the properties by name, then
+the `anyOf`, `oneOf` and `allOf` members), then refuses a union whose null member overlaps another, before the same
+definition's other checks (references, typing, `deprecated`, keywords) run. Every one of these refusals names its
+position as a JSON Pointer from the top of the schema, such as `#/$defs/Opt/oneOf/1`, with the source name
+(`model.Input.File`) in front when there is one, such as `api/schema.json#/$defs/Opt/oneOf/1`; a key with a `/` or
+`~` is escaped as `~1` and `~0`. Older refusals keep their definition-path text until row S1's migration.
+
 ## Tree
 
 ```text
@@ -60,6 +88,7 @@ LICENSE                                          Apache License, Version 2.0 (ac
 NOTICE                                           the repositories code is lifted from, one entry each
 go.mod                                           module path and go line; requires nothing
 doc.go                                           package schemagen: the module overview, no code
+CHANGELOG.md                                     the changes since the last tag, under Unreleased until v0.1.0
 Makefile                                         the gates as targets; see Gates
 .golangci.yml                                    golangci-lint v2 configuration, acp-go-sdk2's verbatim
 .github/workflows/ci.yml                         CI: the same make targets as `make ci-local`, on Linux, macOS and Windows

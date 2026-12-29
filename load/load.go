@@ -89,9 +89,32 @@ type Definition struct {
 	Decoding Decoding `json:"-"`
 
 	// boolSchema records whether this definition was a boolean schema (true/false).
-	// JSON Schema allows boolean schemas, where true matches anything and false matches nothing.
-	// We ignore the semantic difference in codegen and treat both as permissive/unknown shapes.
+	// JSON Schema allows boolean schemas, where true matches anything and false
+	// matches nothing. The loader keeps reading both; the model refuses false at
+	// a value-schema position (row F2 of the 0005 MADR), so false is never
+	// lowered to a permissive shape.
 	boolSchema *bool `json:"-"`
+	// constSet and defaultSet record that the keyword was present in the
+	// input, which Const == nil and Default == nil cannot tell from an absent
+	// keyword: "const": null and "default": null are present and hold nil
+	// (rows F5, F6 and F12 of the 0005 MADR).
+	constSet, defaultSet bool
+}
+
+// HasConst reports whether d has a const keyword, a const of null included.
+func (d *Definition) HasConst() bool {
+	return d != nil && (d.constSet || d.Const != nil)
+}
+
+// HasDefault reports whether d has a default keyword, a default of null
+// included.
+func (d *Definition) HasDefault() bool {
+	return d != nil && (d.defaultSet || d.Default != nil)
+}
+
+// ClearDefault removes d's default keyword, its presence included.
+func (d *Definition) ClearDefault() {
+	d.Default, d.defaultSet = nil, false
 }
 
 // BoolSchema reports whether d was the boolean schema true or false, and
@@ -117,7 +140,7 @@ func (d *Definition) UnmarshalJSON(b []byte) error {
 		return nil
 	}
 	// Fallback to normal object decoding
-	rest, ext, def, err := splitNode(b)
+	rest, ext, def, has, err := splitNode(b)
 	if err != nil {
 		return err
 	}
@@ -130,6 +153,7 @@ func (d *Definition) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	a.Extensions, a.Default = ext, def
+	a.constSet, a.defaultSet = has.constSet, has.defaultSet
 	*d = Definition(a)
 	return nil
 }
@@ -145,18 +169,27 @@ var declaredKeys = sync.OnceValue(func() map[string]bool {
 	return keys
 })
 
+// presence records which of a node's const and default keywords the input
+// held, null values included.
+type presence struct{ constSet, defaultSet bool }
+
 // splitNode takes out of the JSON object b the x- keywords Definition does
 // not declare, compacted, and its default, decoded with every number a
-// json.Number (row S50), and returns b without them. A b that is not an
-// object, or that holds neither, is returned as it is.
-func splitNode(b []byte) (rest []byte, ext map[string]json.RawMessage, def any, err error) {
-	if !bytes.HasPrefix(bytes.TrimSpace(b), []byte("{")) || (!bytes.Contains(b, []byte(`"x-`)) && !bytes.Contains(b, []byte(`"default"`))) {
-		return b, nil, nil, nil
+// json.Number (row S50), and returns b without them, with which of const and
+// default b held, whatever their value (rows F5 and F6 of the 0005 MADR). A b
+// that is not an object, or that holds none of them, is returned as it is.
+func splitNode(b []byte) (rest []byte, ext map[string]json.RawMessage, def any, has presence, err error) {
+	// Presence is read from the decoded keys, never from the bytes: a key may
+	// be written with a JSON escape ("\u0063onst" is const), which no byte
+	// search for the plain spelling finds.
+	if !bytes.HasPrefix(bytes.TrimSpace(b), []byte("{")) {
+		return b, nil, nil, presence{}, nil
 	}
 	var obj map[string]json.RawMessage
 	if jerr := json.Unmarshal(b, &obj); jerr != nil {
-		return b, nil, nil, nil //nolint:nilerr // left to the strict decoder, which reports it with its context.
+		return b, nil, nil, presence{}, nil //nolint:nilerr // left to the strict decoder, which reports it with its context.
 	}
+	_, has.constSet = obj["const"]
 	changed := false
 	for key, raw := range obj {
 		if !strings.HasPrefix(key, "x-") || declaredKeys()[key] {
@@ -164,7 +197,7 @@ func splitNode(b []byte) (rest []byte, ext map[string]json.RawMessage, def any, 
 		}
 		var c bytes.Buffer
 		if err := json.Compact(&c, raw); err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, presence{}, err
 		}
 		if ext == nil {
 			ext = map[string]json.RawMessage{}
@@ -177,16 +210,17 @@ func splitNode(b []byte) (rest []byte, ext map[string]json.RawMessage, def any, 
 		dec := json.NewDecoder(bytes.NewReader(raw))
 		dec.UseNumber()
 		if err := dec.Decode(&def); err != nil {
-			return nil, nil, nil, fmt.Errorf("default: %w", err)
+			return nil, nil, nil, presence{}, fmt.Errorf("default: %w", err)
 		}
 		delete(obj, "default")
+		has.defaultSet = true
 		changed = true
 	}
 	if !changed {
-		return b, nil, nil, nil
+		return b, nil, nil, has, nil
 	}
 	rest, err = json.Marshal(obj)
-	return rest, ext, def, err
+	return rest, ext, def, has, err
 }
 
 // refuseNull fails when the JSON object b holds key with the value null,

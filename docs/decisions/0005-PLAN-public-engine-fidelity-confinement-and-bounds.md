@@ -939,7 +939,7 @@ The pointers into the 0001 records landed. This PLAN's status is `implemented` o
 ## Execution Record
 
 Phase EH0 ran pass 1 but is **not closed** (its exit items are listed in EH0 step 10 and the review entry at the end
-of this section). EH1 to EH6 have not run. Each pass is recorded here as `### EHn, pass k (date)`: the tree it
+of this section). ~~EH1 to EH6 have not run.~~ *(2026-12-28: EH1 pass 1 ran, see its entry at the end of this section; EH2 to EH6 have not run.)* Each pass is recorded here as `### EHn, pass k (date)`: the tree it
 built on, the phase host by kind, the commands and their exit codes, the failing-first evidence, the plants output,
 the parity evidence, and a dated entry for every deviation.
 
@@ -1309,3 +1309,300 @@ Findings and edits:
 * **Strict decode** (owner ruling the same day, go-mcp-lib 0030): the 0001 pair gains row S54 and P4 step 7; this pair's F3 row and Interactions now say P4 builds it.
 
 Unmoved: every state-table row other than X3 (49 rows: 14 F, 11 C, 20 B, 4 X; 35 decided, 14 out of scope); `go.mod` and the toolchain premises; the Make targets. Follow-ups, not pulled in: `TestCheckCancelReapsGo`'s wall-clock fallbacks under G-mutate load (watch at P3's first run); the 0003 PLAN row in `docs/README.md` still says FM2 is uncommitted (0003's to correct).
+
+### EH1, pass 1 (2026-12-28)
+
+**Approval.** The owner, 2026-12-28: "Approve; start after FM2 lands (Recommended)", then "approved to start
+go-schemagen 0005 plan whenever possible". FM2 landed as `cc661a0`; EH0 and the re-ground are committed as `0b61a3d`.
+
+**Tree and hosts.** Built on `0b61a3d`, clean at the start. The work tree is uncommitted; nothing is staged. Hosts,
+by kind: tests, race and plants on the Linux machine; the pre-add checks, the three-GOOS lint and the parity run
+on this macOS machine. Another agent works in scratch copies on the strict-decode assessment (a report only); this
+pass touched none of its files, and EH1 does not build strict decode (row S54, P4 step 7).
+
+**Re-ground at `0b61a3d`.** `git diff --quiet dfdfcf2 0b61a3d` over `load`, `model`, `emit`, `output`,
+`enginetest`, `internal/parity`, `testdata/stubgo`, `testdata/protocol-terms.txt`, `Makefile` and `go.mod` exits 0,
+so every engine citation stands as EH0 read it. The EH1 sites were re-read at `0b61a3d` and hold the code the rows
+describe: `load/load.go` `splitNode` trigger (line 153, `"x-` and `"default"` only), `DecodeStrict` (126),
+`default` extraction (176); `model/model.go` `keepExtra` (720 to 743), `admitsExtra` (826 to 832), the catch-all
+`not` refusal (1338 to 1343); `model/schema.go` `checkKeywords` (267 to 341), `admitsNull` (601 to 614),
+`subschemas` (621 to 640); `model/fields.go` (331, 340 to 348, 450 to 456); `acpload/merge.go` `sameShape` (437,
+438) and `withoutAnnotations` (line 450, `d.Default = nil`); `model/flatten.go` (169, 173); `acpload/manifest.go`
+`sameMerge` (471). No drift that changes a row's meaning.
+
+**Failing first.** Before any production edit (`go test -count=1`, `GOTOOLCHAIN=local`):
+
+- `model`: `TestFalseSchemaRefused` (every placement built: `Build = <nil>`), `TestUnevaluatedFalseRefused` (the
+  catch-all case built), `TestClosedEmptyObjectNotMap` (property, `items` and map-value cases built),
+  `TestNullDefaultPlacement` (the non-nullable string, the required field, the const-constrained case and the
+  nested, definition and inline-variant placements built), `TestNullConstMember` (the null member was an untyped
+  titled variant, `IsNull` false; no overlap was refused), `TestNullPlacementsRefused` (every case built, loaded,
+  direct and copied), `TestRefusalOrderDeterministic` (`Build accepted two violations`), and the amended
+  `TestBooleanSchema` false half (`{"B":false}: Build = <nil>, want the boolean schema false refused`). 8 failed.
+- `load`: `TestDefaultKeepsDigits` (`null's default is reported absent; "default": null is present`) and
+  `TestConstPresence` (members 0 and 1, parsed and copied: `HasConst false, Const <nil>; want present true, null true`).
+- The engine case: the case's `want.api` was first written from the unchanged code with `-update` and matched, so
+  `TestEngineCases` passed; `TestEngineBehaviour/accept-null-const-member` failed on the unchanged code with
+  `Validate = Opt must have exactly one variant set`, `NewOptNone marshalled as {}; want null`, and `{}` and
+  `{"x":1}` decoding with no error. The case's `want.api` is the same after the change: only behaviour moved.
+- Pinned green before the change, as the PLAN says: `TestClosedObjectContract` (F3) and `TestNotFalseRefused` (F4);
+  F7's three engine cases and `accept-default-null.txtar` and `accept-additional-properties.txtar` are untouched.
+
+**Built.**
+
+- `load`: `Definition` gains unexported `constSet` and `defaultSet`; `splitNode`'s trigger now includes `"const"` and
+  it returns which of the two the object held (`presence`), so `"const": null` and `"default": null` are present
+  with the value nil, and S50's number text is as before. New `HasConst`, `HasDefault` and `ClearDefault`. The struct
+  copy in `DeepCopyDefinition` carries the marks (comment added); the comment at the old lines 91 to 94 now states
+  F2's contract.
+- `model` (new `fidelity.go`): `checkFidelity` runs first for each definition in sorted order and then in
+  `subschemas` order (F14) and refuses `false` at a value-schema position (F2), the closed empty object as a
+  property, `items` schema or map value (F13), `const: null` unless it is a bare direct `anyOf` or `oneOf` member of a
+  definition (F5, F12) and `default: null` unless it is on an optional pointer field of a definition's object whose
+  schema admits null (F6, F12). `checkKeywords` refuses `unevaluatedProperties: false` anywhere (F11). `buildVariant`
+  reads an exact-null const member as the existing null variant, and `checkNullBranches` refuses a union whose other
+  members do not all reject null (F5). `refSiblings`, `admitsNull` and `negatesSibling` (now `onlyConst`) read
+  presence. `Build`'s doc comment states the refusals. `emit` is unchanged (step 4's "only if" did not apply: the
+  null variant already encodes `null` and validates).
+- `acpload`: `withoutAnnotations` calls `ClearDefault`, so ignoring defaults ignores a null default too.
+
+**Rows and tests.** F1 `TestBooleanSchema` true half and `TestClosedObjectContract`'s `true` case; F2
+`TestFalseSchemaRefused`; F3 `TestClosedObjectContract`; F4 `TestNotFalseRefused`; F5 `TestNullConstMember` and the
+engine case `accept-null-const-member.txtar`; F6 `TestNullDefaultPlacement` and the amended
+`load.TestDefaultKeepsDigits`; F7 the three engine cases, unchanged; F8 the four parity checks; F11
+`TestUnevaluatedFalseRefused`; F12 `TestNullPlacementsRefused` (loaded, direct and copied) with
+`load.TestConstPresence` and, for the merge, `acpload.TestChangeKeepsNullPresence` and
+`acpload.TestSameShapeSeesNullPresence`; F13 `TestClosedEmptyObjectNotMap`; F14 `TestRefusalOrderDeterministic`.
+`load.TestDeepCopyDefinitionCoversEveryField`'s fixture sets both presence fields.
+
+**Gates, after the last edit.**
+
+- `make test` on the Linux machine, exit 0 (all packages ok; `internal/mutate` 269 s, `paritygen` 187 s); an earlier
+  run before the lint-driven constant rename also exit 0. `TestEngineHasNoProtocol` is inside it.
+- `go test -race -shuffle=on ./load ./model ./internal/parity/acp/acpload` on the Linux machine, exit 0. EH1 adds
+  no goroutine or timer test, so no race50.
+- `make plants PHASE=EH1` on the Linux machine, exit 0: `plants: 12 plants, 12 caught, 0 failed`. Each line reads
+  `CAUGHT EH1-nn-... (Fnn): exit 1, output has '--- FAIL: <test>'`: EH1-01 `TestBooleanSchema`, EH1-02
+  `TestFalseSchemaRefused`, EH1-03 `TestClosedObjectContract`, EH1-04 `TestNotFalseRefused`, EH1-05
+  `TestNullConstMember`, EH1-06 `TestNullDefaultPlacement`, EH1-07 `TestEngineBehaviour`, EH1-08
+  `TestGeneratedFilesUpToDate`, EH1-09 `TestUnevaluatedFalseRefused`, EH1-10 `TestNullPlacementsRefused`, EH1-11
+  `TestClosedEmptyObjectNotMap`, EH1-12 `TestRefusalOrderDeterministic`. EH1-05 was also run by hand on a scratch
+  copy against the engine case: `TestEngineBehaviour/accept-null-const-member` fails with its `TestNullConstMember`.
+- Parity, the four checks of "How ACP output stays byte-identical": `TestGeneratedFilesUpToDate` and
+  `TestGoldenDeterministic` pass inside `make test`; `make parity ACP_CLONE=<scratch clone at 10a80569eb84>` on this
+  macOS machine, exit 0, `parity acp: 920 files compared, identical; 7 generated files LF`; `git diff --stat HEAD --
+  '*_gen.go'` prints nothing and `git status --porcelain` over the engine cases lists only the new case; EH1-08
+  changes one ACP output byte and is caught.
+- Lint, three GOOS, golangci-lint run on this macOS machine: darwin (inside `make pre-add-check`), linux and windows
+  each `0 issues.`.
+- `make pre-add-check` through `run-heavy` on this macOS machine, after the last code edit: exit 0 (60 s;
+  fmt-check, vet, lint, cross-check, tidy-check, module-check, test-scripts, ci-steps-check, check-records and
+  markdownlint, `0 issues in 0 files`). A first run, before the `kwConst` and `kwType` rename, failed `lint` with six
+  `goconst` findings; that is deviation 6. After this entry's last edit, `make check-records markdownlint` exit 0
+  (`0 issues in 0 files`) and `make parity` exit 0 again (`920 files compared, identical`), both on this macOS machine.
+
+**Deviations and choices, dated 2026-12-28.**
+
+1. Plant anchors follow the built code, not the PLAN's word: the PLAN's EH1-11 mutates `mapValues`, but F13's refusal
+   is `closedEmptyObject` in `checkFidelity`, so the plant makes that predicate always false; EH1-10 resets the
+   presence marks explicitly after the struct copy, since the copy carries them. Each plant still breaks the row it
+   names and is caught by the test the map names (EH1-07 is caught by `TestEngineBehaviour`, the engine cases' behaviour
+   test, which its command runs with `TestEngineCases`).
+2. New exported API the PLAN does not name: `load.Definition.HasConst`, `HasDefault` and `ClearDefault`. `model` and
+   `acpload` are other packages, so the presence marks need accessors, and `withoutAnnotations` needs a way to drop a
+   default with its mark. v0 signature additions (row S40).
+3. `negatesSibling` compared a sibling's `{"const": value}` to a literal `load.Definition{Const: value}` with
+   `reflect.DeepEqual`; a const now carries a presence mark, so the comparison is by field (`onlyConst`). Its row, S14,
+   and `TestNotNegatingASiblingDiscriminator` are unchanged.
+4. ~~`rejectsNull` treats an object the generator types from its properties as rejecting null even when it has no
+   `type`, because `admitsNull`'s "says nothing, admits any" would otherwise refuse every union of untyped objects
+   beside a null const.~~ *(Reviewed and reversed in pass 2, 2026-12-28: under JSON Schema 2020-12 `properties` and
+   `required` constrain only objects, so a member with them and no `type` accepts null, and row F5 says "Refuse
+   overlapping or unproven null branches". The deviation widened F5 and let a null the schema's `oneOf` refuses into
+   the null variant. Restored: a member rejects null only when proven. See "EH1, pass 2".)*
+5. The scratch ACP clone for `make parity` lives on this macOS machine, so the parity run is here and not on the phase
+   host; the pre-push run repeats it on all three operating systems. `GOOS=linux golangci-lint` needed
+   `CGO_ENABLED=0` here: without it the first run reported one `typecheck` issue, `could not import net (cgo
+   preprocessing failed)` in `internal/mutate/mutate_test.go`, a cross-compilation limit of this machine and not a
+   finding.
+6. `goconst` flagged the strings `const` and `type`; they became `kwConst` and `kwType` in `model/schema.go`.
+7. F14's load half and the `x-` and `default` instance-data rules are EH3's and are not touched.
+
+**Not done, and why.** Row F5's "marshal" and F6's "decoder" behaviours are the existing generated code's and need no
+engine change (EH0's reading of `emit/types.go` held). C, B and X rows other than X3's pointer belong to EH2 to EH6.
+`docs/README.md` was not edited: the row text is in the coordinator's scratch notes.
+
+**Exit.** Met: no blocker; F1 to F8 and F11 to F13 tested, F14's model half tested; EH1-01 to EH1-12 caught; the
+four parity checks pass; the docs step (doc comments, `docs/architecture.md` "Boolean schemas and null", the new
+`CHANGELOG.md` `Unreleased` section) landed. *(Reopened 2026-12-28 by the code review of pass 1; see pass 2.)*
+
+### EH1, pass 2 (2026-12-28)
+
+**Tree.** Built on `0b61a3d` plus `c4f19a0` (records only), with pass 1's work uncommitted; nothing staged, nothing
+committed. Rule of the pass, from the owner: "red-first development prevents this shit". Each finding got its test
+first, run against the pass-1 code, then the fix. Hosts, by kind: red runs, `make test`, the race run and the
+plants on the Linux machine (the pass-1 phase host); pre-add, three-GOOS lint and parity on this macOS machine.
+
+**Findings of the review, with the red run and the fix.**
+
+1. *Critical: `rejectsNull` took a typeless member with `properties` as rejecting null.* Red: `TestNullConstMember`
+   gained two cases (an inline typeless member with `properties` and `required`, and a `$ref` to such a definition,
+   both beside a `const: null` member of a `oneOf`); on pass 1's code each reported `Build = <nil>`, so the null
+   variant would have taken a null the schema's `oneOf` refuses. Fix: `rejectsNull` is `!admitsNull`, with no
+   `properties` heuristic. F5 is restored: a member rejects null only when proven (its `type`, or an enum or const,
+   excludes it). Pass 1's deviation 4 is struck and its reversal recorded above. `docs/architecture.md` (the
+   `const: null` row) and `CHANGELOG.md` say it. Plant EH1-13 restores the heuristic and is caught.
+2. *Important: `splitNode` found `const`, `default` and `x-` by a byte search for the plain spelling.* Red:
+   `load.TestPresenceEscapedKeys` (plain and escaped spellings of each form; the escaped `const` also in upper-case
+   hex). On pass 1's code: `"\u0063onst": null` reported `HasConst false`; `"\u0064efault": null` reported
+   `HasDefault false`; `"\u0064efault": 1.50` was **dropped** (`Default <nil>`, because the unconditional
+   `a.Default = def` overwrote the decoded value with nil); a registered `"\u0078-lenient"` was refused as
+   `unknown field "x-lenient"`. Fix: no byte pre-check; presence, extensions and the default are read from the
+   decoded map's keys. Found in review, predating this diff: the `"x-` byte check of the same shape had the same
+   hole at `0b61a3d` (an escaped registered `x-` key was refused where the plain one is kept).
+   Cost, for EH5's measurement: every object node now decodes into a map where a node with none of the three
+   plain spellings skipped it; EH5's E1 bound is unchanged and a miss there is that phase's to explain. Plant
+   EH1-14 restores the byte pre-check and is caught by the same test.
+3. *Important: F6's test was model-only.* `accept-default-null.txtar` gained a `behaviour_test.go`
+   (`TestNullDefault`, run by `TestEngineBehaviour` through the emitted decoder): an absent key and an explicit null
+   both leave `Note` nil, a supplied value and the empty string are kept, and a value constructed in Go survives
+   encode and decode; the zero value encodes `{}`. The case's `Opts` has no `Validate` (its `want.api` lists none, and
+   no default is inserted), so "survives validation" is the round trip; the case's bytes and `want.api` are
+   unchanged. Plant EH1-17 makes the model treat a present null default as a default and ~~is caught by
+   `TestEngineCases` and `TestEngineBehaviour`~~. *(False, corrected in pass 3: only
+   `TestEngineCases/accept-default-null` catches EH1-17, because `want.api` gains `(*Opts).UnmarshalJSON`;
+   `TestNullDefault` does not fail under it. The loose expect `--- FAIL: TestEngine` hid this. Also, "survives
+   validation is the round trip" did not test F6's promise: `accept-default-null.txtar` has no `Validate` only because
+   of its shape. See "EH1, pass 3".)*
+4. *Important: the new refusals did not name a JSON Pointer.* Red: `TestRefusalPointers` (28 cases across rows F2,
+   F4 to F6 and F11 to F13, each with and without `Input.File`) and `TestRefusalPointerDirectFragment`; on pass 1's
+   code every message began with a definition path (`S.properties.v: ...`) and none carried a source name. Fix: a
+   `site` (source name and JSON Pointer) printed as `file#/$defs/Name/properties/key`, or `#/$defs/...` with no
+   source name, keys escaped as `~0` and `~1`; `checkRefs` takes `Input.File`; `subschemas` carries each node's
+   pointer segment and property name. `not: false` (F4) and `unevaluatedProperties: false` (F11) are now refused in
+   `checkFidelity`, at the position of the keyword's value, replacing the `checkKeywords` and catch-all refusals for
+   the false case; the overlap of a null member (F5) moved from `buildUnion` into `checkFidelity` at the definition,
+   so it has the pointer and the source name, and names both members (`#/$defs/Opt/oneOf/0: const null overlaps the
+   member at /$defs/Opt/oneOf/1`). The existing tests' dotted positions became pointers: that follows the MADR's
+   decided format, it loosens none (each asserts the same refusal and a position). Plants EH1-15 (the source name
+   dropped) and EH1-16 (no escaping) are caught.
+5. *Minor, docs.* `docs/architecture.md` no longer says `not: false` is refused "until P4" (it is a standing F4
+   refusal; only F11's `unevaluatedProperties: false` waits for P4). The error-order claim in `docs/architecture.md`
+   and `CHANGELOG.md` states the real order: definitions sorted; in each, `checkFidelity` over `subschemas` order, then
+   a union's null-member overlap, then that definition's other checks (references, typing, `deprecated`, keywords);
+   deterministic, as F14 requires.
+6. *Minor: `onlyConst` did not fail when `Definition` gained a field.* `TestDefinitionFieldsCovered` reflects over
+   `Definition`'s fields and fails for any that is neither listed as read by `onlyConst` (through `refSiblings` and
+   its direct comparisons) nor in the ignored list (empty today). It passes on today's `Definition`, so its failing
+   run is the plant: EH1-18 adds a field on a scratch copy and the test fails, naming the field.
+
+**Deviations, dated 2026-12-28.**
+
+1. *The PLAN omitted the MADR's error format (the "Issue #1" paragraph, new refusals "name the position as a JSON
+   Pointer ... with the supplied source name when available") from EH1.* Pass 1 built definition paths and never read
+   `Input.File`; the review found it. Pass 2 builds it. B1, B13 and B16's refusals, which the same paragraph names,
+   are EH3's and take the format there.
+2. *Plants.* The PLAN's EH1-04 and EH1-09 mutated the catch-all `Excluded` check and `checkKeywords`; both refusals
+   of the false forms now live in `checkFidelity` (finding 4), so their anchors moved to the `case kwNot` and
+   `case kwUnevaluated` returns of `checkBoolSchema`; EH1-01 and EH1-02 moved with the same function. Six plants are
+   new: EH1-13 to EH1-18, so EH1 has 18 plants and the program 54 (the PLAN's count of 48 and its "12 in EH1" were
+   pass 1's; the later phases' counts are unchanged).
+3. *Files.* New in the staging list: `model/pointer_test.go` and the engine case's added `behaviour_test.go` section
+   (`accept-default-null.txtar`, whose generated output is unchanged); `model/schema_test.go` changes only the
+   `checkRefs` call. `internal/parity/acp/acpload` is unchanged since pass 1.
+4. A `for` loop over two GOOS values was used for the lint runs: one command, no logic; noted for the rule.
+
+**Gates, after the last code edit.**
+
+- `make test` on the Linux machine, exit 0 (11 `ok` packages). The run began before one lint-only edit to
+  `load/load_test.go` (a helper signature); the race run below, after it, covers `load`.
+- `go test -race -shuffle=on ./load ./model ./internal/parity/acp/acpload` on the Linux machine, exit 0
+  (`load` 1.0 s, `model` 1.4 s, `acpload` 2.7 s). No goroutine or timer test was added, so no race50.
+- `make plants PHASE=EH1` on the Linux machine, exit 0: `plants: 18 plants, 18 caught, 0 failed`. A first run found
+  three stale anchors (EH1-01, EH1-02 in the moved function, and EH1-14 whose anchor was not unique in `load.go`);
+  each was re-anchored and the run repeated, the 15 others caught both times. Failure lines:
+  `TestBooleanSchema`, `TestFalseSchemaRefused`, `TestClosedObjectContract`, `TestNotFalseRefused`,
+  `TestNullConstMember` (EH1-05 and EH1-13), `TestNullDefaultPlacement`, `TestEngineBehaviour`,
+  `TestGeneratedFilesUpToDate`, `TestUnevaluatedFalseRefused`, `TestNullPlacementsRefused`,
+  `TestClosedEmptyObjectNotMap`, `TestRefusalOrderDeterministic`, `TestPresenceEscapedKeys` (EH1-14),
+  `TestRefusalPointer` and `TestRefusalPointers` (EH1-15, EH1-16), `TestEngine` (EH1-17) and
+  `TestDefinitionFieldsCovered` (EH1-18). EH1-08 still changes one ACP output byte and is caught.
+- `make parity ACP_CLONE=<scratch clone at 10a80569eb84>` on this macOS machine, exit 0:
+  `parity acp: 920 files compared, identical; 7 generated files LF`. `git diff --stat HEAD -- '*_gen.go'` prints
+  nothing: ACP bytes are unchanged.
+- golangci-lint with `CGO_ENABLED=0` for linux and windows, each `0 issues.`; darwin runs inside `make
+  pre-add-check`. A first `make pre-add-check` failed `lint` on five `thelper` findings in the new
+  `load.TestPresenceEscapedKeys` closures (they took a `*testing.T`); they now return a problem string.
+- `make pre-add-check` through `run-heavy` on this macOS machine, after the last code edit and this entry: exit 0
+  (59 s; fmt-check, vet, lint, cross-check, tidy-check, module-check, test-scripts, ci-steps-check, check-records,
+  markdownlint `0 issues in 0 files`).
+
+**Exit.** The six findings are fixed with a red run each; F5 is restored; the format of the MADR's error paragraph is
+built for EH1's refusals; the plants and the parity checks pass.
+
+### EH1, pass 3 (2026-12-28)
+
+Owner's word, 2026-12-28: "Pass 3: fix both (Recommended)". The delta review of pass 2 found F6's promise untested and
+a false claim about EH1-17, and, as a minor, an `onlyConst` comparison no test pinned.
+
+1. *F6's promise was untested.* The MADR says a constructed non-null value survives normal validation and `Validate`
+   inserts no default; `accept-default-null.txtar` has no `Validate` only because of its shape (the review showed
+   `Validates(Opts)` true once a sibling property has `minLength`). New engine case
+   `accept-default-null-validate.txtar` (`accept-default-null.txtar` keeps its bytes): `Opts` has a required `id`
+   with `minLength: 1` and the nullable `note` with `default: null` and `minLength: 2`, so `Opts` gets `Validate`
+   and its note check must pass a nil note. `TestNullDefaultValidate` asserts that `Validate` accepts and leaves
+   unchanged `Note: new("kept")`; accepts a nil note and leaves it nil (no default inserted), also after decoding
+   `{"id":"a"}`; refuses a one-character note unchanged (so the note's check runs); and refuses an empty `id`.
+   Red: the case with an empty `want.api` failed `TestEngineCases/accept-default-null-validate` (API differs); after
+   `-update`, its first behaviour test did not compile (`unknown field ID ... but does have Id`), fixed; then the
+   behaviour runs. Plant EH1-20 drops the nil guard of the generated `minLength` check for a pointer field and is
+   caught by `--- FAIL: TestNullDefaultValidate` (a nil note dereferenced).
+2. *False claim about EH1-17.* Struck through above (pass 2, finding 3): only `TestEngineCases/accept-default-null`
+   catches EH1-17, because `want.api` gains `(*Opts).UnmarshalJSON`; `TestNullDefault` does not fail under it, and the
+   loose expect `--- FAIL: TestEngine` hid that. EH1-17's expect is now `--- FAIL: TestEngineCases/accept-default-null (`.
+   New plant EH1-19 drops `omitempty` from a field whose `default` is present (null) and is caught by the
+   `TestNullDefault` failure line, through `TestEngineBehaviour` (the zero value encodes `{"note":null}`, want `{}`).
+3. *Minor: a dropped `onlyConst` comparison went unnoticed.* A plant removing `p.Title == ""` from `onlyConst` escaped
+   (`go test ./model` passed). `TestOnlyConstReadsEveryField` (model/pointer_test.go) asserts `onlyConst` accepts the bare
+   const and refuses a wrong value and each added `description`, `title`, `deprecated`, `x-open-enum`, a decoding
+   keyword, `$ref`, `type` and `enum`. Red: the escape above, then caught. Plant EH1-21.
+
+**Plants.** EH1 has 21 (EH1-19, EH1-20, EH1-21 new; EH1-17's expect tightened); the program 57.
+
+**Files.** New: `internal/parity/cmd/paritygen/testdata/engine/accept-default-null-validate.txtar`. Changed:
+`model/pointer_test.go`, `testdata/plants.json`, this PLAN. No production file changed.
+
+**Gates, after the last code edit.**
+
+- `make test` on the Linux machine, exit 0 (11 `ok` packages).
+- `make plants PHASE=EH1` on the Linux machine, exit 0: `plants: 21 plants, 21 caught, 0 failed`.
+- `go test -race -shuffle=on ./load ./model ./internal/parity/acp/acpload` on the Linux machine, exit 0. No goroutine or
+  timer test was added.
+- `make parity ACP_CLONE=<scratch clone at 10a80569eb84>` on this macOS machine, exit 0: `parity acp: 920 files
+  compared, identical; 7 generated files LF`; `git diff --stat HEAD -- '*_gen.go'` prints nothing.
+- golangci-lint with `CGO_ENABLED=0` for darwin, windows and linux, each `0 issues.` (a `for` loop over the three GOOS
+  values: one command, no logic).
+- `make pre-add-check` through `run-heavy` on this macOS machine, after the last edit: exit 0. A first run failed
+  `markdownlint` (MD038, a code span of this entry with a trailing space); fixed and rerun.
+
+### EH1, pass 4 (2026-12-28)
+
+Owner's word, 2026-12-28: "Pass 4: add the case (Recommended)". The pass 3 review found that removing the `Decoding`
+comparison from `onlyConst` (`p.Decoding == (load.Decoding{})`, model/model.go) was not caught: the "decoding" case of
+`TestOnlyConstReadsEveryField` passed for the wrong reason, because the test extension keeps its `x-` key and
+`refSiblings` refused the schema first.
+
+1. *New case.* `TestOnlyConstReadsEveryField` gains a plug-in extension that sets `Decoding` and deletes its own key, so only
+   the `Decoding` comparison can refuse the schema (a setup check asserts `Decoding` set and no kept key). Red, on a
+   scratch copy with the comparison removed: `pointer_test.go:138: decoding set by an extension that drops its key:
+   onlyConst = true, want false`. Green on the real code. Plant EH1-22 removes the comparison.
+2. *Correction.* The test's comment said that removing any one comparison of `onlyConst` fails there. One is
+   unobservable: `!isBool`, because a boolean schema cannot carry a const, so `p.Const == value` already refuses it.
+   The comment now names that exception.
+
+**Plants.** EH1 has 22 (EH1-22 new); the program 58.
+
+**Files.** Changed: `model/pointer_test.go`, `testdata/plants.json`, this PLAN. No production file changed.
+
+**Gates.** `go test ./model` on this macOS machine, exit 0. `make plants PHASE=EH1` on the Linux machine, exit 0: `plants: 22
+plants, 22 caught, 0 failed`. `make pre-add-check` on this macOS machine: exit 0, 0 lint issues (queued behind another job, then ran 54 s).

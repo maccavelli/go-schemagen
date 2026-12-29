@@ -1,0 +1,37 @@
+# Changelog
+
+All notable changes to this module. It has no tag yet; its first, `v0.1.0`, is the exit of the 0001 PLAN's P7,
+which titles the section below `v0.1.0`.
+
+## Unreleased
+
+### Changed
+
+- `model.Build` refuses the boolean schema `false` at a value-schema position (a definition, property, `items`, or
+  `anyOf`, `oneOf` or `allOf` member, at any depth and under `not`), naming the position. It was read as a permissive
+  shape, which generated code that accepted values the schema excludes (row F2 of
+  `docs/decisions/0005-MADR-public-engine-fidelity-confinement-and-bounds.md`).
+- `model.Build` refuses `unevaluatedProperties: false` at a catch-all and elsewhere, and an object with no
+  properties and `additionalProperties: false` as a property, `items` schema or map value, which was typed
+  `map[string]any` (rows F11 and F13).
+- `const: null` is the null variant of a union when it is a bare direct `anyOf` or `oneOf` member whose siblings
+  are each proven to reject null (a `type` that excludes it; a member with no `type` admits null, `properties` and
+  `required` constrain only objects); a null that two members would match, and a `const: null` or `default: null`
+  anywhere else, are refused (rows F5, F6 and F12). `default: null` on an optional nullable pointer field is unchanged: no default code, no
+  documentation line.
+- `load.Definition` records whether `const` and `default` were present, a null included: `HasConst`, `HasDefault`
+  and `ClearDefault`. `DeepCopyDefinition` keeps the marks.
+- `load` reads `const`, `default` and registered `x-` keywords from a node's decoded keys, so a key written with a
+  JSON escape (`"\u0064efault"`) is the same keyword. Such a `default` was dropped without notice and an escaped
+  `x-` key was refused as unknown.
+- When an input breaks several of these rules, the refusal reported is deterministic on every OS (row F14):
+  definitions in sorted order, and within one the subschema order, with a union's null-member overlap after its
+  members' checks and before the definition's other checks.
+- The new refusals of rows F2, F4 to F6 and F11 to F13 name the position as a JSON Pointer, prefixed with
+  `model.Input.File` when it is set (`api/schema.json#/$defs/S/properties/v`; `#/$defs/S/properties/v` without a
+  source name).
+
+### Documented
+
+- `additionalProperties: false` on an object with properties drops unknown keys on decode, as with no
+  `additionalProperties`; it does not refuse them. Strict decode is the 0001 MADR's row S54 (row F3).

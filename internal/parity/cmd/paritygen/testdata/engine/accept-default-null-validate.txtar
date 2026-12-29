@@ -1,0 +1,89 @@
+A null default on a type that has a Validate: Validate keeps a constructed
+non-null value, inserts no default, and accepts a nil one. The sibling
+minLengths give Opts a Validate whose note check must pass a nil note;
+accept-default-null.txtar has no Validate.
+The meta declares $/cancel_request and the schema its smallest definition, which
+the runtime needs.
+
+-- meta.json --
+{"version": 1, "agentMethods": {}, "clientMethods": {}, "protocolMethods": {"cancel_request": "$/cancel_request"}}
+-- schema.json --
+{"$defs": {
+  "Opts": {"type": "object", "properties": {"id": {"type": "string", "minLength": 1}, "note": {"type": ["string", "null"], "default": null, "minLength": 2}}, "required": ["id"]},
+  "CancelRequestNotification": {"type": "object", "x-side": "protocol", "x-method": "$/cancel_request"}
+}}
+-- want.api --
+type Agent interface{}
+type AgentExperimental interface{}
+type AgentSideConnection struct{conn *Connection; agent Agent}
+type CancelRequestNotification struct{}
+type Client interface{}
+type ClientExperimental interface{}
+type ClientSideConnection struct{conn *Connection; client Client}
+func NewAgentSideConnection(agent Agent, peerInput io.Writer, peerOutput io.Reader, opts ...ConnectionOption) *AgentSideConnection
+func NewClientSideConnection(client Client, peerInput io.Writer, peerOutput io.Reader, opts ...ConnectionOption) *ClientSideConnection
+type Opts struct{Id string "json:\"id\""; Note *string "json:\"note,omitempty\""}
+const ProtocolMethodCancelRequest untyped string = "$/cancel_request"
+const ProtocolVersionNumber untyped int = 1
+func (*AgentSideConnection).Close() error
+func (*AgentSideConnection).Connection() *Connection
+func (*AgentSideConnection).Done() <-chan struct{}
+func (*AgentSideConnection).DroppedNotifications() uint64
+func (*AgentSideConnection).Err() error
+func (*AgentSideConnection).SetLogger(l *slog.Logger)
+func (*AgentSideConnection).Wait() error
+func (*CancelRequestNotification).Validate() error
+func (*ClientSideConnection).Close() error
+func (*ClientSideConnection).Connection() *Connection
+func (*ClientSideConnection).Done() <-chan struct{}
+func (*ClientSideConnection).DroppedNotifications() uint64
+func (*ClientSideConnection).Err() error
+func (*ClientSideConnection).SetLogger(l *slog.Logger)
+func (*ClientSideConnection).Wait() error
+func (*Opts).UnmarshalJSON(b []byte) error
+func (*Opts).Validate() error
+-- behaviour_test.go --
+package acp
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+// Validate does not touch a null default's field (row F6 of
+// 0005-MADR-public-engine-fidelity-confinement-and-bounds.md): a constructed
+// non-null value passes and is unchanged, a nil one passes and stays nil, and
+// no default is inserted. The id check proves Validate runs.
+func TestNullDefaultValidate(t *testing.T) {
+	kept := Opts{Id: "a", Note: new("kept")}
+	if err := kept.Validate(); err != nil {
+		t.Fatalf("a constructed non-null note failed Validate: %v", err)
+	}
+	if kept.Note == nil || *kept.Note != "kept" {
+		t.Errorf("Validate changed the constructed note to %v", kept.Note)
+	}
+	nilNote := Opts{Id: "a"}
+	if err := nilNote.Validate(); err != nil {
+		t.Fatalf("a nil note failed Validate: %v", err)
+	}
+	if nilNote.Note != nil {
+		t.Errorf("Validate inserted a default: note is %q", *nilNote.Note)
+	}
+	short := Opts{Id: "a", Note: new("x")}
+	if err := short.Validate(); err == nil {
+		t.Error("Validate accepted a note shorter than minLength: the note's check did not run")
+	}
+	if short.Note == nil || *short.Note != "x" {
+		t.Errorf("Validate changed the short note to %v", short.Note)
+	}
+	if err := (&Opts{}).Validate(); err == nil {
+		t.Error("Validate accepted an empty id: Validate did not run its checks")
+	}
+	var decoded Opts
+	if err := json.Unmarshal([]byte(`{"id":"a"}`), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if err := decoded.Validate(); err != nil || decoded.Note != nil {
+		t.Errorf("an absent note decoded and validated as %+v, %v", decoded, err)
+	}
+}

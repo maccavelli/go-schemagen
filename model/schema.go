@@ -240,11 +240,14 @@ func isOpenStringEnum(def *load.Definition) bool {
 // (load.Decoding), on a
 // shape the model would type with loss (checkTypable), and on deprecated
 // where no Go declaration is built (checkDeprecated).
-func checkRefs(schema *load.Schema) error {
+func checkRefs(schema *load.Schema, file string) error {
 	if err := checkAllOfCycles(schema); err != nil {
 		return err
 	}
 	for _, name := range slices.Sorted(maps.Keys(schema.Defs)) {
+		if err := checkFidelity(schema, definitionSite(file, name), schema.Defs[name], placeDefinition, "", false); err != nil {
+			return err
+		}
 		if err := walkRefs(schema, name, schema.Defs[name]); err != nil {
 			return err
 		}
@@ -355,10 +358,10 @@ func refSiblings(d *load.Definition) []string {
 		name string
 		set  bool
 	}{
-		{"type", d.Type != nil}, {kwProperties, d.Properties != nil}, {"required", d.Required != nil}, {"enum", d.Enum != nil},
+		{kwType, d.Type != nil}, {kwProperties, d.Properties != nil}, {"required", d.Required != nil}, {"enum", d.Enum != nil},
 		{kwItems, d.Items != nil}, {kwAnyOf, d.AnyOf != nil}, {kwOneOf, d.OneOf != nil}, {kwAllOf, d.AllOf != nil},
-		{"const", d.Const != nil},
-		{"default", d.Default != nil}, {"discriminator", d.Discriminator != nil}, {"format", d.Format != ""},
+		{kwConst, d.HasConst()},
+		{"default", d.HasDefault()}, {"discriminator", d.Discriminator != nil}, {"format", d.Format != ""},
 		{"minimum", d.Minimum != nil}, {"maximum", d.Maximum != nil}, {"minLength", d.MinLength != nil},
 		{"minItems", d.MinItems != nil}, {"if", d.If != nil}, {"then", d.Then != nil},
 		{kwAdditional, d.AdditionalProperties != nil}, {kwNot, d.Not != nil}, {kwUnevaluated, d.UnevaluatedProperties != nil},
@@ -580,6 +583,13 @@ const (
 	kwAllOf       = "allOf"
 )
 
+// Two keywords that hold values, not subschemas, which more than one check
+// names.
+const (
+	kwType  = "type"
+	kwConst = "const"
+)
+
 // admitsNull reports whether d admits null: a type of null, or a type array
 // that holds it, a member of its anyOf or oneOf that admits it, or a
 // reference to a definition that admits it. seen holds the definitions
@@ -600,9 +610,10 @@ func admitsNull(schema *load.Schema, d *load.Definition, seen map[string]bool) b
 	}
 	// An allOf admits what each member admits; an enum admits null when it
 	// holds it; a schema that says nothing of the value admits any, null
-	// included, unless it is the boolean schema false. A const of null
-	// decodes as no const, so it is the last case, alone
-	// (0049-MADR-remediate-the-2026-11-01-debugging-pass.md, G37).
+	// included, unless it is the boolean schema false. A const admits null
+	// exactly when it is null, which the loader reports by presence
+	// (0049-MADR-remediate-the-2026-11-01-debugging-pass.md, G37; row F5 of
+	// the 0005 MADR).
 	if len(d.AllOf) > 0 {
 		return !slices.ContainsFunc(d.AllOf, func(e *load.Definition) bool { return !admitsNull(schema, e, seen) })
 	}
@@ -612,7 +623,10 @@ func admitsNull(schema *load.Schema, d *load.Definition, seen map[string]bool) b
 	if v, ok := d.BoolSchema(); ok {
 		return v
 	}
-	return d.Type == nil && d.Ref == "" && d.Const == nil && d.Enum == nil && d.AnyOf == nil && d.OneOf == nil && d.AllOf == nil
+	if d.HasConst() {
+		return d.Const == nil
+	}
+	return d.Type == nil && d.Ref == "" && d.Enum == nil && d.AnyOf == nil && d.OneOf == nil && d.AllOf == nil
 }
 
 // subschemas returns the subschemas of d with their paths and the keyword that
@@ -620,29 +634,54 @@ func admitsNull(schema *load.Schema, d *load.Definition, seen map[string]bool) b
 // properties in name order, then the members of anyOf, oneOf, and allOf.
 func subschemas(path string, d *load.Definition) []schemaNode {
 	out := []schemaNode{
-		{path + "." + kwItems, d.Items, kwItems},
-		{path + "." + kwAdditional, d.AdditionalProperties, kwAdditional},
-		{path + "." + kwNot, d.Not, kwNot},
-		{path + "." + kwUnevaluated, d.UnevaluatedProperties, kwUnevaluated},
+		{path + "." + kwItems, d.Items, kwItems, "/" + kwItems, ""},
+		{path + "." + kwAdditional, d.AdditionalProperties, kwAdditional, "/" + kwAdditional, ""},
+		{path + "." + kwNot, d.Not, kwNot, "/" + kwNot, ""},
+		{path + "." + kwUnevaluated, d.UnevaluatedProperties, kwUnevaluated, "/" + kwUnevaluated, ""},
 	}
 	for _, k := range slices.Sorted(maps.Keys(d.Properties)) {
-		out = append(out, schemaNode{path + "." + kwProperties + "." + k, d.Properties[k], kwProperties})
+		out = append(out, schemaNode{path + "." + kwProperties + "." + k, d.Properties[k], kwProperties, "/" + kwProperties + "/" + escapePointer(k), k})
 	}
 	for _, kw := range []struct {
 		name string
 		list []*load.Definition
 	}{{kwAnyOf, d.AnyOf}, {kwOneOf, d.OneOf}, {kwAllOf, d.AllOf}} {
 		for i, v := range kw.list {
-			out = append(out, schemaNode{fmt.Sprintf("%s.%s[%d]", path, kw.name, i), v, kw.name})
+			out = append(out, schemaNode{fmt.Sprintf("%s.%s[%d]", path, kw.name, i), v, kw.name, fmt.Sprintf("/%s/%d", kw.name, i), ""})
 		}
 	}
 	return out
 }
 
-// schemaNode is a definition, its path from the top of the schema, and the
-// keyword of its parent that holds it.
+// schemaNode is a definition, its path from the top of the schema, the
+// keyword of its parent that holds it, the JSON Pointer segments that lead to
+// it from its parent, and, for a property, its name.
 type schemaNode struct {
 	path    string
 	def     *load.Definition
 	keyword string
+	seg     string
+	key     string
+}
+
+// site is a position in a schema: the source name when the caller supplied one
+// (Input.File) and a JSON Pointer from the top of the schema. It prints as
+// "file#/$defs/Name/properties/key", or "#/$defs/..." with no source name, the
+// form of a $ref (row "Issue #1" of
+// docs/decisions/0005-MADR-public-engine-fidelity-confinement-and-bounds.md).
+type site struct{ file, ptr string }
+
+// String returns the position.
+func (s site) String() string { return s.file + "#" + s.ptr }
+
+// at returns the position of the node n holds, below s.
+func (s site) at(n schemaNode) site { return site{s.file, s.ptr + n.seg} }
+
+// definitionSite is the position of the definition name.
+func definitionSite(file, name string) site { return site{file, "/$defs/" + escapePointer(name)} }
+
+// escapePointer escapes a key as one JSON Pointer reference token (RFC 6901,
+// section 3): "~" is "~0" and "/" is "~1".
+func escapePointer(key string) string {
+	return strings.NewReplacer("~", "~0", "/", "~1").Replace(key)
 }

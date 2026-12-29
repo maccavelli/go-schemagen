@@ -37,11 +37,11 @@ var keywords = map[string]Treatment{
 	"items":                 TreatStructure,
 	"title":                 TreatStructure,
 
-	"type":                 TreatType,
+	kwType:                 TreatType,
 	"format":               TreatType, // integer and number; on a string, an annotation
 	"additionalProperties": TreatType,
 	"enum":                 TreatType,
-	"const":                TreatType,
+	kwConst:                TreatType,
 
 	"required": TreatDecode,
 	"default":  TreatDecodeEncode,

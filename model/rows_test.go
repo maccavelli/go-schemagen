@@ -179,20 +179,25 @@ func TestOpenEnumMarked(t *testing.T) {
 	}
 }
 
-// TestBooleanSchema reads true and false as the lifted generator does: a permissive
-// or unknown shape, which the model gives no Go type of its own (S21).
+// TestBooleanSchema reads true as the lifted generator does: a permissive
+// shape, which the model gives no Go type of its own (S21, row F1 of the 0005
+// MADR). The false half of S21 is superseded by row F2: false is refused
+// where it stands, and never lowered to the same permissive shape.
 func TestBooleanSchema(t *testing.T) {
 	t.Parallel()
-	for _, b := range []string{"true", "false"} {
-		m, err := Build(Input{Schema: schemaOf(t, `{"B":`+b+`,"S":{"type":"object","properties":{"v":`+b+`}}}`)})
-		if err != nil {
-			t.Fatalf("%s: %v", b, err)
-		}
-		if k := m.Type("B").Kind; k != KindAny {
-			t.Errorf("%s: B is %v, want KindAny", b, k)
-		}
-		if f := m.Type("S").Fields[0]; f.Type.Kind != RefRaw {
-			t.Errorf("%s: S.v is %+v, want raw JSON", b, f.Type)
+	m, err := Build(Input{Schema: schemaOf(t, `{"B":true,"S":{"type":"object","properties":{"v":true}}}`)})
+	if err != nil {
+		t.Fatalf("true: %v", err)
+	}
+	if k := m.Type("B").Kind; k != KindAny {
+		t.Errorf("true: B is %v, want KindAny", k)
+	}
+	if f := m.Type("S").Fields[0]; f.Type.Kind != RefRaw {
+		t.Errorf("true: S.v is %+v, want raw JSON", f.Type)
+	}
+	for _, defs := range []string{`{"B":false}`, `{"S":{"type":"object","properties":{"v":false}}}`} {
+		if _, err := Build(Input{Schema: schemaOf(t, defs)}); err == nil || !strings.Contains(err.Error(), "boolean schema false") {
+			t.Errorf("%s: Build = %v, want the boolean schema false refused", defs, err)
 		}
 	}
 }

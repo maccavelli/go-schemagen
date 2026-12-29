@@ -181,7 +181,7 @@ func TestCheckTypable(t *testing.T) {
 		"Wrapped":{"type":"object","properties":{"a":{"allOf":[{"$ref":"#/$defs/A"}],"description":"One A."}}},
 		"Union":{"anyOf":[{"type":"object","properties":{"k":{"type":"string"}},
 			"not":{"anyOf":[{"type":"object","properties":{"k":{"const":"x"}}}]}},{"allOf":[{"$ref":"#/$defs/A"}]}]}}`)
-	if err := checkRefs(schema); err != nil {
+	if err := checkRefs(schema, ""); err != nil {
 		t.Errorf("checkRefs refused shapes the model types: %v", err)
 	}
 }
