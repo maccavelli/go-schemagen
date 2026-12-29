@@ -10,7 +10,7 @@ Associated MADR: [0005-MADR-public-engine-fidelity-confinement-and-bounds.md](00
 ~~This PLAN is proposed. It approves no implementation until the owner approves it; then `proceed`, `execute the plan`
 or `do phase EHn`.~~ *(Approved 2026-12-28. The owner approved this PLAN on 2026-12-28: "Approve; start after FM2
 lands (Recommended)", then "approved to start go-schemagen 0005 plan whenever possible". Phase EH0 ran on that word
-in pass 1, 2026-12-28, and left its own artifacts uncommitted and its exit incomplete; it is not closed.)*
+in pass 1, 2026-12-28, and left its own artifacts uncommitted and its exit incomplete; it is not closed.)* *(Closed 2026-12-28 by `0b61a3d`; see "EH0 closed" in the Execution Record.)*
 
 *(Re-grounded 2026-12-28 at `cc661a0`: FM2 is committed as `cc661a0`, passes 4 to 6; the prerequisite below is met, and EH1 still waits for the EH0 closure commit.)* *(Status and review note, 2026-12-28: as of the pre-EH1 review, FM2 pass 4 is still uncommitted and EH0's closure
 commit has not landed. Phases EH1 to EH6 start only after both the FM2 pass 4 commit and the standalone EH0 closure
@@ -73,7 +73,7 @@ to `EH6` (engine hardening), chosen so they collide with neither the 0001 PLAN's
 - The benchmark host for EH0 and EH5, written `<bench-host>` here, is the same host for both phases: this macOS
   machine, darwin/arm64, Apple M1 Pro (10 logical CPUs, Go 1.27.5). The execution record names it by GOOS, GOARCH
   and CPU model and its 1/5/15-minute load averages, never by host name. EH5's E1 comparison runs on `<bench-host>`,
-  not on the per-pass `pick-host` test host, through the same runner mode (`run-heavy` locally on `<bench-host>`) as EH0.
+  not on the per-pass `pick-host` test host, through the same runner mode (`run-heavy` locally on `<bench-host>`) as EH0. *(Note, 2026-12-29, from the 0007 report's assessment: this is not the `<bench-host>` of 0001-MADR-shared-go-stdlib-schema-generator.md row S48 and the 0001 PLAN (the first Windows laptop, 32 CPUs, which holds the G-mutate reference side and P0's generation baselines): the two placeholders name different machines, and `M` is compared only with runs on this macOS machine.)*
 
 ## Goal
 
@@ -189,6 +189,8 @@ stated, in the same commit as the code. Plant identifiers are detailed under "Pl
 | C5 | EH2 | `output.TestLayoutDirsAllValidated` | EH2-06 |
 | C8 | none | none in this PLAN: nothing is built; P3's PLAN extends `output.TestPathContract`, `output.TestRootPreflight`, `output.TestWriteRooted` and `output.TestPathCollisions` | none (MADR C8: no plant covers unwritten code) |
 | C10 | EH2; cross-OS leg in the pre-push run | `output.TestPathCollisions`, through `Write` and `Check`, every case the MADR lists, each refusal by `errors.Is` on `output.ErrInvalidPath` or `output.ErrPathCollision` and its exact message, fixture listing and contents unchanged, stub `go` uncalled | EH2-07, EH2-08 |
+| C12 | EH2 *(added 2026-12-28, pass 2)* | `output.TestUndeclaredFileDir`, through `Write` and `Check` | EH2-10 |
+| C13 | EH2 *(added 2026-12-29, pass 3)* | `output.TestPathContract` generated-like folder cases, and its first-run case in an existing root *(2026-12-29, pass 4: and the `.go`-named folder cases and the Write-then-Check repro)* | EH2-13, EH2-16 |
 | B1 | EH3 | `load.TestCaps`: each cap at and one past; lower and invalid overrides; instance data exempt from the enum tally | EH3-01 |
 | B4 | EH4 | `load.TestParseCancel`, `model.TestBuildCancel`, `emit.TestRenderCancel`, `output.TestCheckCancel`, `output.TestWriteCancel`: an entry case (for `Write` also asserting the hook sequence starts at `entry` before any filesystem op, so a pre-stage check cannot mask a missing entry check) and checkpoint-hook cases each, side-effect counters, `context.Canceled` and `context.DeadlineExceeded` (a deadline already past) by `errors.Is` | EH4-01 to EH4-05 |
 | B5 | EH4 | `output.TestCheckCancelReapsGo`: (1) `newCrossCompileCommand` with `waitDelay` seam set to a sentinel asserts `cmd.WaitDelay` equals it (decides EH4-06 immediately, no timer); (2) behavioral `Check` run with `waitDelay` seam 50 ms and a 4 s safety timer that only writes the helper's release file, asserting `Check` returned before release fired, `errors.Is(err, context.Canceled)`, direct child reaped and scratch removed; helper released and reaped in cleanup whatever happens | EH4-06 |
@@ -234,11 +236,19 @@ documentation plant run by hand on a scratch copy.
 | EH2-01 | C1 | the path contract skips the `..` segment check | `output.TestPathContract` |
 | EH2-02 | C2 | the preflight drops its `Lstat` link check | `output.TestRootPreflight` in-root link case |
 | EH2-03 | C3 | publish with `os.Rename` on joined paths instead of the rooted rename | `output.TestWriteRooted`: the seam records no rooted rename |
-| EH2-04 | C4 | the toolchain is launched before the preflight | `output.TestCheckPreflightNoToolLaunch`: the recording stub logs a call |
+| EH2-04 | C4 | ~~the toolchain is launched before the preflight~~ *(2026-12-28, pass 2: a preflight failure is ignored, so the toolchain launches; the order of calls in `checkWith` cannot be planted by one small replacement)* | `output.TestCheckPreflightNoToolLaunch`: the recording stub logs a call |
 | EH2-05 | C4 | the overlay backing file is named `<i>_<Name>` again | `output.TestCheckOverlayKeys`: a backing name that is not index-only |
 | EH2-06 | C5 | only the selected layout directory is validated | `output.TestLayoutDirsAllValidated` |
 | EH2-07 | C10 | paths are compared exactly instead of case-folded | `output.TestPathCollisions` case-only pair |
 | EH2-08 | C10 | the character set admits `~` | `output.TestPathCollisions` `a~1_gen.go` case |
+| EH2-09 | C10 (owner note, OPEN-1) | *(Added 2026-12-28, pass 2.)* existing entries join the compared set, so two existing entries that differ only in case are refused | `output.TestPathCollisions` existing-pair case through the seam |
+| EH2-10 | C12 (owner ruling, OPEN-2) | *(Added 2026-12-28, pass 2.)* the check that a `File.Dir` is listed in `Layout.Dirs` is removed | `output.TestUndeclaredFileDir` |
+| EH2-11 | C10 | *(Added 2026-12-29, pass 3.)* the folders above a `Layout.Dirs` entry are not listed for the case comparison | `output.TestPathCollisions` parent cases (on disk and through the seam) |
+| EH2-12 | C10 | *(Added 2026-12-29, pass 3.)* the stale-candidate character check applies in every listed folder, not only the layout directories | `output.TestPathCollisions` root-not-in-`Dirs` case |
+| EH2-13 | C13 (owner ruling, 2026-12-29) | *(Added 2026-12-29, pass 3.)* a `Layout.Dirs` segment named like a generated file is accepted | `output.TestPathContract` generated-like cases |
+| EH2-16 | C13 (owner ruling, 2026-12-29: "Refuse any .go-named folder (Recommended)") | *(Added 2026-12-29, pass 4.)* a `Layout.Dirs` segment ending in `.go` (not only a generated-file name) is accepted | `output.TestPathContract` `.go`-named dir cases and the Write-then-Check repro |
+| EH2-14 | C3 | *(Added 2026-12-29, pass 3.)* the temporary files staged before a failed stage are not removed | `output.TestWriteStagedFileFailureReplacesNothing` (third file fails) |
+| EH2-15 | C10 | *(Added 2026-12-29, pass 3.)* the stale scan also covers the folders above a `Layout.Dirs` entry | `output.TestPathCollisions` parent-not-scanned case |
 | EH3-01 | B1 | the lower-only override check is removed | `load.TestCaps` higher-override case |
 | EH3-02 | B7 | acquisition reads the whole input, then checks its size | `load.TestBoundedAcquisition`: reads past the probe byte |
 | EH3-03 | B7 | the walk stops counting depth inside `x-` values | `load.TestNestingCap` ignored-subtree case |
@@ -267,8 +277,9 @@ documentation plant run by hand on a scratch copy.
 | EH5-04 | B19 | the generation's import mutex is removed | `output.TestCheckConcurrently` under `-race`: a data race |
 | EH6-01 | X3 | put the "no engine code" sentence back into the root `README.md` on a scratch copy | the X3 docs check reports it |
 
-48 plants: 47 in `testdata/plants.json` (1 in EH0, 12 in EH1, 8 in EH2, 12 in EH3, 10 in EH4, 4 in EH5) and EH6-01 by
-hand. 34 decided rows carry at least one plant; C8 carries none, as the MADR states.
+56 plants *(2026-12-28, pass 2: was 48; 2026-12-29, pass 3: was 50; pass 4: was 55)*: 55 in `testdata/plants.json` (1 in EH0, 12 in
+EH1, 16 in EH2 *(2026-12-29, pass 4: was 15)*, 12 in EH3, 10 in EH4, 4 in EH5) and EH6-01 by hand. 36 decided rows carry at least one plant *(C12
+and C13 added)*; C8 carries none, as the MADR states.
 
 ## Gates
 
@@ -499,12 +510,13 @@ titles the section `v0.1.0`).
    names inside private scratch, stale entries map to `""`, and no target file was written. The `output` tests build
    the stub once and put it first on `PATH`.
 6. List the junction test in `testdata/goos-gated-tests.txt`; `python3 scripts/check_goos_tests.py` exits 0.
-7. Plants EH2-01 to EH2-08.
+7. Plants ~~EH2-01 to EH2-10~~ EH2-01 to EH2-16 *(2026-12-28, pass 2: was EH2-08; EH2-09 and EH2-10 pin the owner's two rulings; 2026-12-29, pass 4: EH2-11 to EH2-15 came in pass 3 and EH2-16 in pass 4, which this line missed)*. Pass 2
+   also adds `output.TestUndeclaredFileDir` (row C12); passes 3 and 4 add row C13's tests.
 
 **Files:** `output/write.go`, `output/check.go`, a new path-contract file in `output`, `output/write_test.go`,
 `output/check_test.go`, new `output` test files (one `_windows_test.go`); `testdata/stubgo/main.go`;
 `testdata/goos-gated-tests.txt`; `testdata/plants.json`; documents as below.
-**Exit:** no blocker; C1 to C5 and C10 tested; EH2-01 to EH2-08 caught; the four parity checks pass (the ACP run
+**Exit:** no blocker; C1 to C5, C10, C12 and C13 tested; EH2-01 to EH2-16 caught *(2026-12-29, pass 4: was "C1 to C5, C10 and C12 tested; EH2-01 to EH2-10 caught")*; the four parity checks pass (the ACP run
 still writes its layout through the rooted `Write`).
 **Docs:** doc comments on `Write`, `Check` and the two sentinels stating the path contract and the trusted-workspace
 precondition; `docs/architecture.md` on confinement; a `CHANGELOG.md` entry.
@@ -834,7 +846,10 @@ a `CHANGELOG.md` entry.
 **Steps:**
 
 1. X3: correct the root `README.md` (lines 6 to 7 at `dfdfcf2`) and whatever "no engine code" or "no report exists"
-   sentence remains in `docs/README.md` after 0003's commits.
+   sentence remains in `docs/README.md` after 0003's commits. *(Note, 2026-12-29, owner: "Add it to X3 and EH6
+   (Recommended)": the root `doc.go` lines 9 to 11 still say the engine does not exist and name `codec`, `reflector`,
+   `toolschema` and `cli`, none of which exist; they are corrected here too, and step 2's check reads that file as well.
+   Step 3 alone would not reach it: it fixes only what EH1 to EH5 left false.)*
 2. The X3 docs check: read both files at the commit and confirm neither sentence remains; run EH6-01 by hand on a
    scratch copy and record what the check reported.
 3. Read `docs/architecture.md`, the package docs (`doc.go`, each package's doc comment) and `CHANGELOG.md` whole
@@ -1177,6 +1192,14 @@ with the closure commit; EH1 does not start before it. *(Recorded 2026-12-28, re
 
 1. `%.12g` precision: `scripts/bench_runs.py` line 150 now prints median, min and max with `:.12g`. New test `test_median_min_max_print_full_precision` (median 396850123.5, max 396850125.5) failed first under `:g` (`ns/op median=3.9685e+08 min=3.9685e+08 max=3.9685e+08`, exit 1, 1 failure in 14 tests) and passes after: `python3 -B -m unittest discover -s scripts -p test_bench_runs.py` exit 0, 14 tests OK.
 2. Re-recorded `M`: E1 warm (`BenchmarkRegenerateACP`, `scripts/bench_runs.py --mode warm --package internal/parity/cmd/paritygen`) through `run-heavy` on this macOS machine, alone in the queue (waited 0 s, 14 s run, exit 0), engine unchanged, one run, no rerun. **`M` = 401901771 ns/op (401.901771 ms)**, inside the S43 band 357.165 ms to 436.535 ms; min 394465430, max 430093097, spread 8.9% (at most 10%), 31 iterations in the set (at most 46); B/op median 239147613, allocs/op median 3319068.5. Host load averages (1, 5, 15 minutes) before: 7.11, 5.88, 6.76; after: 8.50, 6.27, 6.89. EH5's E1 bound is `1.10 * M` = 442.091948 ms.
+
+**EH0 closed, `0b61a3d` (recorded 2026-12-29 from the 0007 report's assessment).** Step 10's closure commit is
+`0b61a3d` (`docs(decisions): add 0005 PLAN, strict decode row S54, bench_runs`). It carries items 1 and 2 above
+(`scripts/bench_runs.py` line 150 prints `:.12g`; the precision test in `scripts/test_bench_runs.py`; `M` in this
+PLAN), EH0-01 in `testdata/plants.json` and the `docs/README.md` rows; `make plants PHASE=EH0` and
+`make pre-add-check` are pass 2's results above. Deviation from step 10 ("one small commit containing only EH0/0005
+record and runner files"): the same commit also added 0001's row S54, P4 step 7 and the `v0.1.0` contents paragraph.
+Step 10.4's entry was not written at the time; this is it. EH1 (`3b7fdb3`) followed the closure.
 
 ### Pre-EH1 record review and amendments, 2026-12-28
 
@@ -1606,3 +1629,324 @@ comparison from `onlyConst` (`p.Decoding == (load.Decoding{})`, model/model.go) 
 
 **Gates.** `go test ./model` on this macOS machine, exit 0. `make plants PHASE=EH1` on the Linux machine, exit 0: `plants: 22
 plants, 22 caught, 0 failed`. `make pre-add-check` on this macOS machine: exit 0, 0 lint issues (queued behind another job, then ran 54 s).
+
+### EH2, pass 1 (2026-12-28)
+
+**Approval.** The owner, 2026-12-28: "Approve; start after FM2 lands (Recommended)", then "approved to start
+go-schemagen 0005 plan whenever possible". EH1 is committed (`3b7fdb3`). Rules of the pass, from the owner: "red-first
+development prevents this shit" and "assess edge cases and stop fucking around doing adhoc disorganized shit". So the
+pass lists every input and state before any code, and stops on a case the MADR's table does not decide.
+
+**Result: stopped before code, on two open cases (OPEN-1, OPEN-2 below). No production or test file was written.**
+
+**Re-ground at `3b7fdb3`.** `git diff --quiet dfdfcf2 3b7fdb3 -- output testdata/stubgo emit/file.go
+internal/parity/cmd/paritygen/main.go enginetest` exits 0, so every `output` citation stands as EH0 read it. Read at
+`3b7fdb3`: `output/write.go` (`Write` 40 to 42, `writeWith` 52 to 100, `staleFiles` 108 to 141, `stage` 160 to 179),
+`output/check.go` (`Check` 70 to 110, `checkHost` 114 to 141, `listFor` 174 to 188, `compileFor` 195 to 246 with the
+`%d_%s` backing name at line 213, `moduleImporter` 255 to 308, `checkPackage` 342 to 388, `handWritten` 425 to 465, `subDir`
+555 to 562), `emit/file.go` `File.Path` and `Layout`, `testdata/stubgo/main.go` whole. No drift that changes a row's
+meaning. Fleet fact: the only module requiring go-schemagen is itself (`grep` of `go.mod` under the local checkouts), so
+no adopter writes a `File.Dir` outside `Layout.Dirs` today. ACP fact, probed: the committed SDK tree
+(`internal/parity/acp/testdata/sdk`) holds no symlink within two levels and no two entries equal under case folding in
+its root or `unstable`; ACP names (`*_gen.go`, `unstable`) fit C10's character set, so F8 is not at risk from C1, C2
+or C10.
+
+**Inputs and states EH2's rows can meet, against the MADR's table.** Row = decided by that row. "Derived" = not stated
+in a row but forced by it; the basis is given and a test pins it. "Unchanged" = no row touches it; today's behaviour
+stays and no test is added.
+
+| # | Input or state | Where decided | Outcome in EH2 | Pinned by |
+| :--- | :--- | :--- | :--- | :--- |
+| 1 | `File.Name` empty, holding `/`, `\`, a control character, a Windows-invalid character, a volume (`C:`), `.` or `..`, a trailing dot or space | C1, C10 | refused, wraps `ErrInvalidPath`, before any I/O | `TestPathContract` |
+| 2 | `File.Name` or a segment outside `[A-Za-z0-9._-]+`, starting `.` or `-`, non-ASCII, holding `~`, `+` or a space | C10 | refused, wraps `ErrInvalidPath` | `TestPathCollisions` (`tÿpes_gen.go`, `a b_gen.go`, `a+b_gen.go`, `a~1_gen.go`, `.x_gen.go`, `-x_gen.go`) |
+| 3 | A segment whose text before the first dot is a Windows device name (`con.go`, `NUL`, `com1.txt`, `LPT9`), any case | C1 ("reserved/device names") | refused, wraps `ErrInvalidPath`; the check is lexical, the same on every OS | `TestPathContract`, Windows spellings asserted on every host |
+| 4 | `File.Dir` or a `Layout.Dirs` entry: empty, with an empty segment (`a//b`, `inner/`, `/inner`), `.`, `..`, absolute, with a backslash or volume | C1 | `""` alone denotes the root; every other form refused, wraps `ErrInvalidPath`; refused rather than cleaned | `TestPathContract` |
+| 5 | A `Layout.Dirs` segment holding `...` (`a...b`), which `go test -c ./a...b` reads as a package wildcard | C1 ("must not become Go package wildcard selectors") | refused, wraps `ErrInvalidPath` | `TestPathContract`, `TestLayoutDirsAllValidated` |
+| 6 | A multi-segment `File.Dir` (`a/b`) | C1 ("non-empty parts") | allowed; each segment held to the set | `TestPathContract` |
+| 7 | Several lexical refusals at once | F14 (deterministic) | one is reported, the same on every OS: the layout's `Dirs` in listed order, then the files in listed order, lexical before collision; the first violation wins | `TestPathContract` (two violations, 20 runs) |
+| 8 | A rejected layout, with a root that does not exist | C1 | reported before the root is opened | `TestPathContract` |
+| 9 | Two rendered files with one path; two differing only in ASCII case, in the root or in a directory; two `Layout.Dirs` entries equal or equal under folding; a file path equal to a `Layout.Dirs` entry | C10 | refused before any I/O, wraps `ErrPathCollision`, names both paths in `/` spelling, sorted; the same on Linux, where the file system would keep both | `TestPathCollisions` (every case the MADR lists), cross-OS leg |
+| 10 | A rendered path against an existing entry of a layout directory: a case variant that is a stale generated file, or hand-written; a directory case variant | C10 | refused after the rooted listing and before any header read, compare, stage, rename or removal, wraps `ErrPathCollision`; the same spelling is the ordinary replace and stays allowed | `TestPathCollisions` |
+| 11 | A rendered directory (any `File.Dir` prefix) against a case variant that is an existing directory entry | C10, derived | refused as in 10; basis: `Sub/a_gen.go` and `sub/b_gen.go` are decided as one directory where the file system folds case, so an existing `sub` is the same hazard. *(2026-12-29, pass 3: the folders above a `Layout.Dirs` entry are listed for this comparison, which pass 2 did not do: `Dirs` `a/b` beside an existing `a/B` was accepted. They are listed for the case comparison only; they are not scanned for stale files and their candidates are not held to the character set.)* | `TestPathCollisions` parent cases; plants EH2-11, EH2-15 |
+| 12 | An existing `*_gen.go` or `*_gen_test.go` name in a layout directory outside the set, with or without the header | C10 | refused, wraps `ErrInvalidPath`, before its header is read | `TestPathCollisions` (non-ASCII stale candidate) |
+| 13 | An existing hand-written entry with a non-ASCII or odd name that is not such a candidate | C10 | ignored, except that it is compared by ASCII folding | `TestPathCollisions` (no refusal) |
+| 14 | Two existing entries of a layout directory that fold-collide with each other, neither rendered (a Linux tree holding `Notes.txt` and `notes.txt`) | C10 note (owner, 2026-12-28: "Only generated vs everything (Recommended)") ~~**OPEN-1**~~ **decided** | accepted: rendered paths and `Layout.Dirs` are compared against everything; existing pairs are the caller's business | `TestPathCollisions` existing-pair cases (one through the seam, every host); plant EH2-09 |
+| 15 | A rendered `File.Dir` that `Layout.Dirs` does not list, root included or not | C12 (owner, 2026-12-28: "Refuse undeclared folders (Recommended)") ~~**OPEN-2**~~ **decided** | refused, wraps `ErrInvalidPath`, unless `File.Dir` is `""` or listed exactly; `Check`'s dropping of the directory (`output/check.go` line 359) is fixed with it | `TestUndeclaredFileDir`; plant EH2-10 |
+| 16 | Output root missing, a file, or unreadable | C2 | `Write` and `Check` refuse, naming the root; `Check` keeps today's text "output directory <dir>: does not exist" (`TestCheckRefuses`) | `TestRootPreflight` |
+| 17 | The root is itself a symlink | C2 | allowed: the opened target is the root | `TestRootPreflight` |
+| 18 | A child directory of a layout directory path, a generated target, or a stale or source candidate that is a symlink: in-root, outside, dangling | C2 | refused with the relative path, before any read or replacement of a generated target | `TestRootPreflight` |
+| 19 | A candidate that is a Windows junction or other reparse point (`ModeIrregular`) | C2 | refused as a link | `TestRootPreflight` junction case, `_windows_test.go` |
+| 20 | A candidate or target that is a directory, a device, a FIFO or another nonregular file; a file where a directory belongs | C2 | refused with the relative path. Derived: a directory named like a generated file (`old_gen.go/`), skipped silently by `staleFiles` today, is now a wrong-kind candidate; basis: C2 "refuse ... nonregular file candidates" | `TestRootPreflight` (existing `TestWriteCompareFailureReplacesNothing` keeps its assertion on `helpers_gen.go`) |
+| 21 | A missing generated file, child directory or layout directory | C2 | not a refusal; a missing layout directory lists nothing | `TestRootPreflight`, existing `TestWritePackageDirectories` |
+| 22 | A permission error on `Lstat`, a listing, a read, a stage | C2, C3 | fails with the relative path and replaces nothing | `TestRootPreflight` (through the seam), existing read-only-directory case |
+| 23 | Staging: a `Name` with a separator or a `Dir` of `..` | C1, C3 | now a boundary refusal before any read; the old `CreateTemp` failure is gone (MADR "Consequences") | amended `TestWriteStagingFailureReplacesNothing` |
+| 24 | Staging, rename, header reads, listing, stale removal and temp cleanup | C3 | all through one `*os.Root`; temp by `Root.OpenFile` with `O_CREATE\|O_EXCL`, an engine-made `.<name>.<random>.tmp`; no pathname fallback | `TestWriteRooted` through the seam |
+| 25 | `Write` stage failure after earlier stages; a rename failure after earlier renames | C3, B6 (EH4 owns the cancellation half) | as today: nothing replaced on a stage failure, the replaced and left lists on a rename failure | existing `TestWriteStagedFileFailureReplacesNothing`, `TestWriteRenameFailureReports`, moved onto the seam with their assertions unchanged ~~; the staged-file test pins temp cleanup~~ *(2026-12-29, pass 3: it did not. It failed every `OpenFile`, so nothing was staged before the failure and replacing the cleanup with `nil` still passed. It now fails only the third file and asserts the two staged temporaries and the third are removed; plant EH2-14)* |
+| 26 | Two concurrent `Write` calls on one directory | C7 | out of scope | none |
+| 27 | Hard links, mounts, a hostile in-process plug-in | C3, C6 | out of scope | none |
+| 28 | `Check`: overlay keys and backing files | C4 | keys are `filepath.Join(evaluatedAbsDir, relative)` of validated paths; backing files are `<index>.go` in private scratch, never the caller's `Name`; stale entries map to `""` | `TestCheckOverlayKeys` |
+| 29 | `Check`: any preflight failure | C4 | refused before the toolchain starts; the recording stub logs no call, on a fixture whose `only_linux.go` would otherwise force `compileFor` | `TestCheckPreflightNoToolLaunch` |
+| 30 | `Check`: hand-written discovery and parsing | C4 | through the root: `go/build` is given rooted `ReadDir`, `OpenFile` and `IsDir` hooks and the parser is given bytes the root read | `TestRootPreflight` (a hand-written link refused), `TestCheckOverlayKeys` |
+| 31 | `Check`: a module package of the checked module that the root imports (`moduleImporter`) | C4 ("source candidates in packages Check inspects"), derived | its directory and `.go` candidates are held to C2 when imported; an import path whose relative part holds `..` fails at the root boundary; both happen before `compileFor` | `TestRootPreflight` |
+| 32 | `Check`: the enclosing `go.mod` or workspace files above the root, trusted imports, compiler temp and cache | C4 | outside the generated-path boundary; unchanged | none |
+| 33 | `Check`: several `Layout.Dirs`, one selected, others invalid or linked | C5 | all validated, even the unselected; only the first non-root package is type-checked, as today | `TestLayoutDirsAllValidated` |
+| 34 | `Check` and `Write` on one input | C10 | one shared check, so both refuse the same input with the same error | `TestPathCollisions` through both |
+| 35 | Windows: reserved names, backslash spellings, case-insensitive NTFS | C1, C10 | refused lexically on every host; `Root` refuses device names itself | `TestPathContract` and `TestPathCollisions` on the Windows laptop |
+| 36 | An existing target whose bytes equal the render | `Write` today | left alone, not restaged; modification time kept | existing `TestWriteLeavesUnchangedFiles` |
+| 37 | ACP's own run (`Layout.Dirs` `""` and `unstable`, names fitting the set) | F8, S11, S38 | output and inventory unchanged; the ACP run writes through the rooted `Write` | the four parity checks |
+| 38 | A `File.Name` that is not a `.go` name, or a name longer than the file system allows | none | unchanged: an over-long name fails at stage with the OS error, wrapped with its path; no new contract | none |
+| 39 | *(Added 2026-12-29, pass 3.)* A stale-candidate name outside the character set in the root when `Layout.Dirs` does not list `""` | C10: "in a layout directory" | accepted and ignored: the character check applies only in a directory `Layout.Dirs` lists (the root only if it lists `""`) | `TestPathCollisions` root-not-in-`Dirs` case; plant EH2-12 |
+| 40 | *(Added 2026-12-29, pass 3.)* A `Layout.Dirs` entry, or a segment of one, named like a generated file (`x_gen.go`, `x_gen_test.go`) | C13 (owner, 2026-12-29: "Refuse such names up front (Recommended)") | refused before any I/O, wraps `ErrInvalidPath`: `Layout.Dirs entry "<dir>": is named like a generated file` | `TestPathContract`; plant EH2-13 |
+| 41 | *(Added 2026-12-29, pass 4.)* A `Layout.Dirs` entry or `File.Dir` with a segment ending in `.go`, ASCII case-folded (`gen.go`, `x_Gen.go`, `x.GO`, `a/b.go/c`): `Write` succeeded, then `Check` refused the folder as "a directory, not a regular file" | C13 widened (owner, 2026-12-29: "Refuse any .go-named folder (Recommended)") | refused before any I/O, wraps `ErrInvalidPath`: `Layout.Dirs entry "<dir>": is named like a Go source file` (a generated-file name keeps row 40's message) | `TestPathContract` five dir cases and the repro; plant EH2-16 |
+
+Cases 14 and 15 are the open ones. Every other row above is decided or derived. The derived cases (11, 20, 31) follow
+from rows the owner accepted and are recorded here so a reviewer can object; none changes ACP.
+
+**OPEN-1: two existing entries that collide with each other (case 14).** C10 says "The set compared is the rendered
+files, `Layout.Dirs`, and the existing entries of each layout directory", which read literally compares every pair in
+the set, existing pairs included. Its tests list only a rendered name against an existing case variant. The hazard the
+MADR names (a write replaces a file the caller owns, a removal deletes the file just written) needs a rendered or
+removed path on one side. Three options:
+
+1. *Compare the rendered paths and `Layout.Dirs` against everything, and the existing entries against nothing but
+   them (Recommended).* A tree holding `Notes.txt` and `notes.txt` that the generator never writes or removes is
+   accepted. Cost: the refusal depends on what is rendered, so a hand-written pair in a layout directory is the caller's
+   to keep apart; reading the MADR's sentence as "against the rendered side" narrows its literal wording, so the MADR
+   gets a dated note.
+2. *Compare every pair, as the sentence reads.* Cost: `Write` and `Check` fail on any Linux tree with two hand-written
+   names that differ only in case anywhere in a layout directory, with no generated file involved; the failure is on
+   files the generator does not touch; one more test case (two existing entries, nothing rendered).
+3. *Compare existing `*_gen.go` and `*_gen_test.go` candidates among themselves too, and the rest of the
+   hand-written entries only against the rendered side.* Cost: a third rule; the case where it matters (a stale
+   candidate beside a hand-written variant) already cannot hurt, because a removal names the exact spelling.
+
+**OPEN-2: a rendered `File.Dir` that `Layout.Dirs` does not list (case 15).** `emit.Layout`'s doc comment says `Dirs`
+is "the package directories under the output directory the files go into, "" for the root", but nothing enforces it. A
+file in an unlisted directory escapes every layout-directory rule: no stale scan, no existing-entry comparison (C10),
+no listing, and `Check` types it as a root file with the directory dropped (`filepath.Join(dir, gf.Name)`,
+`output/check.go` line 359; pre-existing). C1, C5 and C10 do not say which outcome applies. Three options:
+
+1. *Refuse it (Recommended).* `""` is always allowed, so a layout with no `Dirs` still writes the root; any other
+   `File.Dir` must equal an entry of `Layout.Dirs` (exact spelling), else `ErrInvalidPath` naming it. Cost: a new refusal the table does not
+   state (so the MADR gets a dated row note: C1); no current module is affected (ACP lists `unstable`; no other module
+   requires this one); a plug-in that wrote an unlisted directory must list it.
+2. *Allow it, and treat each `File.Dir` as a layout directory for C2, C5 and C10 in `Write` and `Check`.* Cost: stale
+   cleanup would then also scan it, widening what `Write` can delete beyond what `Layout.Dirs` declares; `Check`'s
+   package selection (`subDir`, first non-root only) still ignores it; more tests.
+3. *Leave it unchanged: allowed, written, and outside every layout-directory rule.* Cost: the contract has a hole the
+   owner's own C10 ruling ("the same inventory on every OS") does not cover, and `Check` keeps mistyping such a file.
+
+**Consequence of doing nothing.** EH2 cannot be built without choosing both; a guess is a change the MADR does not
+cover, the PLAN's own stop rule. Nothing else blocks the pass: the plan for the build is below, so the next pass starts
+at the red tests.
+
+**Build order once ruled (no code written).** (1) Red: `TestPathContract`, `TestRootPreflight` (junction case in
+`output/root_windows_test.go`, listed in `testdata/goos-gated-tests.txt`), `TestWriteRooted`,
+`TestCheckPreflightNoToolLaunch`, `TestCheckOverlayKeys`, `TestLayoutDirsAllValidated`, `TestPathCollisions`, the
+amended `TestWriteStagingFailureReplacesNothing`, and the two seam moves of case 25; each run and seen failing on the
+unchanged code (a missing symbol does not count: the stubs compile and fail on behaviour). (2) The path contract in a
+new `output/paths.go` with `ErrInvalidPath` and `ErrPathCollision`, no `filepath` call (so it is the same on every OS).
+(3) A rooted file-system seam (`rootFS`: `Lstat`, `Open`, `ReadFile`, `OpenFile`, `MkdirAll`, `Rename`, `Remove`) with
+a recording and error-injecting fake in tests, replacing `writeWith`; `Write` and `staleFiles` through it. (4) `Check`:
+rooted `build.Context` hooks and rooted reads, index-only backing names, preflight before `compileFor`. (5) The stub
+`go` `record` mode, through new `.cfg` lines 3 and 4 only. (6) Plants EH2-01 to EH2-08 in `testdata/plants.json`;
+`make plants PHASE=EH2`. (7) Gates as the PLAN says, the Windows leg of `./output` on the Windows laptop, race50 not
+needed unless a goroutine or timer test is added. (8) Docs: doc comments, `docs/architecture.md`, `CHANGELOG.md`.
+
+**Files.** Changed: this PLAN only. Nothing staged.
+
+**Gates.** None run: no code changed. `make check-records markdownlint` is run on this entry (see the handoff).
+
+### EH2, pass 2 (2026-12-28)
+
+**Approval and rulings.** Pass 1 stopped before code on two open cases. The owner ruled them on 2026-12-28:
+OPEN-1 (C10): "Only generated vs everything (Recommended)"; OPEN-2: "Refuse undeclared folders (Recommended)". Both
+are recorded in the MADR (a dated note on C10, a new row C12, one Consequences bullet) and in the EH2 table above
+(rows 14 and 15 struck as open, now decided). The owner's rules for the pass: "red-first development prevents this
+shit"; "assess edge cases and stop fucking around doing adhoc disorganized shit". The three derived cases of pass 1
+(rows 11, 20 and 31) are decided as pass 1 read them: a rendered directory against an existing case-variant
+directory is refused as row 10 is; a directory named like a generated file (`old_gen.go/`) is a wrong-kind
+candidate, refused; the module packages `Check` imports have their directory and `.go` candidates held to C2 when
+imported, and an import path whose relative part climbs out of the root fails at the root boundary. Each has a test
+(below).
+
+**Result: built; every row tested; plants EH2-01 to EH2-10 caught; gates below.**
+
+**Order (red first).** (1) Rulings and rows recorded. (2) The plumbing that is not behaviour: `output/rootfs.go`
+(the `rootFS` seam over one `*os.Root`), the two sentinels, the stub `go` `record` mode. (3) Tests written, with
+two compile-only stubs (`writeRoot`, `checkWith`) that ignored the new contract: `go test ./output` failed on
+behaviour, 87 FAIL lines in 11 top-level tests (log kept as `eh2p2-red.txt` in the pass scratch directory): the
+unrooted-seam tests, the missing sentinels' refusals, the second-directory file typed as a root file ("package b;
+expected package widgets"), the overlay run against a stub that had no `go.mod`. (4) The stubs removed and the
+contract built; the full package green (`ok`, 1.5 s). (5) Plants added to `testdata/plants.json` after the code, so
+each anchor is the code that exists.
+
+**What was built.**
+
+* `output/paths.go`: `ErrInvalidPath`, `ErrPathCollision`; `validatePaths` (the layout's `Dirs` in listed order,
+  then each file's directory, name and listing, then collisions; no `path/filepath` call, so every host decides the
+  same); the folded comparison and its member kinds (a file, a `Layout.Dirs` entry, a directory above an entry).
+* `output/rootfs.go`: the `rootFS` seam and `osRoot` over `os.Root`; `openOutputRoot` keeps Check's text "output
+  directory <dir>: does not exist".
+* `output/tree.go`: `inspect`, the preflight both operations run (chain of directories, rooted listing, candidate
+  character set, collisions with existing entries, regular-file checks of targets and stale candidates, header
+  reads last); `tree` with the `go/build` `ReadDir`, `OpenFile`, `IsDir` and `HasSubdir` hooks.
+* `output/write.go`: `Write` validates, opens the root, and calls `writeRoot` over the seam; staging is
+  `Root.OpenFile` with `O_WRONLY|O_CREATE|O_EXCL` under `.<name>.<random>.tmp` (`crypto/rand.Text`, lower-cased).
+  `writeWith` is gone.
+* `output/check.go`: `Check` is `checkWith("go", ...)`; the preflight runs before the toolchain; discovery and
+  parsing go through the root (a `tree`); `compileFor` names backing files `<index>.go` and keys by the validated
+  path; `Check`'s file name for a parsed generated file carries its directory (the line 359 fix); the file of a
+  layout directory other than the root and the first non-root one is neither typed as a root file nor refused.
+* `testdata/stubgo/main.go`: the `record` mode (cfg line 3 log, line 4 overlay evidence); `env GOVERSION` and `noop`
+  unchanged (`make test-scripts`, 174 tests, OK).
+
+**Tests, by row.** `TestPathContract` (C1; 30 subtests, a missing root, exact messages, the first violation over 20
+runs), `TestUndeclaredFileDir` (C12), `TestPathCollisions` (C10: 21 refusals, 7 accepted, the OPEN-1 pair through
+the seam on every host, and on disk where the file system keeps both names), `TestLayoutDirsAllValidated` (C5), `TestRootPreflight` (C2: root missing, file, link; links
+in the root, out of it, dangling, as layout directory, parent, target, stale candidate; wrong kinds),
+`TestRootPreflightSeam` (named pipe, device, reparse point, `Lstat`, `ReadDir`, header-read and compare permission
+errors), `TestRootPreflightModulePackage` (row 31), `TestRootPreflightJunction` (Windows only), `TestWriteRooted`
+(C3: relative slash names, exclusive creation, an engine-made temporary name, renames and removals through the
+seam, a decoy `Name()`, a sentinel sibling unchanged), `TestCheckPreflightNoToolLaunch` (C4: seven refusals, none
+launches the recording stub; a control that does), `TestCheckOverlayKeys` (C4), and the amended
+`TestWriteStagingFailureReplacesNothing`, `TestWriteStagedFileFailureReplacesNothing` and
+`TestWriteRenameFailureReports`, the last two moved onto the seam with their assertions unchanged.
+`TestRootPreflight` was split in three top-level tests only to stay under the repository's cognitive-complexity
+lint limit (50); the MADR's name `TestRootPreflight` still names the root and entry cases.
+
+**Deviations and readings (for the owner to object to).**
+
+1. *The stub `go` is passed by name, not put on `PATH`* (step 5 said "the `output` tests build the stub once and put
+   it first on `PATH`"). `checkWith(goBin, ...)` takes the command; `Check` passes `"go"`. A `PATH` change is
+   process-wide and the package's tests run in parallel and also need the real `go` (`TestCheckOtherPlatforms`), so
+   one test could not set it. Same behaviour pinned; nothing else changes.
+2. *EH2-04's mutation* is "a preflight failure is ignored, so the toolchain launches" (annotated in the plant
+   table). The order of calls inside `checkWith` cannot be planted by one small replacement.
+3. *The root is listed for the C10 comparisons whether or not `Layout.Dirs` names it* (noted on C10 in the MADR):
+   `""` is always allowed, so a rendered root file meets the same case-variant hazard. Only `Layout.Dirs` entries
+   are scanned for stale files, as before.
+4. *Files of a layout directory other than the root and the first non-root one are no longer type-checked as root
+   files.* Before, `Check` put them in the root's file list, so a second listed directory with a differently named
+   package failed the root check ("package b; expected package widgets"). C5 says only the first non-root package
+   is checked; this follows it. It is the line 359 defect seen from the other side. Output of a layout with two
+   non-root directories can differ from before only by no longer failing that way; ACP has one.
+5. *`go/build` also gets a `HasSubdir` hook returning "not found"*, so the import-path lookup does not touch the
+   file system outside the root. Import paths are not derived from the tree.
+6. *Staging a root file with `Layout.Dirs` not listing `""`*: unchanged and allowed (C12).
+
+**Gates (this macOS machine unless named).**
+
+| Gate | Result |
+| :--- | :--- |
+| red | `go test -count=1 ./output`: exit 1, 87 FAIL lines (`eh2p2-red.txt`) |
+| green | `go test -count=1 ./output`: ok |
+| `make test` on the Linux machine | status 0 through `run-on-host` on the Linux machine: 11 packages `ok`, no FAIL (`eh2p2-maketest.txt`); the on-disk existing-pair case runs there, on a case-sensitive file system |
+| plants, `make plants PHASE=EH2` | local preview: 10 of 10 CAUGHT (one anchor first failed to compile, EH2-05, and was corrected before it counted); Linux machine: 10 of 10 CAUGHT, exit 0 (`eh2p2-plants.txt`) |
+| `./output` on the Windows laptop | `ok`, 36 top-level tests pass, the junction test passes; two subtests skip by their own guards (the read-only-directory case, and the on-disk existing pair, which a case-folding file system cannot hold) |
+| `make pre-add-check` (through `run-heavy`) | exit 0: fmt-check, vet, lint, cross-check, tidy-check, module-check, test-scripts (174), ci-steps-check, check-records, markdownlint (0 issues) |
+| golangci-lint v2.15.0, `CGO_ENABLED=0` | darwin, linux, windows: 0 issues each (first run: 15; fixed: unused `nolint` directives, shadowed `path`, a tagged switch, `maps.Copy`, `strings.CutLast`, a trailing blank line, the complexity split) |
+| `python3 scripts/check_goos_tests.py` | 4 gated tests, 4 listed, 0 FAIL |
+| `make parity` against a scratch clone of the ACP repository at `10a80569eb84` | 920 files compared, identical; 7 generated files LF; the clone is clean |
+
+**Plant evidence (each seen failing on a deliberately broken scratch copy).**
+
+| Plant | Failure observed |
+| :--- | :--- |
+| EH2-01 | `--- FAIL: TestPathContract` (`..` reported as "ends with a dot", not "is a dot segment") |
+| EH2-02 | `--- FAIL: TestRootPreflight` (a linked layout directory reported "is not a directory") |
+| EH2-03 | `--- FAIL: TestWriteRooted` (the unrooted rename fails on the decoy root name) |
+| EH2-04 | `--- FAIL: TestCheckPreflightNoToolLaunch` (the stub logged a call after a refusal) |
+| EH2-05 | `--- FAIL: TestCheckOverlayKeys` (backing name `0_types_gen.go`) |
+| EH2-06 | `--- FAIL: TestLayoutDirsAllValidated` (the linked second directory is accepted) |
+| EH2-07 | `--- FAIL: TestPathCollisions` (case-only pair accepted) |
+| EH2-08 | `--- FAIL: TestPathCollisions` (`a~1_gen.go` accepted) |
+| EH2-09 | `--- FAIL: TestPathCollisions` (the seam's existing pair refused) |
+| EH2-10 | `--- FAIL: TestUndeclaredFileDir` (the unlisted directory accepted) |
+
+**Not done, and why.** The EH2 pre-push cross-OS run (macOS, Linux and Windows by name) is the pre-push run's, not
+this pass's. Race50 was not run: no goroutine or timer test was added (the new tests use `t.Parallel` only).
+`docs/README.md` has no row for this pass; its uncommitted change and `docs/reports/0007-REPORT-ecosystem-and-standards-assessment.md`
+were in the tree before this pass and are not in its staging list. Nothing staged, nothing committed.
+
+**Files.** `output/paths.go`, `output/rootfs.go`, `output/tree.go`, `output/write.go`, `output/check.go`,
+`output/paths_test.go`, `output/root_test.go`, `output/root_windows_test.go`, `output/seam_test.go`,
+`output/write_test.go`; `testdata/stubgo/main.go`, `testdata/goos-gated-tests.txt`, `testdata/plants.json`;
+`docs/architecture.md`, `CHANGELOG.md`; the 0005 MADR and this PLAN. The list is `staging-eh2.txt` in the pass
+scratch directory.
+
+### EH2, pass 3 (2026-12-29)
+
+**Approval and rulings.** The owner ruled on the code review of pass 2: "Pass 3: fix all (Recommended)"; and, on a
+folder named like a generated file: "Refuse such names up front (Recommended)". The ruling is row C13 in the MADR
+and row 40 of the EH2 table. The owner's rules: "red-first development prevents this shit"; "assess edge cases and
+stop fucking around doing adhoc disorganized shit".
+
+**Result: five findings fixed, each red first; plants EH2-01 to EH2-15 caught.**
+
+| # | Finding | Fix | Red first | Plant |
+| :--- | :--- | :--- | :--- | :--- |
+| 1 | the folders above a `Layout.Dirs` entry were never listed, so `Dirs` `a/b` beside an existing `a/B` was accepted (on disk and in a seam listing) | `inspect` lists the root, then each entry preceded by its parents (`listing`), for the case comparison only; the stale scan and the character check keep to the `Layout.Dirs` directories | `TestPathCollisions` parent cases: 2 FAIL (`eh2p3-red.txt`) | EH2-11, EH2-15 |
+| 2 | the stale-candidate character check ran in the root when `Layout.Dirs` did not list `""` (C10 says "in a layout directory") | the check is gated on the directory being an entry of `Layout.Dirs` | `TestPathCollisions` root-not-in-`Dirs` case: FAIL (`tÿpes_gen.go` refused) | EH2-12 |
+| 3 | a `Layout.Dirs` segment named like a generated file (`x_gen.go`): the first run makes it, the next run refuses it as a wrong-kind stale candidate (owner ruling, C13) | `validDir` refuses a segment with `genName`, before any I/O, wrapping `ErrInvalidPath` | `TestPathContract`: 4 dir cases and the first-run case in an existing root FAIL | EH2-13 |
+| 4 | replacing `remove(r, temps)` with `nil` at the stage-failure path passed the whole package: the test failed every `OpenFile`, so nothing was staged first | `closeOnOpen` fails only the third file; asserts three `OpenFile`, three `Remove` (two staged, the failed third), nothing replaced, no temporary left. PLAN row 25's claim is struck through with a note | the `nil` plant is the red: EH2-14 CAUGHT | EH2-14 |
+| 5 | plant EH2-10 named row C1, and `paths_test.go` said "the C1 note" | EH2-10 row C12; the test comment says C12 | n/a | n/a |
+
+Plant EH2-06 was re-anchored, because finding 1 replaced the line it broke (`slices.Concat` became `listing`); it breaks
+the same thing (only the first two directories listed) and is caught.
+
+**Gates.** (Scratch files in the pass directory.)
+
+| Gate | Result |
+| :--- | :--- |
+| red | `go test -count=1 ./output` before the code: exit 1, `TestPathCollisions` (3 subtests) and `TestPathContract` (5 subtests) FAIL (`eh2p3-red.txt`) |
+| green | `go test -count=1 ./output`: ok |
+| plants, `make plants PHASE=EH2` on the Linux machine | 15 of 15 CAUGHT, exit 0 (`eh2p3-plants2.txt`); the first run caught 14 and failed EH2-06 as stale (anchor, above), fixed once |
+| `./output` on the Windows laptop | `ok` (11 s) (`eh2p3-win.txt`) |
+| `make pre-add-check` (through `run-heavy`) | exit 0 (`eh2p3-preadd.txt`): 174 script tests, check-records, markdownlint 0 issues |
+| golangci-lint, `CGO_ENABLED=0` | darwin, linux, windows: 0 issues each |
+| `make parity` against a scratch clone at `10a80569eb84` | 920 files compared, identical; 7 generated files LF; ACP output unchanged |
+
+**Not done, and why.** The pre-push cross-OS run is the pre-push run's. No goroutine or timer test was added, so no
+race50. `docs/README.md` and `docs/reports/0007-*` were dirty before the pass and are not in the staging list.
+Nothing staged, nothing committed.
+
+**Files.** The pass-2 list plus nothing new: `output/paths.go`, `output/tree.go`, `output/write.go`,
+`output/paths_test.go`, `output/write_test.go`, `testdata/plants.json`, `docs/architecture.md`, `CHANGELOG.md`, the
+0005 MADR and this PLAN. `staging-eh2.txt` is unchanged in content.
+
+### EH2, pass 4 (2026-12-29)
+
+**Approval and ruling.** The owner ruled on the pass-3 review follow-on: "Refuse any .go-named folder (Recommended)".
+Row C13 is widened (MADR amendment of the same date) and row 41 of the EH2 table records it. The owner rules: "red-first
+development prevents this shit"; "assess edge cases and stop fucking around doing adhoc disorganized shit".
+
+**Result: one finding fixed, red first; plants EH2-01 to EH2-16 caught.**
+
+Finding: `Check`'s `sources` (`output/tree.go`) requires every `*.go` entry of a package directory to be a regular file,
+so a `Layout.Dirs` folder such as `gen.go` let `Write` succeed and `Check` then fail with "is a directory, not a
+regular file". Fix: `validDir` also refuses a segment whose ASCII-folded form ends in `.go`, before any I/O, wrapping
+`ErrInvalidPath`: `Layout.Dirs entry "<dir>": is named like a Go source file`. A generated-file name keeps its own
+message (that check runs first). Records: PLAN step 7 and the EH2 Exit line corrected to name C13 and EH2-01 to EH2-16
+(they still said EH2-10 and "C10 and C12"); the plant count is 56.
+
+| Gate | Result |
+| :--- | :--- |
+| red | `go test -count=1 ./output` before the code: exit 1, six subtests FAIL: five `.go`-named dir cases (`gen.go`, `x_Gen.go`, `gen.go/sub`, `a/b.go/c`, `x.GO`) and the Write-then-Check repro (`eh2p4-red.txt`) |
+| green | `go test -count=1 ./output`: ok (`eh2p4-green.txt`) |
+| plant EH2-16 and `make plants PHASE=EH2` on the Linux machine | 16 of 16 CAUGHT, exit 0; EH2-16 fails `TestPathContract` (`eh2p4-plants.txt`) |
+| `./output` on the Windows laptop | ok, 11 s (`eh2p4-win.txt`) |
+| `make parity` against a scratch clone at `10a80569eb84` | 920 files compared, identical; 7 generated files LF (`eh2p4-parity.txt`) |
+| `make pre-add-check` (through `run-heavy`) | exit 0, markdownlint 0 issues (`eh2p4-preadd.txt`) |
+
+**Follow-ups, not fixed (2026-12-29).**
+
+* Cleanup after a failed `MkdirAll` (`output/write.go`, line 103) is untested. Pre-existing; not in any EH2 row.
+* For the coordinator: `internal/mutate` fails on the Windows laptop at `git init -b main` (exit 128), probably that
+  host's git version; unconfirmed, not investigated here.
+
+**Not done, and why.** The pre-push cross-OS run is the pre-push run's. No goroutine or timer test was added, so no
+race50. Nothing staged, nothing committed.
+
+**Files.** The pass-3 list: `output/paths.go`, `output/paths_test.go`, `testdata/plants.json`, the 0005 MADR and this
+PLAN. `staging-eh2.txt` is unchanged in content.

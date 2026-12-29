@@ -9,7 +9,9 @@
 //
 // Only `go env GOVERSION` is answered; any other arguments exit 2. The one environment variable it
 // reads is GOTOOLCHAIN, and only when line 2 asks for it. A copy whose line 1 is "noop" does nothing
-// and exits 0 whatever its arguments: a generator that writes no file, for parity.py's tests.
+// and exits 0 whatever its arguments: a generator that writes no file, for parity.py's tests. A copy whose
+// line 1 is "record" (output's tests) logs its argv to the file line 3 names, copies the -overlay file to
+// the path line 4 names, and exits 0.
 package main
 
 import (
@@ -17,6 +19,43 @@ import (
 	"os"
 	"strings"
 )
+
+// record is the "record" mode (0005-PLAN, EH2): it appends the full argv, one line, to the log file line 3
+// names, and when -overlay <path> is among the arguments copies that file to the path line 4 names, then
+// exits 0 whatever the arguments. A caller that removes its overlay before returning (output.Check) leaves
+// the test its evidence this way.
+func record(lines []string) {
+	if len(lines) < 4 {
+		fmt.Fprintln(os.Stderr, "stubgo: record mode needs cfg lines 3 (log) and 4 (overlay evidence)")
+		os.Exit(2)
+	}
+	log, err := os.OpenFile(lines[2], os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "stubgo: %v\n", err)
+		os.Exit(2)
+	}
+	_, err = fmt.Fprintln(log, strings.Join(os.Args[1:], " "))
+	if cerr := log.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "stubgo: %v\n", err)
+		os.Exit(2)
+	}
+	for i, a := range os.Args {
+		if a != "-overlay" || i+1 >= len(os.Args) {
+			continue
+		}
+		b, err := os.ReadFile(os.Args[i+1])
+		if err == nil {
+			err = os.WriteFile(lines[3], b, 0o600)
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "stubgo: %v\n", err)
+			os.Exit(2)
+		}
+	}
+}
 
 func main() {
 	exe, err := os.Executable()
@@ -31,6 +70,10 @@ func main() {
 	}
 	lines := strings.Split(strings.TrimRight(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n"), "\n")
 	if lines[0] == "noop" {
+		return
+	}
+	if lines[0] == "record" {
+		record(lines)
 		return
 	}
 	if len(os.Args) != 3 || os.Args[1] != "env" || os.Args[2] != "GOVERSION" {

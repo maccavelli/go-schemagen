@@ -31,6 +31,21 @@ which titles the section below `v0.1.0`.
   `model.Input.File` when it is set (`api/schema.json#/$defs/S/properties/v`; `#/$defs/S/properties/v` without a
   source name).
 
+- `output.Write` and `output.Check` hold every path to one contract and report it with the new sentinels
+  `output.ErrInvalidPath` and `output.ErrPathCollision` (rows C1 to C5 and C10). A name, directory or `Layout.Dirs`
+  segment outside `A-Z a-z 0-9 . - _`, starting with `.` or `-`, a device name, a trailing dot, or a `...` directory
+  is refused rather than cleaned; so are two paths equal under ASCII case folding, including a case variant of an
+  entry the layout directories already hold, on every OS. A `File.Dir` that is not `""` and not listed exactly in
+  `Layout.Dirs` is refused (it used to be written outside every layout rule, and `Check` typed it as a root file).
+  The output root is opened once as an `os.Root` and every `Write` operation goes through it; a symbolic link, a
+  Windows reparse point or a wrong-kind entry at a layout directory, a generated target or a stale candidate is
+  refused with its relative path before anything is replaced. `Check` runs the same preflight before it starts
+  the `go` command, reads and parses the output tree through the root, names overlay backing files by index
+  only, and no longer type-checks a file of a second layout directory as a root file. A `File.Name` with a
+  separator is now this refusal, not a staging failure. A `Layout.Dirs` entry with a segment that ends in
+  `_gen.go` or `_gen_test.go` is refused too (row C13): the next run would have read the folder as a stale
+  generated file.
+
 ### Documented
 
 - `additionalProperties: false` on an object with properties drops unknown keys on decode, as with no

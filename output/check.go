@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -60,6 +61,17 @@ const maxReported = 10
 // under dir that it imports, from source, against the same root
 // (0049-MADR-remediate-the-2026-11-01-debugging-pass.md, G27).
 //
+// Check holds paths to the contract Write states (ErrInvalidPath,
+// ErrPathCollision) and runs the same preflight, before the toolchain starts:
+// every generated target, layout directory, stale candidate and Go source file
+// of a package it inspects, including a package of the module the root imports,
+// must be a regular file or directory, never a link. dir is read through one
+// os.Root; the go command, the enclosing go.mod or workspace files, trusted
+// imports and the compiler's own temporary files are outside that boundary, and
+// -overlay is not a sandbox against a workspace replaced while Check runs. Only
+// the first layout directory other than the root is type-checked; every entry of
+// Layout.Dirs is validated.
+//
 // The host is not the only platform the package is built for. For linux/amd64
 // and windows/amd64, when the files the go command would build or test there
 // differ from the host's, the package and its tests are compiled by the go
@@ -68,20 +80,39 @@ const maxReported = 10
 // host alone (G9, as amended by 0049-PLAN-generator-fixes.md's phase 3,
 // deviation 1).
 func Check(dir, root string, files []emit.File, layout emit.Layout) error {
-	sub := subDir(layout)
-	var rootFiles, underFiles []emit.File
-	for _, f := range files {
-		if sub != "" && f.Dir == sub {
-			underFiles = append(underFiles, f)
-		} else {
-			rootFiles = append(rootFiles, f)
-		}
+	return checkWith("go", dir, root, files, layout)
+}
+
+// checkWith is Check with the name of the go command, so a test can put a
+// recording stand-in in its place.
+func checkWith(goBin, dir, root string, files []emit.File, layout emit.Layout) error {
+	if err := validatePaths(files, layout); err != nil {
+		return err
 	}
-	stale, err := staleFiles(dir, files, layout)
+	r, err := openOutputRoot(dir)
 	if err != nil {
 		return err
 	}
-	host, err := listFor(dir, sub, rootFiles, underFiles, stale, platform{})
+	defer r.Close() //nolint:errcheck // read only; a close error loses nothing.
+	t := tree{r: r, dir: dir}
+	stale, err := inspect(r, files, layout)
+	if err != nil {
+		return err
+	}
+	// Only the root's package and the first package under it are
+	// type-checked (0005-MADR, C5); the files of any other layout directory
+	// are neither.
+	sub := subDir(layout)
+	var rootFiles, underFiles []emit.File
+	for _, f := range files {
+		switch f.Dir {
+		case "":
+			rootFiles = append(rootFiles, f)
+		case sub:
+			underFiles = append(underFiles, f)
+		}
+	}
+	host, err := listFor(t, sub, rootFiles, underFiles, stale, platform{})
 	if err != nil {
 		return err
 	}
@@ -89,12 +120,12 @@ func Check(dir, root string, files []emit.File, layout emit.Layout) error {
 	if err != nil {
 		return err
 	}
-	if err := checkHost(dir, sub, root, version, rootFiles, underFiles, host); err != nil {
+	if err := checkHost(t, sub, root, version, rootFiles, underFiles, host); err != nil {
 		return err
 	}
 	seen := []fileLists{host}
 	for _, p := range otherPlatforms {
-		l, err := listFor(dir, sub, rootFiles, underFiles, stale, p)
+		l, err := listFor(t, sub, rootFiles, underFiles, stale, p)
 		if err != nil {
 			return err
 		}
@@ -102,7 +133,7 @@ func Check(dir, root string, files []emit.File, layout emit.Layout) error {
 			continue
 		}
 		seen = append(seen, l)
-		if err := compileFor(dir, sub, files, stale, p, l.under); err != nil {
+		if err := compileFor(goBin, dir, sub, files, stale, p, l.under); err != nil {
 			return err
 		}
 	}
@@ -111,32 +142,32 @@ func Check(dir, root string, files []emit.File, layout emit.Layout) error {
 
 // checkHost type-checks the package for the host in process, as Check says:
 // as built, as tested, its external tests, and the package under the root.
-func checkHost(dir, sub, root, version string, rootFiles, underFiles []emit.File, l fileLists) error {
+func checkHost(t tree, sub, root, version string, rootFiles, underFiles []emit.File, l fileLists) error {
 	imp := sharedImporter()
 	// The root imports the module's other packages, never itself: mod serves
 	// none for root.
-	mod := &moduleImporter{dir: dir, root: root, version: version, next: imp, done: map[string]*types.Package{}}
+	mod := &moduleImporter{t: t, root: root, version: version, next: imp, done: map[string]*types.Package{}}
 	built := slices.DeleteFunc(slices.Clone(rootFiles), func(f emit.File) bool { return strings.HasSuffix(f.Name, "_test.go") })
-	pkg, err := checkPackage(dir, version, l.hand, built, mod)
+	pkg, err := checkPackage(t, "", version, l.hand, built, mod)
 	if err != nil {
 		return err
 	}
 	tested := pkg
 	if len(built) != len(rootFiles) || len(l.tests) > 0 {
-		if tested, err = checkPackage(dir, version, slices.Concat(l.hand, l.tests), rootFiles, mod); err != nil {
+		if tested, err = checkPackage(t, "", version, slices.Concat(l.hand, l.tests), rootFiles, mod); err != nil {
 			return err
 		}
 	}
 	if len(l.xtests) > 0 {
-		mi := &moduleImporter{dir: dir, root: root, version: version, pkg: tested, next: imp, done: map[string]*types.Package{}}
-		if _, err := checkPackage(dir, version, l.xtests, nil, mi); err != nil {
+		mi := &moduleImporter{t: t, root: root, version: version, pkg: tested, next: imp, done: map[string]*types.Package{}}
+		if _, err := checkPackage(t, "", version, l.xtests, nil, mi); err != nil {
 			return err
 		}
 	}
 	if !l.under {
 		return nil
 	}
-	_, err = checkPackage(filepath.Join(dir, sub), version, l.uhand, underFiles, servingImporter{path: root, pkg: pkg, next: imp})
+	_, err = checkPackage(t, sub, version, l.uhand, underFiles, servingImporter{path: root, pkg: pkg, next: imp})
 	return err
 }
 
@@ -171,16 +202,21 @@ func (l fileLists) equal(o fileLists) bool {
 
 // listFor lists the hand-written files of dir and of the package under it for
 // p, less the generated and the stale ones.
-func listFor(dir, sub string, rootFiles, underFiles []emit.File, stale []string, p platform) (fileLists, error) {
+func listFor(t tree, sub string, rootFiles, underFiles []emit.File, stale []string, p platform) (fileLists, error) {
 	var l fileLists
 	var err error
-	if l.hand, l.tests, l.xtests, err = handWritten(dir, rootFiles, staleIn(stale, ""), p); err != nil {
+	if l.hand, l.tests, l.xtests, err = handWritten(t, "", rootFiles, staleIn(stale, ""), p); err != nil {
 		return l, err
 	}
-	udir := filepath.Join(dir, sub)
-	if _, err := os.Stat(udir); sub != "" && err == nil {
-		if l.uhand, _, _, err = handWritten(udir, underFiles, staleIn(stale, sub), p); err != nil {
+	if sub != "" {
+		_, present, err := lstat(t.r, sub)
+		if err != nil {
 			return l, err
+		}
+		if present {
+			if l.uhand, _, _, err = handWritten(t, sub, underFiles, staleIn(stale, sub), p); err != nil {
+				return l, err
+			}
 		}
 	}
 	l.under = len(underFiles) > 0 || len(l.uhand) > 0
@@ -192,7 +228,7 @@ func listFor(dir, sub string, rootFiles, underFiles []emit.File, stale []string,
 // them, files in place of what dir holds by -overlay: the generated files
 // with their rendered bytes, and the stale files as deleted. Nothing under
 // dir is written.
-func compileFor(dir, sub string, files []emit.File, stale []string, p platform, under bool) error {
+func compileFor(goBin, dir, sub string, files []emit.File, stale []string, p platform, under bool) error {
 	tmp, err := os.MkdirTemp("", "schemagen-check-*")
 	if err != nil {
 		return err
@@ -210,14 +246,14 @@ func compileFor(dir, sub string, files []emit.File, stale []string, p platform, 
 	}
 	replace := map[string]string{}
 	for i, f := range files {
-		src := filepath.Join(tmp, fmt.Sprintf("%d_%s", i, f.Name))
+		src := filepath.Join(tmp, strconv.Itoa(i)+".go")
 		if err := os.WriteFile(src, f.Src, 0o600); err != nil {
 			return err
 		}
-		replace[filepath.Join(abs, f.Path())] = src
+		replace[filepath.Join(abs, filepath.FromSlash(f.Path()))] = src
 	}
 	for _, s := range stale {
-		replace[filepath.Join(abs, s)] = ""
+		replace[filepath.Join(abs, filepath.FromSlash(s))] = ""
 	}
 	overlay, err := json.Marshal(map[string]any{"Replace": replace})
 	if err != nil {
@@ -235,7 +271,7 @@ func compileFor(dir, sub string, files []emit.File, stale []string, p platform, 
 	if under {
 		pkgs = append(pkgs, "./"+sub)
 	}
-	cmd := exec.Command("go", slices.Concat([]string{"test", "-c", "-o", bin, "-overlay", overlayPath}, pkgs)...) //nolint:gosec // G204: the go command, with paths Check makes.
+	cmd := exec.Command(goBin, slices.Concat([]string{"test", "-c", "-o", bin, "-overlay", overlayPath}, pkgs)...) //nolint:gosec // G204: the go command, with paths Check makes.
 	cmd.Dir = abs
 	cmd.Env = append(os.Environ(), "GOOS="+p.goos, "GOARCH="+p.goarch, "CGO_ENABLED=0")
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -253,10 +289,11 @@ func compileFor(dir, sub string, files []emit.File, stale []string, p platform, 
 // module's other packages and never the root; an import of the root is then
 // refused (upstream 0052-PLAN, phase 3, the deviation of 2026-11-10). It is used by one check at a time.
 type moduleImporter struct {
-	dir, root, version string
-	pkg                *types.Package
-	next               *lockedImporter
-	done               map[string]*types.Package
+	t             tree
+	root, version string
+	pkg           *types.Package
+	next          *lockedImporter
+	done          map[string]*types.Package
 }
 
 func (m *moduleImporter) Import(path string) (*types.Package, error) {
@@ -277,17 +314,22 @@ func (m *moduleImporter) ImportFrom(path, dir string, mode types.ImportMode) (*t
 	if p, ok := m.done[path]; ok {
 		return p, nil
 	}
-	pdir := filepath.Join(m.dir, filepath.FromSlash(rel))
-	ctxt := build.Default
-	ctxt.CgoEnabled = true
-	bp, err := ctxt.ImportDir(pdir, 0)
+	if err := m.t.sources(rel); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	ctxt := m.t.context(platform{})
+	bp, err := ctxt.ImportDir(m.t.display(rel), 0)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	fset := sharedImporter().fset
 	parsed := make([]*ast.File, 0, len(bp.GoFiles))
 	for _, name := range bp.GoFiles {
-		f, err := parser.ParseFile(fset, filepath.Join(pdir, name), nil, parser.SkipObjectResolution)
+		src, err := m.t.read(rel + "/" + name)
+		if err != nil {
+			return nil, err
+		}
+		f, err := parser.ParseFile(fset, m.t.display(rel+"/"+name), src, parser.SkipObjectResolution)
 		if err != nil {
 			return nil, err
 		}
@@ -312,7 +354,11 @@ func (m *moduleImporter) ImportFrom(path, dir string, mode types.ImportMode) (*t
 func staleIn(stale []string, d string) map[string]bool {
 	out := map[string]bool{}
 	for _, p := range stale {
-		if dir, name := filepath.Split(p); filepath.Clean(dir) == filepath.Clean(d) {
+		dir, name, found := strings.CutLast(p, "/")
+		if !found {
+			dir, name = "", p
+		}
+		if dir == d {
 			out[name] = true
 		}
 	}
@@ -337,26 +383,32 @@ func (s servingImporter) ImportFrom(path, dir string, mode types.ImportMode) (*t
 	return s.next.ImportFrom(path, dir, mode)
 }
 
-// checkPackage type-checks the hand-written files named hand, in dir, with
-// the generated files, importing through imp, and returns the package.
-func checkPackage(dir, version string, hand []string, files []emit.File, imp types.ImporterFrom) (*types.Package, error) {
+// checkPackage type-checks the hand-written files named hand, in the package
+// directory rel of the tree, with the generated files, importing through imp,
+// and returns the package.
+func checkPackage(t tree, rel, version string, hand []string, files []emit.File, imp types.ImporterFrom) (*types.Package, error) {
 	fset := sharedImporter().fset
 	parsed := make([]*ast.File, 0, len(hand)+len(files))
 	for _, name := range hand {
-		f, err := parser.ParseFile(fset, filepath.Join(dir, name), nil, parser.SkipObjectResolution)
+		p := join(rel, name)
+		src, err := t.read(p)
+		if err != nil {
+			return nil, err
+		}
+		f, err := parser.ParseFile(fset, t.display(p), src, parser.SkipObjectResolution)
 		if err != nil {
 			return nil, err
 		}
 		parsed = append(parsed, f)
 	}
 	// The package's name, from its files: a hand-written file's when nothing
-	// is generated into dir.
+	// is generated into the directory.
 	pkg := ""
 	if len(parsed) > 0 {
 		pkg = parsed[0].Name.Name
 	}
 	for _, gf := range files {
-		f, err := parser.ParseFile(fset, filepath.Join(dir, gf.Name), gf.Src, parser.SkipObjectResolution)
+		f, err := parser.ParseFile(fset, t.display(join(rel, gf.Name)), gf.Src, parser.SkipObjectResolution)
 		if err != nil {
 			return nil, err
 		}
@@ -382,9 +434,9 @@ func checkPackage(dir, version string, hand []string, files []emit.File, imp typ
 	}
 	generated := map[string]bool{}
 	for _, gf := range files {
-		generated[filepath.Join(dir, gf.Name)] = true
+		generated[t.display(join(rel, gf.Name))] = true
 	}
-	return nil, report(dir, fset, errs, generated)
+	return nil, report(t.display(rel), fset, errs, generated)
 }
 
 // sharedImporter is the source importer every Check uses. It keeps what it
@@ -418,22 +470,24 @@ func (l *lockedImporter) ImportFrom(path, dir string, mode types.ImportMode) (*t
 }
 
 // handWritten returns the names of the Go files the go command would build in
-// dir for p, of its in-package test files, and of its external test files,
-// less the generated ones and the stale ones Write removes, by name. A
-// missing dir is refused: the generated code needs the hand-written runtime
-// beside it (0019-PLAN-generator-hardening.md, G16).
-func handWritten(dir string, files []emit.File, stale map[string]bool, p platform) (hand, tests, xtests []string, err error) {
-	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, nil, fmt.Errorf("output directory %s: does not exist", dir)
+// the package directory rel of the tree for p, of its in-package test files,
+// and of its external test files, less the generated ones and the stale ones
+// Write removes, by name. The directory's Go files are held to C2 first. A
+// missing directory is refused: the generated code needs the hand-written
+// runtime beside it (0019-PLAN-generator-hardening.md, G16).
+func handWritten(t tree, rel string, files []emit.File, stale map[string]bool, p platform) (hand, tests, xtests []string, err error) {
+	_, present, err := lstat(t.r, rel)
+	if err != nil {
+		return nil, nil, nil, err
 	}
-	// With cgo on, a file that imports "C" is listed as such whatever the
-	// environment says, so it is refused rather than silently left out.
-	ctxt := build.Default
-	ctxt.CgoEnabled = true
-	if p.goos != "" {
-		ctxt.GOOS, ctxt.GOARCH = p.goos, p.goarch
+	if !present {
+		return nil, nil, nil, fmt.Errorf("output directory %s: does not exist", t.display(rel))
 	}
-	bp, err := ctxt.ImportDir(dir, 0)
+	if err := t.sources(rel); err != nil {
+		return nil, nil, nil, err
+	}
+	ctxt := t.context(p)
+	bp, err := ctxt.ImportDir(t.display(rel), 0)
 	if _, ok := errors.AsType[*build.NoGoError](err); ok {
 		return nil, nil, nil, nil
 	}

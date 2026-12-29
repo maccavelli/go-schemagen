@@ -2656,6 +2656,278 @@
         "./model"
       ],
       "expect": "--- FAIL: TestOnlyConstReadsEveryField"
+    },
+    {
+      "id": "EH2-01-dotdot-segment-unchecked",
+      "phase": "EH2",
+      "row": "C1",
+      "file": "output/paths.go",
+      "anchor": "\tcase \".\", \"..\":\n",
+      "replacement": "\tcase \".\":\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestPathContract$",
+        "./output"
+      ],
+      "expect": "--- FAIL: TestPathContract"
+    },
+    {
+      "id": "EH2-02-dir-link-check-dropped",
+      "phase": "EH2",
+      "row": "C2",
+      "file": "output/tree.go",
+      "anchor": "\tcase m&fs.ModeSymlink != 0:\n\t\treturn \"is a symbolic link\"\n\tcase m&fs.ModeIrregular != 0:\n\t\treturn \"is a reparse point or other irregular file\"\n\tcase !m.IsDir():\n",
+      "replacement": "\tcase m&fs.ModeIrregular != 0:\n\t\treturn \"is a reparse point or other irregular file\"\n\tcase !m.IsDir():\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestRootPreflight$",
+        "./output"
+      ],
+      "expect": "--- FAIL: TestRootPreflight"
+    },
+    {
+      "id": "EH2-03-unrooted-rename",
+      "phase": "EH2",
+      "row": "C3",
+      "file": "output/write.go",
+      "anchor": "if err := r.Rename(s.tmp, s.name); err != nil {",
+      "replacement": "if err := os.Rename(r.Name()+\"/\"+s.tmp, r.Name()+\"/\"+s.name); err != nil {",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestWriteRooted$",
+        "./output"
+      ],
+      "expect": "--- FAIL: TestWriteRooted"
+    },
+    {
+      "id": "EH2-04-preflight-failure-ignored",
+      "phase": "EH2",
+      "row": "C4",
+      "file": "output/check.go",
+      "anchor": "\tstale, err := inspect(r, files, layout)\n\tif err != nil {\n\t\treturn err\n\t}\n",
+      "replacement": "\tstale, err := inspect(r, files, layout)\n\tif err != nil {\n\t\terr = nil\n\t}\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCheckPreflightNoToolLaunch$",
+        "./output"
+      ],
+      "expect": "--- FAIL: TestCheckPreflightNoToolLaunch"
+    },
+    {
+      "id": "EH2-05-backing-name-from-caller",
+      "phase": "EH2",
+      "row": "C4",
+      "file": "output/check.go",
+      "anchor": "strconv.Itoa(i)+\".go\"",
+      "replacement": "strconv.Itoa(i)+\"_\"+f.Name",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCheckOverlayKeys$",
+        "./output"
+      ],
+      "expect": "--- FAIL: TestCheckOverlayKeys"
+    },
+    {
+      "id": "EH2-06-only-selected-dir-validated",
+      "phase": "EH2",
+      "row": "C5",
+      "file": "output/tree.go",
+      "anchor": "for _, d := range listing(layout) {",
+      "replacement": "for _, d := range listing(emit.Layout{Dirs: layout.Dirs[:min(len(layout.Dirs), 2)]}) {",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestLayoutDirsAllValidated$",
+        "./output"
+      ],
+      "expect": "--- FAIL: TestLayoutDirsAllValidated"
+    },
+    {
+      "id": "EH2-07-exact-compare",
+      "phase": "EH2",
+      "row": "C10",
+      "file": "output/paths.go",
+      "anchor": "b[i] = c + 'a' - 'A'",
+      "replacement": "b[i] = c",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestPathCollisions$",
+        "./output"
+      ],
+      "expect": "--- FAIL: TestPathCollisions"
+    },
+    {
+      "id": "EH2-08-tilde-admitted",
+      "phase": "EH2",
+      "row": "C10",
+      "file": "output/paths.go",
+      "anchor": " || c == '.' || c == '-' || c == '_'",
+      "replacement": " || c == '.' || c == '-' || c == '_' || c == '~'",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestPathCollisions$",
+        "./output"
+      ],
+      "expect": "--- FAIL: TestPathCollisions"
+    },
+    {
+      "id": "EH2-09-existing-pairs-compared",
+      "phase": "EH2",
+      "row": "C10",
+      "file": "output/tree.go",
+      "anchor": "\t\t\tif err := existingCollision(byFold, p); err != nil {\n\t\t\t\treturn nil, err\n\t\t\t}\n",
+      "replacement": "\t\t\tif err := existingCollision(byFold, p); err != nil {\n\t\t\t\treturn nil, err\n\t\t\t}\n\t\t\tbyFold[foldASCII(p)] = append(byFold[foldASCII(p)], member{p, kindFile})\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestPathCollisions$",
+        "./output"
+      ],
+      "expect": "--- FAIL: TestPathCollisions"
+    },
+    {
+      "id": "EH2-10-undeclared-dir-allowed",
+      "phase": "EH2",
+      "row": "C12",
+      "file": "output/paths.go",
+      "anchor": "\t\tif f.Dir != \"\" && !slices.Contains(layout.Dirs, f.Dir) {\n\t\t\treturn invalid(\"file directory\", f.Dir, \"is not listed in Layout.Dirs\")\n\t\t}\n",
+      "replacement": "",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestUndeclaredFileDir$",
+        "./output"
+      ],
+      "expect": "--- FAIL: TestUndeclaredFileDir"
+    },
+    {
+      "id": "EH2-11-parents-not-listed",
+      "phase": "EH2",
+      "row": "C10",
+      "file": "output/tree.go",
+      "anchor": "for _, d := range listing(layout) {",
+      "replacement": "for _, d := range append([]string{\"\"}, layout.Dirs...) {",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestPathCollisions$",
+        "./output"
+      ],
+      "expect": "--- FAIL: TestPathCollisions"
+    },
+    {
+      "id": "EH2-12-character-check-outside-layout-dirs",
+      "phase": "EH2",
+      "row": "C10",
+      "file": "output/tree.go",
+      "anchor": "if scanned[d] && genName(e.Name()) && !rendered[p] {",
+      "replacement": "if genName(e.Name()) && !rendered[p] {",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestPathCollisions$",
+        "./output"
+      ],
+      "expect": "--- FAIL: TestPathCollisions"
+    },
+    {
+      "id": "EH2-13-generated-like-folder-allowed",
+      "phase": "EH2",
+      "row": "C13",
+      "file": "output/paths.go",
+      "anchor": "\t\tif genName(seg) {\n",
+      "replacement": "\t\tif false && genName(seg) {\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestPathContract$",
+        "./output"
+      ],
+      "expect": "--- FAIL: TestPathContract"
+    },
+    {
+      "id": "EH2-14-staged-temps-left-behind",
+      "phase": "EH2",
+      "row": "C3",
+      "file": "output/write.go",
+      "anchor": "f.Path(), err), remove(r, temps))\n\t\t}\n\t\ttemps = append(",
+      "replacement": "f.Path(), err), nil)\n\t\t}\n\t\ttemps = append(",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestWriteStagedFileFailureReplacesNothing$",
+        "./output"
+      ],
+      "expect": "--- FAIL: TestWriteStagedFileFailureReplacesNothing"
+    },
+    {
+      "id": "EH2-15-parents-scanned-for-stale-files",
+      "phase": "EH2",
+      "row": "C10",
+      "file": "output/tree.go",
+      "anchor": "\tfor _, d := range layout.Dirs {\n\t\tfor _, e := range listed[d] {",
+      "replacement": "\tfor _, d := range listing(layout) {\n\t\tfor _, e := range listed[d] {",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestPathCollisions$",
+        "./output"
+      ],
+      "expect": "--- FAIL: TestPathCollisions"
+    },
+    {
+      "id": "EH2-16-go-named-folder-allowed",
+      "phase": "EH2",
+      "row": "C13",
+      "file": "output/paths.go",
+      "anchor": "\t\tif strings.HasSuffix(foldASCII(seg), \".go\") {\n",
+      "replacement": "\t\tif false && strings.HasSuffix(foldASCII(seg), \".go\") {\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestPathContract$",
+        "./output"
+      ],
+      "expect": "--- FAIL: TestPathContract"
     }
   ]
 }

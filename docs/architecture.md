@@ -80,6 +80,25 @@ position as a JSON Pointer from the top of the schema, such as `#/$defs/Opt/oneO
 (`model.Input.File`) in front when there is one, such as `api/schema.json#/$defs/Opt/oneOf/1`; a key with a `/` or
 `~` is escaped as `~1` and `~0`. Older refusals keep their definition-path text until row S1's migration.
 
+## Output paths
+
+`output.Write` and `output.Check` hold every path to one contract (rows C1 to C5 and C10 of the 0005 MADR, built by
+phase EH2). It is a path contract for a trusted workspace and a trusted plug-in, not a sandbox.
+
+| What | Contract |
+| :--- | :--- |
+| A `File.Name`, `File.Dir` segment or `Layout.Dirs` segment | one or more of `A-Z a-z 0-9 . - _`, not starting with `.` or `-`, no Windows device name, no trailing dot, no `...` in a directory, no directory segment ending in `_gen.go` or `_gen_test.go` (row C13); refused, never cleaned, wrapping `output.ErrInvalidPath`, the same on every host and before the root is opened |
+| A `File.Dir` | `""` (the root, always allowed) or exactly an entry of `Layout.Dirs`; any other directory is refused |
+| Two paths | equal, or equal under ASCII case folding, among the rendered files and `Layout.Dirs`, or a case variant of an entry a layout directory, or a folder above one, already holds (stale or hand-written, files and directories): refused wrapping `output.ErrPathCollision`, on Linux too. Two existing entries that collide with each other and are not rendered are not compared |
+| The output root | an existing directory; its own path may follow links, and the opened target is the root |
+| Entries below the root | a layout directory, its parents, a generated target and a stale candidate that is a symbolic link, a Windows reparse point, or the wrong kind (a directory where a file belongs, a file where a directory belongs, a device, a pipe) is refused with its relative path before anything is read or replaced |
+| `Write` | every operation (listing, header reads, compare, exclusive staging as `.<name>.<random>.tmp`, rename, removal) goes through one `os.Root` |
+| `Check` | the same preflight before the toolchain starts, which also holds the Go sources of the packages it inspects, and of an imported package of the module, to the no-link rule; package discovery and parsing go through the root; the overlay holds only validated output-relative keys and index-named backing files in private scratch |
+
+Only the first directory other than the root in `Layout.Dirs` is type-checked, as before; every entry is validated.
+The tree is assumed stable while a run is in flight; `os.Root` confines each operation at use time, but neither it
+nor `go -overlay` guards against a workspace replaced mid-run, a hard link, a mount or a hostile plug-in.
+
 ## Tree
 
 ```text

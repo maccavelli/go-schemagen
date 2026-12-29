@@ -142,16 +142,26 @@ func TestWriteLeavesUnchangedFiles(t *testing.T) {
 
 func TestWriteStagingFailureReplacesNothing(t *testing.T) {
 	t.Parallel()
-	t.Run("a file that cannot be staged after others were", func(t *testing.T) {
+	// A name with a separator is a boundary refusal before any read, not a
+	// staging failure (0005-MADR, C1): nothing is staged, so nothing is left.
+	t.Run("a name with a separator is refused before anything is staged", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 		old := generated("v1")
 		writeAll(t, dir, old)
 		files := generated("v2")
 		files = append(files[:2:2], emit.File{Name: "sub/x_gen.go", Src: []byte("package widgets\n")})
-		_, err := Write(dir, files, testLayout)
-		if err == nil || !strings.Contains(err.Error(), "stage sub/x_gen.go") {
-			t.Fatalf("Write error = %v, want one staging sub/x_gen.go", err)
+		rooted := newFakeRoot(t, dir)
+		_, err := writeRoot(rooted, files, testLayout)
+		_, werr := Write(dir, files, testLayout)
+		want := invalidMsg("file name", "sub/x_gen.go", "holds a separator")
+		for name, err := range map[string]error{"Write": werr, "writeRoot": err} {
+			if !errors.Is(err, ErrInvalidPath) || err.Error() != want {
+				t.Errorf("%s error = %v, want %q wrapping ErrInvalidPath", name, err, want)
+			}
+		}
+		if got := rooted.calls; len(got) != 0 {
+			t.Errorf("the refused run reached the file system: %q", got)
 		}
 		requireContents(t, dir, old)
 		requireNoTemporaryFiles(t, dir)
@@ -178,23 +188,30 @@ func TestWriteStagingFailureReplacesNothing(t *testing.T) {
 }
 
 // TestWriteStagedFileFailureReplacesNothing requires a temporary file that
-// was created and then cannot be written to be removed, and nothing
-// replaced (0019-PLAN-generator-hardening.md, G19).
+// was created and then cannot be written to be removed, with the temporary
+// files staged before it, and nothing replaced
+// (0019-PLAN-generator-hardening.md, G19). Only the third file fails, so two
+// are staged when it does.
 func TestWriteStagedFileFailureReplacesNothing(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	old := generated("v1")
 	writeAll(t, dir, old)
-	closed := func(dir, pattern string) (*os.File, error) {
-		f, err := os.CreateTemp(dir, pattern)
-		if err == nil {
-			err = f.Close()
-		}
-		return f, err
+	rooted := newFakeRoot(t, dir)
+	opened := 0
+	rooted.closeOnOpen = func(string) bool { opened++; return opened == 3 }
+	files := generated("v2")
+	_, err := writeRoot(rooted, files, testLayout)
+	third := files[2].Path()
+	if err == nil || !strings.Contains(err.Error(), "stage "+third) || !strings.Contains(err.Error(), "already closed") {
+		t.Fatalf("writeRoot error = %v, want staging %s to fail on a closed file", err, third)
 	}
-	_, err := writeWith(dir, generated("v2"), testLayout, closed, os.Rename)
-	if err == nil || !strings.Contains(err.Error(), "stage constants_gen.go") || !strings.Contains(err.Error(), "already closed") {
-		t.Fatalf("writeWith error = %v, want staging constants_gen.go to fail on a closed file", err)
+	if got := len(rooted.ops("OpenFile")); got != 3 {
+		t.Errorf("%d temporary files were created, want 3 (two staged, the third failing)", got)
+	}
+	// The two staged files and the failed third: all three are removed.
+	if got := len(rooted.ops("Remove")); got != 3 {
+		t.Errorf("%d temporary files were removed, want 3: %q", got, rooted.ops("Remove"))
 	}
 	requireContents(t, dir, old)
 	requireNoTemporaryFiles(t, dir)
@@ -206,15 +223,16 @@ func TestWriteRenameFailureReports(t *testing.T) {
 	old := generated("v1")
 	writeAll(t, dir, old)
 	files := generated("v2")
-	failing := func(from, to string) error {
-		if filepath.Base(to) == "helpers_gen.go" {
+	rooted := newFakeRoot(t, dir)
+	rooted.fail = func(op, name string) error {
+		if op == "Rename" && strings.HasSuffix(name, " -> helpers_gen.go") {
 			return errors.New("planted rename failure")
 		}
-		return os.Rename(from, to)
+		return nil
 	}
-	_, err := writeWith(dir, files, testLayout, os.CreateTemp, failing)
+	_, err := writeRoot(rooted, files, testLayout)
 	if err == nil {
-		t.Fatal("writeWith succeeded")
+		t.Fatal("writeRoot succeeded")
 	}
 	for _, w := range []string{
 		"replace helpers_gen.go", "planted rename failure",
