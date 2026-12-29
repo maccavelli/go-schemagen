@@ -42,8 +42,8 @@ The committed repository is real and green, but it is not yet "absolute fastest"
 ### Documentation drift
 
 - `README.md:6-7` still says the repository contains no engine code.
-- `docs/README.md:9-10` says the same.
-- `docs/architecture.md` is current, but its tree still describes `docs/reports/` as not yet created.
+- `docs/README.md:9-10` says the same. *(No longer true from `cc661a0`: FM2's commit corrected it; 0005 MADR X3.)*
+- `docs/architecture.md` is current, but its tree still describes `docs/reports/` as not yet created. *(No longer true: the tree now says reports/ is "created with the first report"; 0007 D7.)*
 
 ## Measured baseline
 
@@ -54,7 +54,8 @@ The existing benchmarks were run on Linux against the current tree:
 | E1 `BenchmarkRegenerateACP` | 1.16 to 1.55 s/op | 239 to 318 MB/op | 3.32 to 4.33 M/op |
 | E2 `BenchmarkGeneratePerDefinition` | 0.59 to 0.89 s/op | about 116 MB/op | about 1.52 M/op |
 
-E2 covers 203 definitions, or roughly 2.1 to 3.1 microseconds per definition.
+E2 covers 203 definitions, or roughly ~~2.1 to 3.1 microseconds~~ 2.9 to 4.4 milliseconds per definition *(corrected 2026-12-29 by
+0007-REPORT-ecosystem-and-standards-assessment.md: 0.59 s and 0.89 s over 203)*.
 
 The profiles are directional because the runs were short, but the allocation evidence is clear:
 

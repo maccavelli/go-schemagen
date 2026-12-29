@@ -87,7 +87,7 @@ asserts that its two modules carry no `toolchain` line (`.github/workflows/ci.ym
 * Hosts: suite runs go through `~/.agents/skills/available-dev-hosts/scripts/run-on-host`, with `--no-wsl`
   (WSL is out of test rotation). The three-OS runs use `--need darwin`, `--need linux --no-wsl` and
   `--need windows --no-wsl`. Benchmark sets use one host, pinned as `--host <bench-host>`. The host alias is kept in
-  the coordinator's ledger, never in this repository.
+  the coordinator's ledger, never in this repository. *(Note, 2026-12-29, from the 0007 report's assessment: 0005-PLAN-public-engine-fidelity-confinement-and-bounds.md uses the same placeholder for a different machine (this macOS machine, for EH0 and EH5); P7's baselines are this record's host.)*
 * Source clones: scratch clones under `<scratch>` of acp-go-sdk2, go-mcp-lib, go-llmprovider-sdk, gobble-cli,
   mcp-server-magictools and mcp-server-duckduckgo, each at the commit P0 records. They are read, never committed to.
 
@@ -454,8 +454,8 @@ added; a `ci.yml` target missing from `ci-local`. Each must fail its gate.
 ## Phase P2: lift acp-go-sdk2's engine, ACP as a plug-in, byte-identical parity
 
 **Files:** the packages `load`, `model`, `emit`, `output`, `enginetest`, `internal/mutate`, `internal/util`,
-`internal/parity/acp`, `internal/parity/cmd/paritygen`; `scripts/parity.py` and its test; `testdata/bench/`
-(acp-go-sdk2's schema files, `manifest.json`); the acp-go-sdk2 golden files under `internal/parity/acp/testdata/`.
+`internal/parity/acp`, `internal/parity/cmd/paritygen`; `scripts/parity.py` and its test; ~~`testdata/bench/`
+(acp-go-sdk2's schema files, `manifest.json`)~~ *(Not created; moved to P7, 2026-12-29: see the P2 deviation entry in the Execution Record.)*; the acp-go-sdk2 golden files under `internal/parity/acp/testdata/`.
 *Added 2026-12-23 (deviation entry, P2 pass 2):* acp-go-sdk2's test inputs at the P0 commit, as test data under
 `internal/parity/acp/testdata/sdk/`: `go.mod`, `go.sum`, the root package's non-test Go files (the seven runtime files
 `enginetest` copies, the hand-written files and the six generated files, which are the goldens), `unstable/`'s non-test
@@ -532,7 +532,7 @@ caps with lower-only overrides, the pattern allow-list scanner); `emit` (`Valida
 lengths, `not` sets, `propertyNames`, `if`/`then`, `minItems`/`maxItems` any bound, `minProperties`/
 `maxProperties`, the recursion cap of 64); HFSC fixture schemas under `load/testdata/hfsc/` at the P0 commit.
 
-**Rows:** S1, S6, S12, S13, S14, S32, S39, S43 (caps and confinement), S54 (strict decode, added 2026-12-28), KP01–KP38; E3 baseline.
+**Rows:** S1, S6, S12, S13, S14, S32, S39, S43 (caps and confinement), S54 (strict decode, added 2026-12-28), S55 (repeated keys in closed objects, added 2026-12-29), KP01–KP38; E3 baseline.
 
 1. Write the policy table, and make the loader read only it. Replace `TestKeywordRegistryMatchesLoader` with
    `model.TestKeywordPolicy`.
@@ -546,10 +546,12 @@ lengths, `not` sets, `propertyNames`, `if`/`then`, `minItems`/`maxItems` any bou
 5. Re-run both parity runs. A changed byte is a deviation (row S22).
 6. Add `BenchmarkValidate`, and record its baseline. If a valid value allocates, record the gap as a deviation
    for the owner (E3).
-7. Build strict decode of a closed object (row S54, added 2026-12-28 on the owner's word "Add strict decode to go-schemagen (Recommended)"). ~~First probe, on a scratch copy, whether acp-go-sdk2's schema holds an object with `additionalProperties: false`, and record the answer.~~ *(Probe done 2026-12-28, [0006-REPORT-strict-decode-default.md](../reports/0006-REPORT-strict-decode-default.md): ACP's schemas hold 0 closed objects, and regenerating acp-go-sdk2 with strict decode on gave "920 files compared, identical" at its parity commit, covering v1.40.0. Re-run `parity.py acp` after this step as the check.)* In `emit`, make the generated decoder of a closed definition, inline object property and union variant refuse an unknown member with an error naming the Go type and the member, and leave an object with no `additionalProperties` dropping unknown keys. ~~If the probe shows strict decode would change an ACP byte, make it a generation option that is off for ACP;~~ *(Struck 2026-12-28: no flag; strict decode follows the schema in every consumer, row S54 decided.)* Step 5's rule stands (a changed ACP byte is a deviation). A closed object matches member names exactly (`Required` is refused when the member is `required`); an open object keeps folding case. Cover, or refuse at generation with a named error, each closed shape the probe left out: a closed object with flattened members, a flat variant, and the closed empty definition (`KindEmptyObject`), each with a case. Invert 0005 F3's engine case `TestClosedAndPlainDropExtra` (`accept-additional-properties.txtar`): the closed type refuses `vendor`, the plain type still drops it. Test `emit.TestStrictDecodeRefusesUnknown` for the three placements, the open-object case and the error text, and `emit.TestStrictDecodeExactCase` (`Required` refused on a closed object, still folded on an open one). Plants: delete the refusal; fold case in the closed check; each test fails. [0005-PLAN-public-engine-fidelity-confinement-and-bounds.md](0005-PLAN-public-engine-fidelity-confinement-and-bounds.md) EH1's `model.TestClosedObjectContract` pins the model half only (no `KeepExtra`) and stays green.
+7. Build strict decode of a closed object (row S54, added 2026-12-28 on the owner's word "Add strict decode to go-schemagen (Recommended)"). ~~First probe, on a scratch copy, whether acp-go-sdk2's schema holds an object with `additionalProperties: false`, and record the answer.~~ *(Probe done 2026-12-28, [0006-REPORT-strict-decode-default.md](../reports/0006-REPORT-strict-decode-default.md): ACP's schemas hold 0 closed objects, and regenerating acp-go-sdk2 with strict decode on gave "920 files compared, identical" at its parity commit, covering v1.40.0. Re-run `parity.py acp` after this step as the check.)* In `emit`, make the generated decoder of a closed definition, inline object property and union variant refuse an unknown member with an error naming the Go type and the member, and leave an object with no `additionalProperties` dropping unknown keys. ~~If the probe shows strict decode would change an ACP byte, make it a generation option that is off for ACP;~~ *(Struck 2026-12-28: no flag; strict decode follows the schema in every consumer, row S54 decided.)* Step 5's rule stands (a changed ACP byte is a deviation). A closed object matches member names exactly (`Required` is refused when the member is `required`); an open object keeps folding case. Cover, or refuse at generation with a named error, each closed shape the probe left out: a closed object with flattened members, a flat variant, and the closed empty definition (`KindEmptyObject`), each with a case. Invert 0005 F3's engine case `TestClosedAndPlainDropExtra` (`accept-additional-properties.txtar`): the closed type refuses `vendor`, the plain type still drops it. Test `emit.TestStrictDecodeRefusesUnknown` for the three placements, the open-object case and the error text, and `emit.TestStrictDecodeExactCase` (`Required` refused on a closed object, still folded on an open one). Plants: delete the refusal; fold case in the closed check; each test fails. [0005-PLAN-public-engine-fidelity-confinement-and-bounds.md](0005-PLAN-public-engine-fidelity-confinement-and-bounds.md) EH1's `model.TestClosedObjectContract` pins the model half only (no `KeepExtra`) and stays green. *(Added 2026-12-29, owner: "go-schemagen refuses on closed objects (Recommended)", row S55.)* In the same walk, make the generated decoder of a closed object, and of each map-valued property of one, refuse a name that appears twice in one JSON object, with an error naming the Go type and the key; open objects and their map properties keep `encoding/json`'s last-wins behaviour. Test `emit.TestStrictDecodeRefusesDuplicate` as the MADR row lists it. Plants: delete the repeat refusal; compare names case-folded; each test fails. Re-run `parity.py acp` after this step as for S54.
 
-**Tests:** the S-row and KP-row tests mapped to P4; S54's `emit.TestStrictDecodeRefusesUnknown`.
-**Plants:** those mapped to S1, S6, S12, S13, S14, S32, S39, S43 (caps and confinement), S54 and KP01–KP38.
+*(Note, 2026-12-29, owner: "New record, built alongside P4 (Recommended)", on the 0007 report's question of an official JSON-Schema-Test-Suite gate.)* A separate record, a new MADR and PLAN pair whose number comes from `python3 scripts/check_records.py --next`, is to be drafted before P4 starts and built alongside it; it is not a `v0.1.0` gate. It is not drafted here. Follow-up for the coordinator: draft that pair before P4 starts.
+
+**Tests:** the S-row and KP-row tests mapped to P4; S54's `emit.TestStrictDecodeRefusesUnknown`; S55's `emit.TestStrictDecodeRefusesDuplicate`.
+**Plants:** those mapped to S1, S6, S12, S13, S14, S32, S39, S43 (caps and confinement), S54, S55 and KP01–KP38.
 **Gates:** P3's gates, with G-fuzz over `FuzzBuild` and a new `FuzzPatternAllowList`, and G-mutate over `load`,
 `model` and `emit`.
 **Exit:** no blocker; parity holds; every phase row tested; every plant caught.
@@ -618,7 +620,7 @@ tool, transcribed at the P0 commits, plus synthetic cases).
 
 ## Phase P7: benchmark gate, three-OS proof, release tooling, then the owner's tag
 
-**Files:** `scripts/bench_gate.py` and its test; `testdata/bench/baseline.json` (keyed by an opaque host label
+**Files:** `scripts/bench_gate.py` and its test; *(added 2026-12-29, moved from P2: `testdata/bench/` with the E1 to E8 corpus, acp-go-sdk2's schema files, and its `manifest.json`)*; `testdata/bench/baseline.json` (keyed by an opaque host label
 and `GOOS`/`GOARCH`, never a host name); `scripts/check_tag.py`, `scripts/check_pin.py` and their tests;
 `CHANGELOG.md`.
 
@@ -626,7 +628,8 @@ and `GOOS`/`GOARCH`, never a host name); `scripts/check_tag.py`, `scripts/check_
 
 0. E6 is gated through the nested `bench/` module: `bench_gate.py` reads its `-count=11` set (the first run discarded) from
    `go test -bench` run inside `bench/`, and G-tidy and G-mod have passed there first.
-1. Write `bench_gate.py`. It first checks the manifest digests, then reads a `-count=11` set, discards the first
+1. *(2026-12-29, moved from P2: first create `testdata/bench/` and its `manifest.json` from the schema files E1 and E2
+   read today under `internal/parity/acp/testdata/sdk`.)* Write `bench_gate.py`. It first checks the manifest digests, then reads a `-count=11` set, discards the first
    run of each benchmark as a warm-up, and takes the median of the remaining 10. When their spread, (maximum minus
    minimum) over the median, is above 10%, it reruns once; a second
    noisy set fails as unmeasurable. It fails on a median more than 10% over the baseline, and on a missing
@@ -646,7 +649,7 @@ run; G-bench passes; the owner has the tag hand-off.
 **Docs:** `CHANGELOG.md` for `v0.1.0`; `README.md` (install, pin, adopter guide links); `docs/architecture.md`;
 `docs/README.md`.
 
-**`v0.1.0` contents (added 2026-12-28).** go-mcp-lib's record `0030-MADR-define-a-canonical-server-identity-and-peer-endpoint-schema.md` (repository go-mcp-lib), rows S14 and S22, waits for this tag. It needs from `v0.1.0`: generated Go types for its identity schema (every object closed with `additionalProperties: false`); strict decode of that schema, so an unknown member is refused (row S54, P4 step 7); and the forms it uses, a `boolean` with a `default` and, for `peers`, a map keyed by peer name (any key allowed) whose values are closed objects (owner, 2026-12-28: "Map, closed values (Recommended)"; ~~an array of closed objects~~). P7's exit checks that a scratch schema with those forms renders, builds and decodes strictly with the released engine; a missing item blocks the hand-off.
+**`v0.1.0` contents (added 2026-12-28).** go-mcp-lib's record `0030-MADR-define-a-canonical-server-identity-and-peer-endpoint-schema.md` (repository go-mcp-lib), rows S14 and S22, waits for this tag. It needs from `v0.1.0`: generated Go types for its identity schema (every object closed with `additionalProperties: false`); strict decode of that schema, so an unknown member is refused (row S54, P4 step 7); *(added 2026-12-29: a repeated member or `peers` key refused on closed objects, row S55, P4 step 7)* and the forms it uses, ~~a `boolean` with a `default` and, for `peers`, a map keyed by peer name (any key allowed) whose values are closed objects~~ *(widened 2026-12-29 from the 0007 report's assessment of go-mcp-lib 0030's schema: a `boolean` with a `default`; string `pattern` (`ServerName`, `PeerEnv`) and `maxLength`; a fixed string member; and, for `peers`, a map keyed by peer name whose values are closed objects, with `propertyNames` holding the name pattern inline (S32 accepts only string assertions there) and `maxProperties` 64, and a repeated peer key refused (S55))* (owner, 2026-12-28: "Map, closed values (Recommended)"; ~~an array of closed objects~~). P7's exit checks that a scratch schema with those forms renders, builds and decodes strictly with the released engine; a missing item blocks the hand-off.
 
 ## Delegation
 
@@ -2387,3 +2390,14 @@ Owner ruling, 2026-12-28, verbatim: "Add strict decode to go-schemagen (Recommen
 ### Amendment, 2026-12-28 (row S54 decided)
 
 Owner rulings, 2026-12-28, verbatim: "On everywhere, follows schema (Recommended)" (conditional on ACP's generated code being unchanged; it is, per [0006-REPORT-strict-decode-default.md](../reports/0006-REPORT-strict-decode-default.md)), "Exact case for closed objects (Recommended)" and "Map, closed values (Recommended)". Edits: P4 step 7 records the finished probe, strikes the generation option, adds the exact-case rule, the coverage of flattened members, flat variants and the closed empty definition, and the inversion of F3's `TestClosedAndPlainDropExtra`; its Tests and Plants gain `emit.TestStrictDecodeExactCase` and a case-folding plant; the `v0.1.0` contents paragraph now says `peers` is a map keyed by peer name with closed value objects. Nothing is built; P4 is not started.
+
+### Amendment, 2026-12-29 (rulings from the 0007 report's assessment)
+
+Owner rulings, 2026-12-29, verbatim, on the open items found by the assessment of [0007-REPORT-ecosystem-and-standards-assessment.md](../reports/0007-REPORT-ecosystem-and-standards-assessment.md):
+
+* **Repeated keys.** "go-schemagen refuses on closed objects (Recommended)". New MADR row S55: a closed object and its map properties refuse a repeated key, built in P4 step 7 beside S54 with `emit.TestStrictDecodeRefusesDuplicate` and two plants; the `v0.1.0` contents line names it. Cause: go-mcp-lib `0030-MADR-define-a-canonical-server-identity-and-peer-endpoint-schema.md` (repository go-mcp-lib) row S40 cites a go-schemagen duplicate-member rule that no row held; the generated decoders use `encoding/json`, which keeps the last value. ACP bytes are unaffected (0 closed objects, 0006).
+* **JSON-Schema-Test-Suite.** "New record, built alongside P4 (Recommended)". A note in P4 says a separate record is to be drafted before P4 and built alongside it, not as a `v0.1.0` gate. Not drafted here; follow-up for the coordinator.
+* **Root `doc.go`.** "Add it to X3 and EH6 (Recommended)". Recorded in the 0005 pair (row X3 and EH6 step 1), not here.
+* **P2 deviation, `testdata/bench/`.** "Dated deviation, move to P7 (Recommended)". `testdata/bench/` and its `manifest.json` (S43 and P2 Files) were never created, and no P2 entry said so. E1 and E2 read `internal/parity/acp/testdata/sdk` (`paritygen/main_test.go`, `bench_test.go`). The corpus and its manifest move to P7 (Files and step 1), where `bench_gate.py` checks the manifest first. No code changed.
+
+Other edits of the same date, from the assessment, with no ruling needed: the Hosts bullet notes that 0005 uses `<bench-host>` for a different machine; the `v0.1.0` contents line lists the forms go-mcp-lib 0030 uses (`pattern`, `maxLength`, a fixed string member, `propertyNames` and `maxProperties`). Nothing is built; P4 and P7 are not started.
