@@ -99,6 +99,47 @@ Only the first directory other than the root in `Layout.Dirs` is type-checked, a
 The tree is assumed stable while a run is in flight; `os.Root` confines each operation at use time, but neither it
 nor `go -overlay` guards against a workspace replaced mid-run, a hard link, a mount or a hostile plug-in.
 
+## Load bounds
+
+`load.Loader` bounds what a run reads (rows B1, B7 to B9, B13, B15 and B16 of the 0005 MADR, built by phase EH3).
+`load.NewLoader(load.Limits{})` returns one per run; a zero field is its default, which is also its cap, so a caller
+may lower a limit and never raise it, and a negative or higher value is refused before anything is read.
+
+| Limit | Default and cap | What it bounds, and the refusal |
+| :--- | :--- | :--- |
+| `FileBytes` | 16 MiB | one input, whitespace included; at most one byte past the lesser of this and the run's budget left is read, whatever the reader says its size is; `*load.LimitError` naming the source |
+| `RunBytes` | 64 MiB | every input of the run together; each read is charged, reading a file again charges again, decoding bytes already read does not; an absent optional file costs nothing |
+| `MaxDepth` | 128 | nesting of arrays and objects, the root container being 1, in every value, instance data and ignored keys included; `LimitError` naming the source and the JSON Pointer of the container |
+| `MaxEnum` | 10,000 | entries of one `enum` array, per keyword, not summed; `LimitError` naming the source and the array's JSON Pointer |
+| `MaxRefHops` | 64 | a chain of local `$ref` hops; `model.Build` enforces it, and `model.Input.MaxRefHops` carries a lower value to it |
+
+`Loader.Acquire` reads an input, charges the budget and walks its tokens once, for a repeated key, the depth and the
+enum cap, before anything is decoded; `DecodeSchema` then decodes bytes it returned and walks and charges nothing.
+The first failure of any kind, a read, a limit, a canceled context or a decode, fails the `Loader` for good. A
+`Loader` is for one run and one goroutine, and two share nothing. `ParseSchema` is the single-input form on a private
+`Loader`, and `DuplicateKey` runs the same walk with the defaults, for bytes the caller owns.
+
+The walk is position-aware. In the value of `properties`, `$defs`, `patternProperties` or `dependentSchemas` every
+key is a name and its value a schema, so a property called `default`, `enum` or `const`, as ACP has, holds a schema
+whose `enum` arrays count. In a schema, the value of `default`, `const`, `enum`, `examples` or an `x-` key is
+instance data: its `enum` keys are not counted, but its depth and repeated keys still are. When one input breaks
+several limits the refusal reported is the first in document order, the same on every run (row F14).
+
+`model.Build` bounds a schema no loader produced before anything else. A pointer cycle among `Definition` values
+is refused with the cycle message and its position, subschema nesting past 128 levels with the depth message and
+its position; one `Definition` shared by two parents is no cycle. Then a chain of local `$ref` hops longer than
+`MaxRefHops` is refused, naming the definition it starts at. A hop is a `$ref` to a definition on one path through
+the same instance: the `$ref` of a definition or of an `allOf`, `anyOf` or `oneOf` member, and on from the
+definition it names. A property, an item or a map value starts a new path. A branch counts its longest arm.
+Definitions that refer back to one another are counted as one group, in which a path takes each referenced
+definition once, so a cycle uses up no more hops than that (the no-indirection cycle refusals own it) and the
+count does not depend on definition names. For a group holding more than one cycle the count is an upper bound.
+So when a schema has a group of more than one referenced definition and a chain is past the cap, the cycle refusals
+are tried first and theirs is the one returned; without one, the chain refusal stands.
+
+In the ACP plug-in, `acpload.Inputs` is the run's input object: each JSON file of the schema directory is read once
+through one `Loader` and kept, and every reader decodes a fresh `Meta`, `Schema` or `Manifest` from those bytes.
+
 ## Tree
 
 ```text

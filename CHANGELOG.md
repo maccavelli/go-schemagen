@@ -46,6 +46,24 @@ which titles the section below `v0.1.0`.
   `_gen.go` or `_gen_test.go` is refused too (row C13): the next run would have read the folder as a stale
   generated file.
 
+- `load.Loader` bounds a run's reading (rows B1, B7 to B9 and B15 of the 0005 MADR): `load.Limits` and
+  `load.NewLoader`, with the defaults of S43 as caps that a caller may lower and not raise; `Acquire` reads at most one
+  byte past the file cap or the run budget left and walks each input once for a repeated key, nesting past 128 and
+  an `enum` array of more than 10,000 entries, refusing with `*load.LimitError` and a JSON Pointer; `DecodeSchema`
+  decodes what `Acquire` returned. `load.ParseSchema` and `load.DuplicateKey` keep their signatures and now apply the
+  same caps with the defaults. A property, `$defs` member, pattern property or dependent schema named `default`,
+  `const`, `enum`, `examples` or `x-...` holds a schema: its `enum` arrays are counted. A depth or enum refusal from `Acquire` names the input by its label, before the
+  pointer. The package also exports the defaults as `DefaultFileBytes`, `DefaultRunBytes`, `DefaultMaxDepth`,
+  `DefaultMaxEnum` and `DefaultMaxRefHops`.
+- `model.Build` bounds its input (rows B13 and B16): a pointer cycle among `Definition` values or subschema nesting
+  past 128 levels is refused with its position, and a chain of local `$ref` hops past 64 is refused naming the
+  definition. `model.Input.MaxRefHops` lowers the cap; zero is 64, and a negative or higher value is refused. A
+  cycle with no indirection is reported as that cycle, not as a long chain.
+- The ACP plug-in reads each of its JSON inputs once per run, through one `Loader` (`acpload.Inputs`,
+  `acpload.NewInputs`, `acpload.CommittedFrom`), which `paritygen` shares between the committed load and the unstable
+  render; `WriteUnstableManifest` and `PromoteStable` are runs of their own. A cap refusal in an ACP input names the
+  file. Generated output is unchanged.
+
 ### Documented
 
 - `additionalProperties: false` on an object with properties drops unknown keys on decode, as with no

@@ -2,6 +2,7 @@
 """Run one Go benchmark by row S43's method and print its median, spread and iteration total.
 
 Usage: bench_runs.py --mode warm|cold --bench NAME --package DIR [--repo DIR] [--runs 11] [--max-spread 10] [--go go]
+                    [--config FILE]
 
 Row S43 of docs/decisions/0001-MADR-shared-go-stdlib-schema-generator.md fixes the method: a set is 11 runs, the
 first is discarded as a warm-up, and the result is the median of the other 10. The spread of those 10, (maximum
@@ -25,12 +26,22 @@ allocs/op and any custom metric): `<unit> median=<v> min=<v> max=<v> spread=<p>%
 iterations of all 11 runs, the first included, the figure row B12 counts (a set of E1 on the probe host ran 31).
 Only ns/op's spread gates, because S43's noise rule is about time; the other spreads are printed for the record.
 
-Exit 0 when the set is measured within the spread limit, 1 when ns/op's spread is over it (one FAIL line), 2 on a
-usage error, a failing `go test`, or a number of runs other than expected (one FAIL line).
+Bounds: --config names a JSON file, by default bench_bounds.json beside this script, of the largest median a
+benchmark may have: {"BenchmarkName": {"warm" or "cold": {"unit": number}}}. It holds E1's time bound and row B21's
+allocation bound of docs/decisions/0005-MADR-public-engine-fidelity-confinement-and-bounds.md. A median equal to
+its bound passes. The set's `bounds` line says which are in force, or `none` for a benchmark or mode with no entry.
+A kept run without a bounded unit leaves that bound unchecked, which fails. A file that cannot be read, or is not of
+that shape with finite numbers above zero, fails before any benchmark runs.
+
+Exit 0 when the set is measured within the spread limit and every bound, 1 when ns/op's spread or a median is over
+its limit, 2 on a usage or config error, a failing `go test`, a number of runs other than expected, or a metric
+that is missing. Every failure has its own FAIL line.
 """
 from __future__ import annotations
 
 import argparse
+import json
+import math
 import os
 import re
 import statistics
@@ -41,6 +52,8 @@ from dataclasses import dataclass
 from typing import Callable
 
 GATE_UNIT = "ns/op"
+MODES = ("warm", "cold")
+DEFAULT_CONFIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bench_bounds.json")
 LINE_RE = re.compile(r"^(?P<name>Benchmark\S*?)(?:-\d+)?\s+(?P<n>\d+)\s+(?P<rest>.+)$")
 NAME_RE = re.compile(r"^(?P<name>Benchmark\S*?)(?:-\d+)?(?:\s|$)")
 TAIL_RE = re.compile(r"^(?P<n>\d+)\s+(?P<rest>.*\bns/op\b.*)$")
@@ -107,6 +120,45 @@ def spread_percent(values: list[float]) -> float:
     return (max(values) - min(values)) / mid * 100.0
 
 
+def load_bounds(path: str, bench: str, mode: str) -> dict[str, float]:
+    """Return the bounds, by unit, that the config at path sets for bench in mode; empty when it has no entry.
+
+    The whole file is checked, not only the entry asked for. Raises ValueError or OSError when it is unusable.
+    """
+    with open(path, encoding="utf-8") as handle:
+        config = json.load(handle)
+    if not isinstance(config, dict):
+        raise ValueError("the top level is not an object")
+    for name, modes in config.items():
+        if not isinstance(modes, dict):
+            raise ValueError(f"{name} is not an object")
+        for key, bounds in modes.items():
+            if key not in MODES:
+                raise ValueError(f"{name}: unknown mode {key!r}")
+            if not isinstance(bounds, dict) or not bounds:
+                raise ValueError(f"{name} {key}: no bounds")
+            for unit, bound in bounds.items():
+                number = isinstance(bound, (int, float)) and not isinstance(bound, bool)
+                if not number or not math.isfinite(bound) or bound <= 0:
+                    raise ValueError(f"{name} {key} {unit}: {bound!r} is not a number above zero")
+    return config.get(bench, {}).get(mode, {})
+
+
+def check_bounds(args: argparse.Namespace, kept: list[Run], bounds: dict[str, float]) -> int:
+    """Print a FAIL line for each bound that is exceeded or cannot be checked and return the exit status."""
+    status = 0
+    for unit, bound in bounds.items():
+        values = [r.metrics[unit] for r in kept if unit in r.metrics]
+        if len(values) < len(kept):
+            print(f"FAIL {args.bench} {args.mode}: {unit} is missing from {len(kept) - len(values)} of {len(kept)} "
+                  f"kept runs; the bound {bound:.12g} is not checked")
+            status = 2
+        elif median(values) > bound:
+            print(f"FAIL {args.bench} {args.mode}: {unit} median {median(values):.12g} is over the bound {bound:.12g}")
+            status = max(status, 1)
+    return status
+
+
 def go_test_args(go: str, bench: str, package: str, runs: int) -> list[str]:
     return [go, "test", "-run=^$", f"-bench=^{bench}$", "-benchmem", f"-count={runs}", "./" + package]
 
@@ -138,7 +190,7 @@ def collect_cold(args: argparse.Namespace, runner: Runner) -> tuple[list[Run] | 
     return runs, ""
 
 
-def report(args: argparse.Namespace, runs: list[Run]) -> int:
+def report(args: argparse.Namespace, runs: list[Run], bounds: dict[str, float]) -> int:
     kept = runs[1:]
     print(f"bench={args.bench} mode={args.mode} runs={len(runs)} kept={len(kept)} "
           f"iterations={sum(r.iterations for r in runs)}")
@@ -148,28 +200,39 @@ def report(args: argparse.Namespace, runs: list[Run]) -> int:
         values = [r.metrics[unit] for r in kept if unit in r.metrics]
         spreads[unit] = spread_percent(values)
         print(f"{unit} median={median(values):.12g} min={min(values):.12g} max={max(values):.12g} spread={spreads[unit]:.1f}%")
+    if bounds:
+        print("bounds " + " ".join(f"{unit}<={bound:.12g}" for unit, bound in bounds.items()))
+    else:
+        print(f"bounds none for {args.bench} {args.mode}")
     gate = spreads.get(GATE_UNIT)
     if gate is None:
         print(f"FAIL {args.bench} {args.mode}: no {GATE_UNIT} in the results")
         return 2
+    status = 0
     if gate > args.max_spread:
         print(f"FAIL {args.bench} {args.mode}: {GATE_UNIT} spread {gate:.1f}% is over {args.max_spread:.1f}%")
-        return 1
-    return 0
+        status = 1
+    return max(status, check_bounds(args, kept, bounds))
 
 
 def main(argv: list[str] | None = None, runner: Runner = subprocess_runner) -> int:
     parser = argparse.ArgumentParser(description="Run one Go benchmark by row S43's method.")
-    parser.add_argument("--mode", choices=("warm", "cold"), required=True)
+    parser.add_argument("--mode", choices=MODES, required=True)
     parser.add_argument("--bench", required=True, help="benchmark name, matched exactly")
     parser.add_argument("--package", required=True, help="package directory under --repo")
     parser.add_argument("--repo", default=".", help="module root the go command runs in")
     parser.add_argument("--runs", type=int, default=11, help="runs in a set; the first is discarded")
     parser.add_argument("--max-spread", type=float, default=10.0, help="percent; ns/op spread above it fails")
     parser.add_argument("--go", default="go", help="the go command")
+    parser.add_argument("--config", default=DEFAULT_CONFIG, help="JSON file of the bounds on the medians")
     args = parser.parse_args(argv)
     if args.runs < 2:
         print("FAIL usage: --runs must be at least 2 (one warm-up and one kept run)")
+        return 2
+    try:
+        bounds = load_bounds(args.config, args.bench, args.mode)
+    except (OSError, ValueError) as exc:
+        print(f"FAIL config {os.path.basename(args.config)}: {exc}")
         return 2
     collect = collect_warm if args.mode == "warm" else collect_cold
     runs, problem = collect(args, runner)
@@ -179,7 +242,7 @@ def main(argv: list[str] | None = None, runner: Runner = subprocess_runner) -> i
     if len(runs) != args.runs:
         print(f"FAIL {args.bench} {args.mode}: expected {args.runs} runs, parsed {len(runs)}")
         return 2
-    return report(args, runs)
+    return report(args, runs, bounds)
 
 
 if __name__ == "__main__":

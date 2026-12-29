@@ -8,7 +8,6 @@ package load
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -288,71 +287,6 @@ func (d *Discriminator) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// DuplicateKey fails on a key that one JSON object of b holds twice, naming
-// where, since decoding would keep the last and drop the others silently
-// (0049-MADR-remediate-the-2026-11-01-debugging-pass.md, G5 g). JSON that
-// does not parse is left to the decoder, which reports it.
-func DuplicateKey(b []byte) error {
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
-	err := duplicateIn(dec, "")
-	if errors.Is(err, errNotJSON) {
-		return nil
-	}
-	return err
-}
-
-// errNotJSON stops duplicateIn at input the decoder will refuse.
-var errNotJSON = errors.New("not JSON")
-
-// duplicateIn reads one value from dec, failing on a repeated key in any
-// object of it; path is where the value is, by its keys.
-func duplicateIn(dec *json.Decoder, path string) error {
-	tok, err := dec.Token()
-	if err != nil {
-		return errNotJSON
-	}
-	delim, ok := tok.(json.Delim)
-	if !ok {
-		return nil
-	}
-	switch delim {
-	case '{':
-		seen := map[string]bool{}
-		for dec.More() {
-			kt, err := dec.Token()
-			if err != nil {
-				return errNotJSON
-			}
-			key, ok := kt.(string)
-			if !ok {
-				return errNotJSON
-			}
-			at := key
-			if path != "" {
-				at = path + "." + key
-			}
-			if seen[key] {
-				return fmt.Errorf("%s: key %q appears twice in one object; decoding would keep the last", at, key)
-			}
-			seen[key] = true
-			if err := duplicateIn(dec, at); err != nil {
-				return err
-			}
-		}
-	case '[':
-		for i := 0; dec.More(); i++ {
-			if err := duplicateIn(dec, fmt.Sprintf("%s[%d]", path, i)); err != nil {
-				return err
-			}
-		}
-	}
-	if _, err := dec.Token(); err != nil {
-		return errNotJSON
-	}
-	return nil
-}
-
 // Decoding is how a node's value is decoded beyond its type (SM16):
 // DefaultOnError uses the property's default, or its zero value, when the
 // value fails to decode; SkipInvalidItems drops the array items that fail to
@@ -413,14 +347,11 @@ func ApplyExtensions(name string, d *Definition, ext Extensions) error {
 	return nil
 }
 
-// ParseSchema decodes the definitions of a schema file one by one, so an
+// decodeSchema decodes the definitions of the schema file b one by one, so an
 // error names the definition it came from, and gives every x- keyword to the
 // plug-in's Extension of it, refusing one ext does not register (SM16). Other
-// top-level keys are ignored.
-func ParseSchema(b []byte, ext Extensions) (*Schema, error) {
-	if err := DuplicateKey(b); err != nil {
-		return nil, err
-	}
+// top-level keys are ignored. b has been walked: its keys are unique.
+func decodeSchema(b []byte, ext Extensions) (*Schema, error) {
 	var top struct {
 		Defs map[string]json.RawMessage `json:"$defs"`
 	}

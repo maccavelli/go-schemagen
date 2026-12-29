@@ -1,9 +1,8 @@
 package acpload
 
 import (
+	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 
 	"github.com/maccavelli/go-schemagen/load"
 )
@@ -26,13 +25,20 @@ type Meta struct {
 	ProxyMethods map[string]string `json:"proxyMethods,omitempty"`
 }
 
-// parseMeta decodes a meta file strictly. Its version must be 1 or more: a
+// parseMeta decodes a meta file strictly, walking it first for a repeated key,
+// for a caller that passes raw bytes. Its version must be 1 or more: a
 // missing one would make ProtocolVersionNumber 0
 // (0049-MADR-remediate-the-2026-11-01-debugging-pass.md, G8).
 func parseMeta(b []byte) (*Meta, error) {
 	if err := load.DuplicateKey(b); err != nil {
 		return nil, err
 	}
+	return decodeMeta(b)
+}
+
+// decodeMeta decodes a meta file strictly. The bytes have been walked: a run's
+// Inputs acquired them through its loader.
+func decodeMeta(b []byte) (*Meta, error) {
 	var meta Meta
 	if err := load.DecodeStrict(b, &meta); err != nil {
 		return nil, err
@@ -45,65 +51,24 @@ func parseMeta(b []byte) (*Meta, error) {
 
 // ReadMeta loads schema/meta.json.
 func ReadMeta(schemaDir string) (*Meta, error) {
-	metaBytes, err := os.ReadFile(filepath.Join(schemaDir, "meta.json")) //nolint:gosec // schemaDir is the generator's explicit input.
-	if err != nil {
-		return nil, fmt.Errorf("read meta.json: %w", err)
-	}
-	meta, err := parseMeta(metaBytes)
-	if err != nil {
-		return nil, fmt.Errorf("parse meta.json: %w", err)
-	}
-	if err := refuseStableProxyMethods(meta); err != nil {
-		return nil, fmt.Errorf("parse meta.json: %w", err)
-	}
-	return meta, nil
+	return oneCall(schemaDir).Meta(context.Background())
 }
 
 // ReadSchema loads schema/schema.json.
 func ReadSchema(schemaDir string) (*load.Schema, error) {
-	schemaBytes, err := os.ReadFile(filepath.Join(schemaDir, "schema.json")) //nolint:gosec // schemaDir is the generator's explicit input.
-	if err != nil {
-		return nil, fmt.Errorf("read schema.json: %w", err)
-	}
-	schema, err := load.ParseSchema(schemaBytes, Extensions)
-	if err != nil {
-		return nil, fmt.Errorf("parse schema.json: %w", err)
-	}
-	return schema, nil
+	return oneCall(schemaDir).Schema(context.Background())
 }
 
 // ReadMetaUnstable loads schema/meta.unstable.json when present.
 // The returned boolean indicates whether the file was found.
 func ReadMetaUnstable(schemaDir string) (*Meta, bool, error) {
-	metaBytes, err := os.ReadFile(filepath.Join(schemaDir, "meta.unstable.json")) //nolint:gosec // schemaDir is the generator's explicit input.
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, false, nil
-		}
-		return nil, false, fmt.Errorf("read meta.unstable.json: %w", err)
-	}
-	meta, err := parseMeta(metaBytes)
-	if err != nil {
-		return nil, true, fmt.Errorf("parse meta.unstable.json: %w", err)
-	}
-	return meta, true, nil
+	return oneCall(schemaDir).UnstableMeta(context.Background())
 }
 
 // ReadSchemaUnstable loads schema/schema.unstable.json when present.
 // The returned boolean indicates whether the file was found.
 func ReadSchemaUnstable(schemaDir string) (*load.Schema, bool, error) {
-	schemaBytes, err := os.ReadFile(filepath.Join(schemaDir, "schema.unstable.json")) //nolint:gosec // schemaDir is the generator's explicit input.
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, false, nil
-		}
-		return nil, false, fmt.Errorf("read schema.unstable.json: %w", err)
-	}
-	schema, err := load.ParseSchema(schemaBytes, Extensions)
-	if err != nil {
-		return nil, true, fmt.Errorf("parse schema.unstable.json: %w", err)
-	}
-	return schema, true, nil
+	return oneCall(schemaDir).UnstableSchema(context.Background())
 }
 
 // Committed reads the inputs the generator builds the SDK from in schemaDir:
@@ -113,19 +78,25 @@ func ReadSchemaUnstable(schemaDir string) (*load.Schema, bool, error) {
 // read the schema through it, so the tests check the model the SDK ships
 // (0049-MADR-remediate-the-2026-11-01-debugging-pass.md, G18).
 func Committed(schemaDir string) (*Meta, *load.Schema, *Provenance, error) {
-	meta, err := ReadMeta(schemaDir)
+	return CommittedFrom(context.Background(), oneCall(schemaDir))
+}
+
+// CommittedFrom is Committed over the run input object in, so a run that reads
+// the same files again reads them once.
+func CommittedFrom(ctx context.Context, in *Inputs) (*Meta, *load.Schema, *Provenance, error) {
+	meta, err := in.Meta(ctx)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	schema, err := ReadSchema(schemaDir)
+	schema, err := in.Schema(ctx)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	unstableMeta, unstableMetaFound, err := ReadMetaUnstable(schemaDir)
+	unstableMeta, unstableMetaFound, err := in.UnstableMeta(ctx)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	unstableSchema, unstableSchemaFound, err := ReadSchemaUnstable(schemaDir)
+	unstableSchema, unstableSchemaFound, err := in.UnstableSchema(ctx)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -135,7 +106,7 @@ func Committed(schemaDir string) (*Meta, *load.Schema, *Provenance, error) {
 	// The manifest, when present, is the unstable-origin API, frozen; the live
 	// unstable files have no part in it
 	// (0039-MADR-five-adopter-additions-on-schema-1-25-0.md, item 1).
-	manifest, manifestFound, err := ReadUnstableManifest(schemaDir)
+	manifest, manifestFound, err := in.Manifest(ctx)
 	if err != nil {
 		return nil, nil, nil, err
 	}

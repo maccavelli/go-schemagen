@@ -9,6 +9,11 @@ import (
 	"github.com/maccavelli/go-schemagen/load"
 )
 
+// cycleError is the refusal of a cycle with no indirection.
+type cycleError string
+
+func (e cycleError) Error() string { return string(e) }
+
 // checkAllOfCycles refuses definitions whose allOf entries reach back to
 // themselves: such a cycle has no indirection, so no Go type can hold it.
 // The error names the cycle's path, starting at its smallest definition name
@@ -33,7 +38,7 @@ func checkAllOfCycles(schema *load.Schema) error {
 		}
 	}
 	if cycle := findCycle(edges); cycle != nil {
-		return fmt.Errorf("allOf cycle with no indirection: %s -> %s", strings.Join(cycle, " -> "), cycle[0])
+		return cycleError(fmt.Sprintf("allOf cycle with no indirection: %s -> %s", strings.Join(cycle, " -> "), cycle[0]))
 	}
 	return nil
 }
@@ -71,7 +76,7 @@ func (m *Model) checkUnionCycles() error {
 		}
 	}
 	if cycle := findCycle(edges); cycle != nil {
-		return fmt.Errorf("union cycle with no indirection: %s -> %s", strings.Join(cycle, " -> "), cycle[0])
+		return cycleError(fmt.Sprintf("union cycle with no indirection: %s -> %s", strings.Join(cycle, " -> "), cycle[0]))
 	}
 	return nil
 }

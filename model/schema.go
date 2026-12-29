@@ -681,7 +681,12 @@ func (s site) at(n schemaNode) site { return site{s.file, s.ptr + n.seg} }
 func definitionSite(file, name string) site { return site{file, "/$defs/" + escapePointer(name)} }
 
 // escapePointer escapes a key as one JSON Pointer reference token (RFC 6901,
-// section 3): "~" is "~0" and "/" is "~1".
+// section 3): "~" is "~0" and "/" is "~1". A key with neither, nearly every
+// one, is returned as it is: a Replacer costs allocations to build, and the
+// walks of Build ask for every property and definition.
 func escapePointer(key string) string {
+	if !strings.ContainsAny(key, "~/") {
+		return key
+	}
 	return strings.NewReplacer("~", "~0", "/", "~1").Replace(key)
 }

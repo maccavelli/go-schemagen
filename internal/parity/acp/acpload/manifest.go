@@ -2,6 +2,7 @@ package acpload
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -85,11 +86,19 @@ func (c *ManifestChange) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// ParseManifest decodes a manifest strictly, its fragments included.
+// ParseManifest decodes a manifest strictly, its fragments included, walking it
+// first for a repeated key, for a caller that passes raw bytes.
 func ParseManifest(b []byte) (*Manifest, error) {
 	if err := load.DuplicateKey(b); err != nil {
 		return nil, err
 	}
+	return decodeManifest(b)
+}
+
+// decodeManifest decodes a manifest strictly, its fragments included. The bytes
+// have been walked: a run's Inputs acquired them through its loader, or they
+// are the encoder's output for a manifest already decoded.
+func decodeManifest(b []byte) (*Manifest, error) {
 	var m Manifest
 	if err := load.DecodeStrict(b, &m); err != nil {
 		return nil, err
@@ -114,18 +123,7 @@ func ParseManifest(b []byte) (*Manifest, error) {
 // ReadUnstableManifest loads the manifest of schemaDir when present. The
 // boolean reports whether the file was found.
 func ReadUnstableManifest(schemaDir string) (*Manifest, bool, error) {
-	b, err := os.ReadFile(filepath.Join(schemaDir, ManifestFile)) //nolint:gosec // schemaDir is the generator's explicit input.
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, false, nil
-		}
-		return nil, false, fmt.Errorf("read %s: %w", ManifestFile, err)
-	}
-	m, err := ParseManifest(b)
-	if err != nil {
-		return nil, true, fmt.Errorf("parse %s: %w", ManifestFile, err)
-	}
-	return m, true, nil
+	return oneCall(schemaDir).Manifest(context.Background())
 }
 
 // MergeManifest combines the stable inputs with the manifest: the stable
@@ -301,35 +299,36 @@ func WriteUnstableManifest(schemaDir string) error {
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	b, err := buildManifest(schemaDir)
+	b, err := buildManifest(context.Background(), oneCall(schemaDir), schemaDir)
 	if err != nil {
 		return fmt.Errorf("write %s: %w", ManifestFile, err)
 	}
 	return os.WriteFile(path, b, 0o644) //nolint:gosec // G306: a committed schema file, read by everyone.
 }
 
-// buildManifest returns the manifest schemaDir's files give, checked.
-func buildManifest(schemaDir string) ([]byte, error) {
-	stableMeta, err := ReadMeta(schemaDir)
+// buildManifest returns the manifest the files of in, the run's input object
+// for schemaDir, give, checked.
+func buildManifest(ctx context.Context, in *Inputs, schemaDir string) ([]byte, error) {
+	stableMeta, err := in.Meta(ctx)
 	if err != nil {
 		return nil, err
 	}
-	stableSchema, err := ReadSchema(schemaDir)
+	stableSchema, err := in.Schema(ctx)
 	if err != nil {
 		return nil, err
 	}
-	unstableMeta, metaFound, err := ReadMetaUnstable(schemaDir)
+	unstableMeta, metaFound, err := in.UnstableMeta(ctx)
 	if err != nil {
 		return nil, err
 	}
-	unstableSchema, schemaFound, err := ReadSchemaUnstable(schemaDir)
+	unstableSchema, schemaFound, err := in.UnstableSchema(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if !metaFound || !schemaFound {
 		return nil, errors.New("it is frozen from meta.unstable.json and schema.unstable.json, and one is missing")
 	}
-	raw, err := readRawDefs(filepath.Join(schemaDir, "schema.unstable.json"))
+	raw, err := in.rawDefs(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -385,11 +384,13 @@ func buildManifest(schemaDir string) ([]byte, error) {
 	if err := enc.Encode(m); err != nil {
 		return nil, err
 	}
-	parsed, err := ParseManifest(buf.Bytes())
+	// The encoder's output for validated structs holds no repeated key, so it
+	// is decoded without a second walk (row B14).
+	parsed, err := decodeManifest(buf.Bytes())
 	if err != nil {
 		return nil, fmt.Errorf("the manifest it built does not parse: %w", err)
 	}
-	if err := ManifestReproduces(schemaDir, parsed); err != nil {
+	if err := manifestReproducesFrom(ctx, in, parsed); err != nil {
 		return nil, fmt.Errorf("the manifest it built does not reproduce the merge: %w", err)
 	}
 	return buf.Bytes(), nil
@@ -400,19 +401,25 @@ func buildManifest(schemaDir string) ([]byte, error) {
 // files, but for the file the origins name: nil when m is what
 // WriteUnstableManifest would freeze from them.
 func ManifestReproduces(schemaDir string, m *Manifest) error {
-	stableMeta, err := ReadMeta(schemaDir)
+	return manifestReproducesFrom(context.Background(), oneCall(schemaDir), m)
+}
+
+// manifestReproducesFrom is ManifestReproduces over the run input object in,
+// which a run that built the manifest has already read.
+func manifestReproducesFrom(ctx context.Context, in *Inputs, m *Manifest) error {
+	stableMeta, err := in.Meta(ctx)
 	if err != nil {
 		return err
 	}
-	stableSchema, err := ReadSchema(schemaDir)
+	stableSchema, err := in.Schema(ctx)
 	if err != nil {
 		return err
 	}
-	unstableMeta, _, err := ReadMetaUnstable(schemaDir)
+	unstableMeta, _, err := in.UnstableMeta(ctx)
 	if err != nil {
 		return err
 	}
-	unstableSchema, _, err := ReadSchemaUnstable(schemaDir)
+	unstableSchema, _, err := in.UnstableSchema(ctx)
 	if err != nil {
 		return err
 	}
@@ -490,20 +497,4 @@ func sameMerge(meta *Meta, schema *load.Schema, prov *Provenance, gotMeta *Meta,
 		}
 	}
 	return nil
-}
-
-// readRawDefs returns the $defs of the schema file at path, each as the file
-// holds it.
-func readRawDefs(path string) (map[string]json.RawMessage, error) {
-	b, err := os.ReadFile(path) //nolint:gosec // a file of the generator's explicit schema directory.
-	if err != nil {
-		return nil, err
-	}
-	var top struct {
-		Defs map[string]json.RawMessage `json:"$defs"`
-	}
-	if err := json.Unmarshal(b, &top); err != nil {
-		return nil, err
-	}
-	return top.Defs, nil
 }

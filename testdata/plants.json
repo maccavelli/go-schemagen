@@ -2928,6 +2928,431 @@
         "./output"
       ],
       "expect": "--- FAIL: TestPathContract"
+    },
+    {
+      "id": "EH3-01-lower-only-override-removed",
+      "phase": "EH3",
+      "row": "B1",
+      "file": "load/limits.go",
+      "anchor": "case v < 0 || v > def:",
+      "replacement": "case v < 0:",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCaps$",
+        "./load"
+      ],
+      "expect": "--- FAIL: TestCaps"
+    },
+    {
+      "id": "EH3-02-acquisition-reads-everything",
+      "phase": "EH3",
+      "row": "B7",
+      "file": "load/limits.go",
+      "anchor": "io.ReadAll(io.LimitReader(r, min(l.limits.FileBytes, l.rem)+1))",
+      "replacement": "io.ReadAll(r)",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestBoundedAcquisition$",
+        "./load"
+      ],
+      "expect": "--- FAIL: TestBoundedAcquisition"
+    },
+    {
+      "id": "EH3-03-depth-not-counted-in-instance-data",
+      "phase": "EH3",
+      "row": "B7",
+      "file": "load/walk.go",
+      "anchor": "\tif depth+1 > w.maxDepth {",
+      "replacement": "\tif m != modeData && depth+1 > w.maxDepth {",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestNestingCap$",
+        "./load"
+      ],
+      "expect": "--- FAIL: TestNestingCap"
+    },
+    {
+      "id": "EH3-04-manifest-gets-a-fresh-session",
+      "phase": "EH3",
+      "row": "B8",
+      "file": "internal/parity/acp/acpload/inputs.go",
+      "anchor": "\traw, err := in.loader.Acquire(ctx, name, rc)\n",
+      "replacement": "\tld := in.loader\n\tif name == ManifestFile {\n\t\tld, _ = load.NewLoader(load.Limits{})\n\t}\n\traw, err := ld.Acquire(ctx, name, rc)\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestSharedSession$",
+        "./internal/parity/cmd/paritygen"
+      ],
+      "expect": "--- FAIL: TestSharedSession"
+    },
+    {
+      "id": "EH3-05-decode-before-the-caps",
+      "phase": "EH3",
+      "row": "B9",
+      "file": "load/limits.go",
+      "anchor": "\tif _, err := l.admit(context.Background(), \"\", b); err != nil {\n\t\treturn nil, err\n\t}\n\treturn decodeSchema(b, ext)\n",
+      "replacement": "\ts, err := decodeSchema(b, ext)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif _, err := l.admit(context.Background(), \"\", b); err != nil {\n\t\treturn nil, err\n\t}\n\treturn s, nil\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCapsBeforeDecode$",
+        "./load"
+      ],
+      "expect": "--- FAIL: TestCapsBeforeDecode"
+    },
+    {
+      "id": "EH3-06-parseschema-keeps-its-own-duplicate-walk",
+      "phase": "EH3",
+      "row": "B9",
+      "file": "load/limits.go",
+      "anchor": "\tl, err := NewLoader(Limits{})\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif _, err := l.admit(",
+      "replacement": "\tl, err := NewLoader(Limits{})\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif err := DuplicateKey(b); err != nil {\n\t\treturn nil, err\n\t}\n\tif _, err := l.admit(",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestOneWalkPerInput$",
+        "./load"
+      ],
+      "expect": "--- FAIL: TestOneWalkPerInput"
+    },
+    {
+      "id": "EH3-07-union-members-are-not-hops",
+      "phase": "EH3",
+      "row": "B13",
+      "file": "model/bounds.go",
+      "anchor": "[][]*load.Definition{d.AllOf, d.AnyOf, d.OneOf}",
+      "replacement": "[][]*load.Definition{d.AllOf}",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestRefHopCap$",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestRefHopCap"
+    },
+    {
+      "id": "EH3-08-enum-entries-summed-per-document",
+      "phase": "EH3",
+      "row": "B15",
+      "file": "load/walk.go",
+      "anchor": "if enum && i == w.maxEnum {",
+      "replacement": "if enum {\n\t\t\t\tw.maxEnum--\n\t\t\t}\n\t\t\tif enum && w.maxEnum < 0 {",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCaps$",
+        "./load"
+      ],
+      "expect": "--- FAIL: TestCaps/enums_are_counted_one_by_one"
+    },
+    {
+      "id": "EH3-09-on-path-set-dropped",
+      "phase": "EH3",
+      "row": "B16",
+      "file": "model/bounds.go",
+      "anchor": "\tw.onPath[d] = true\n",
+      "replacement": "\t_ = w.onPath\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestBuildInputBounds$",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestBuildInputBounds"
+    },
+    {
+      "id": "EH3-10-subschema-depth-bound-dropped",
+      "phase": "EH3",
+      "row": "B16",
+      "file": "model/bounds.go",
+      "anchor": "\tif level > maxSubschemaDepth {\n\t\treturn 0, w.tooDeep()\n\t}\n\tw.onPath[d]",
+      "replacement": "\tw.onPath[d]",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestBuildInputBounds$",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestBuildInputBounds"
+    },
+    {
+      "id": "EH3-11-duplicate-key-checked-after-the-value",
+      "phase": "EH3",
+      "row": "F14",
+      "file": "load/walk.go",
+      "anchor": "\t\t\tif seen[key] {\n\t\t\t\treturn fmt.Errorf(\"%s: key %q appears twice in one object; decoding would keep the last\", w.dotted(), key)\n\t\t\t}\n\t\t\tseen[key] = true\n\t\t\tchild, isEnum := childMode(m, key)\n\t\t\tif err := w.value(depth+1, child, isEnum); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n",
+      "replacement": "\t\t\tchild, isEnum := childMode(m, key)\n\t\t\tif err := w.value(depth+1, child, isEnum); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t\tif seen[key] {\n\t\t\t\treturn fmt.Errorf(\"%s: key %q appears twice in one object; decoding would keep the last\", w.dotted(), key)\n\t\t\t}\n\t\t\tseen[key] = true\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestLimitErrorOrder$",
+        "./load"
+      ],
+      "expect": "--- FAIL: TestLimitErrorOrder"
+    },
+    {
+      "id": "EH3-12-session-manifest-walked-again",
+      "phase": "EH3",
+      "row": "B14",
+      "file": "internal/parity/acp/acpload/inputs.go",
+      "anchor": "\tm, err := decodeManifest(raw)\n",
+      "replacement": "\tm, err := ParseManifest(raw)\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestInputsReadEachFileOnce$",
+        "./internal/parity/acp/acpload"
+      ],
+      "expect": "--- FAIL: TestInputsReadEachFileOnce"
+    },
+    {
+      "id": "EH3-13-name-treated-as-a-keyword",
+      "phase": "EH3",
+      "row": "B9",
+      "file": "load/walk.go",
+      "anchor": "\tcase modeNames:\n\t\treturn modeSchema, false\n",
+      "replacement": "\tcase modeNames:\n\t\treturn childMode(modeSchema, key)\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCaps$",
+        "./load"
+      ],
+      "expect": "--- FAIL: TestCaps"
+    },
+    {
+      "id": "EH3-14-max-ref-hops-ignored",
+      "phase": "EH3",
+      "row": "B13",
+      "file": "model/bounds.go",
+      "anchor": "refHopCap(in.MaxRefHops)",
+      "replacement": "refHopCap(0)",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestRefHopCap$",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestRefHopCap"
+    },
+    {
+      "id": "EH3-15-walk-refusal-drops-the-source",
+      "phase": "EH3",
+      "row": "B1",
+      "file": "load/limits.go",
+      "anchor": "le.Source = label\n",
+      "replacement": "_, _ = le, label\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestLimitErrorSource$",
+        "./load"
+      ],
+      "expect": "--- FAIL: TestLimitErrorSource"
+    },
+    {
+      "id": "EH3-16-cycle-members-counted-one-by-one",
+      "phase": "EH3",
+      "row": "B13",
+      "file": "model/bounds.go",
+      "anchor": "if w.low[d] == n {",
+      "replacement": "if true {",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestRefHopCycles$",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestRefHopCycles/a_count_does_not_depend_on_definition_names"
+    },
+    {
+      "id": "EH3-17-committed-model-ignores-max-ref-hops",
+      "phase": "EH3",
+      "row": "B13",
+      "file": "internal/parity/cmd/paritygen/main.go",
+      "anchor": "Protocol: p, MaxRefHops: in.MaxRefHops()})\n\tif err != nil {\n\t\treturn err",
+      "replacement": "Protocol: p})\n\tif err != nil {\n\t\treturn err",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestSharedSession$",
+        "./internal/parity/cmd/paritygen"
+      ],
+      "expect": "--- FAIL: TestSharedSession/MaxRefHops_bounds_the_run's_model"
+    },
+    {
+      "id": "EH3-18-unstable-model-ignores-max-ref-hops",
+      "phase": "EH3",
+      "row": "B13",
+      "file": "internal/parity/cmd/paritygen/main.go",
+      "anchor": "Provenance: u.Provenance, Protocol: p, MaxRefHops: in.MaxRefHops()})",
+      "replacement": "Provenance: u.Provenance, Protocol: p})",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestSharedSession$",
+        "./internal/parity/cmd/paritygen"
+      ],
+      "expect": "--- FAIL: TestSharedSession/MaxRefHops_bounds_the_unstable_model"
+    },
+    {
+      "id": "EH3-19-hop-refusal-before-the-cycle-refusal",
+      "phase": "EH3",
+      "row": "B13",
+      "file": "model/model.go",
+      "anchor": "err != nil && (!ok || !hops.grouped) {",
+      "replacement": "err != nil && (!ok || hops != nil) {",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestRefHopCycles$",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestRefHopCycles/a_group_of_many_definitions"
+    },
+    {
+      "id": "EH3-20-walk-refusal-wrapped-in-parse",
+      "phase": "EH3",
+      "row": "B1",
+      "file": "internal/parity/acp/acpload/inputs.go",
+      "anchor": "(errors.As(err, &le) && le.Source != \"\") ||",
+      "replacement": "(errors.As(err, &le) && false) ||",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestInputsCapsAreTheLoaders$",
+        "./internal/parity/acp/acpload"
+      ],
+      "expect": "--- FAIL: TestInputsCapsAreTheLoaders"
+    },
+    {
+      "id": "EH3-21-escape-builds-a-replacer-for-every-key",
+      "phase": "EH3",
+      "row": "B21",
+      "file": "model/schema.go",
+      "anchor": "if !strings.ContainsAny(key, \"~/\") {",
+      "replacement": "if key == \"\" && !strings.ContainsAny(key, \"~/\") {",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestEscapePointerAllocations$",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestEscapePointerAllocations"
+    },
+    {
+      "id": "EH3-22-any-link-error-beats-the-chain-refusal",
+      "phase": "EH3",
+      "row": "B13",
+      "file": "model/model.go",
+      "anchor": "if _, cycle := errors.AsType[cycleError](err); cycle {",
+      "replacement": "if err != nil {",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestRefHopGroups$",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestRefHopGroups/a_group_whose_build_fails_for_another_reason"
+    },
+    {
+      "id": "EH3-23-walk-stops-at-the-first-hop-refusal",
+      "phase": "EH3",
+      "row": "B13",
+      "file": "model/bounds.go",
+      "anchor": "\t\tif n := w.longestFrom(schema.Defs[name], seen);",
+      "replacement": "\t\tif refusal != nil {\n\t\t\tbreak\n\t\t}\n\t\tif n := w.longestFrom(schema.Defs[name], seen);",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestRefHopGroups$",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestRefHopGroups/a_group_is_found_whatever_the_refused_chain_is_named"
+    },
+    {
+      "id": "EH3-24-every-schema-treated-as-grouped",
+      "phase": "EH3",
+      "row": "B13",
+      "file": "model/bounds.go",
+      "anchor": "refusal.grouped = w.grouped",
+      "replacement": "refusal.grouped = true",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestRefHopGroups$",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestRefHopGroups/recursion_through_properties_is_no_group"
+    },
+    {
+      "id": "EH3-25-self-reference-counted-as-a-group",
+      "phase": "EH3",
+      "row": "B13",
+      "file": "model/bounds.go",
+      "anchor": "len(inside) > 1",
+      "replacement": "len(inside) > 0",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestRefHopGroups$",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestRefHopGroups/a_definition_that_refers_to_itself_is_no_group"
     }
   ]
 }

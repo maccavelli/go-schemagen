@@ -1,0 +1,8 @@
+{
+  "BenchmarkRegenerateACP": {
+    "warm": {
+      "ns/op": 436535000,
+      "B/op": 263062374
+    }
+  }
+}

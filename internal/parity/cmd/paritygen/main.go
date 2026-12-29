@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -39,6 +40,13 @@ func run(args []string) error {
 // engine case can state rules ACP's table does not hold
 // (0049-PLAN-generator-fixes.md, phase 6, deviation 4).
 func runWith(args []string, p *acpmodel.Protocol) error {
+	return runLimited(args, p, load.Limits{})
+}
+
+// runLimited is runWith with the run's load limits, a zero field being its
+// default: a test lowers them to cross a cap without writing 64 MiB (row B8 of
+// docs/decisions/0005-MADR-public-engine-fidelity-confinement-and-bounds.md).
+func runLimited(args []string, p *acpmodel.Protocol, limits load.Limits) error {
 	fs := flag.NewFlagSet("generate", flag.ContinueOnError)
 	schemaDir := fs.String("schema", "", "path to schema directory (defaults to <repo>/schema)")
 	outDir := fs.String("out", "", "output directory for generated go files (defaults to <repo>)")
@@ -84,12 +92,20 @@ func runWith(args []string, p *acpmodel.Protocol) error {
 		}
 		return err
 	}
-	meta, schema, prov, err := loadSchema(*schemaDir)
+	// One input object, so one load session, serves the whole run: the files
+	// the committed load reads are not read, charged or walked again by the
+	// unstable render (row B8).
+	ctx := context.Background()
+	in, err := acpload.NewInputs(*schemaDir, limits)
+	if err != nil {
+		return err
+	}
+	meta, schema, prov, err := acpload.CommittedFrom(ctx, in)
 	if err != nil {
 		return err
 	}
 	// The model refuses a schema it cannot represent before any file is written.
-	m, err := acpmodel.Build(acpmodel.Input{Meta: meta, Schema: schema, Provenance: prov, Protocol: p})
+	m, err := acpmodel.Build(acpmodel.Input{Meta: meta, Schema: schema, Provenance: prov, Protocol: p, MaxRefHops: in.MaxRefHops()})
 	if err != nil {
 		return err
 	}
@@ -101,7 +117,7 @@ func runWith(args []string, p *acpmodel.Protocol) error {
 	if err != nil {
 		return err
 	}
-	unstable, skipped, err := renderUnstable(*schemaDir, root, meta, schema, prov, p)
+	unstable, skipped, err := renderUnstableFrom(ctx, in, root, meta, schema, prov, p)
 	if err != nil {
 		return err
 	}
@@ -172,26 +188,36 @@ func modulePath(b []byte) (string, error) {
 // manifest or without the live files, and when they add nothing. It returns,
 // besides, the values of stable open enums it skips (acpemit.SkipOpenEnumValues).
 func renderUnstable(schemaDir, root string, acpMeta *acpload.Meta, acpSchema *load.Schema, acpProv *acpload.Provenance, p *acpmodel.Protocol) ([]emit.File, []string, error) {
-	manifest, found, err := acpload.ReadUnstableManifest(schemaDir)
-	if err != nil || !found {
-		return nil, nil, err
-	}
-	liveMeta, metaFound, err := acpload.ReadMetaUnstable(schemaDir)
+	in, err := acpload.NewInputs(schemaDir, load.Limits{})
 	if err != nil {
 		return nil, nil, err
 	}
-	liveSchema, schemaFound, err := acpload.ReadSchemaUnstable(schemaDir)
+	return renderUnstableFrom(context.Background(), in, root, acpMeta, acpSchema, acpProv, p)
+}
+
+// renderUnstableFrom is renderUnstable over the run input object in, which the
+// committed load has already read from.
+func renderUnstableFrom(ctx context.Context, in *acpload.Inputs, root string, acpMeta *acpload.Meta, acpSchema *load.Schema, acpProv *acpload.Provenance, p *acpmodel.Protocol) ([]emit.File, []string, error) {
+	manifest, found, err := in.Manifest(ctx)
+	if err != nil || !found {
+		return nil, nil, err
+	}
+	liveMeta, metaFound, err := in.UnstableMeta(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	liveSchema, schemaFound, err := in.UnstableSchema(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
 	if !metaFound || !schemaFound {
 		return nil, nil, nil
 	}
-	stableMeta, err := acpload.ReadMeta(schemaDir)
+	stableMeta, err := in.Meta(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	stableSchema, err := acpload.ReadSchema(schemaDir)
+	stableSchema, err := in.Schema(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -199,7 +225,7 @@ func renderUnstable(schemaDir, root string, acpMeta *acpload.Meta, acpSchema *lo
 	if err != nil || u.Empty() {
 		return nil, nil, err
 	}
-	m, err := acpmodel.Build(acpmodel.Input{Meta: u.Meta, Schema: u.Schema, Provenance: u.Provenance, Protocol: p})
+	m, err := acpmodel.Build(acpmodel.Input{Meta: u.Meta, Schema: u.Schema, Provenance: u.Provenance, Protocol: p, MaxRefHops: in.MaxRefHops()})
 	if err != nil {
 		return nil, nil, fmt.Errorf("unstable: %w", err)
 	}

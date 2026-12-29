@@ -5,6 +5,7 @@ package model
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -86,6 +87,12 @@ type Input struct {
 	Provenance *load.Provenance
 	File       string
 	Plugin     *Plugin
+	// MaxRefHops is the longest chain of local $ref hops Build accepts: zero
+	// is 64, and a lower positive value binds. A negative value, or one above
+	// 64, is refused before any work. It carries load.Limits.MaxRefHops, since
+	// Build takes no loader (row B13 of
+	// docs/decisions/0005-MADR-public-engine-fidelity-confinement-and-bounds.md).
+	MaxRefHops int
 }
 
 // Type returns the type of the named definition, or nil.
@@ -339,7 +346,10 @@ type Param struct {
 // builds as the same object without it and drops unknown keys on decode. When
 // several refusals apply, the one returned is the first in sorted definition
 // order and then in subschema order. See docs/architecture.md, "Boolean
-// schemas and null".
+// schemas and null". Before any of that it refuses a schema no loader
+// produced that has a pointer cycle among its Definition values or subschemas
+// nested past 128 levels, and a chain of local $ref hops longer than
+// Input.MaxRefHops (64 by default); see docs/architecture.md, "Load bounds".
 func Build(in Input) (*Model, error) {
 	m, err := resolve(in)
 	if err != nil {
@@ -350,19 +360,51 @@ func Build(in Input) (*Model, error) {
 
 // resolve builds the model; Build adds the error prefix.
 func resolve(in Input) (*Model, error) {
-	schema, prov, p := in.Schema, in.Provenance, in.Plugin
-	if schema == nil {
-		return nil, errNoSchema
+	// A schema no loader produced is bounded before anything walks it (rows
+	// B16 and B13).
+	err := checkInput(in)
+	hops, ok := errors.AsType[*hopError](err)
+	if err != nil && (!ok || !hops.grouped) {
+		return nil, err
 	}
+	l, err := link(in)
+	if hops != nil {
+		// A group of definitions that refer to one another is over-counted, and
+		// may be a cycle with no indirection: that refusal is the reason, and
+		// any other outcome leaves the chain's.
+		if _, cycle := errors.AsType[cycleError](err); cycle {
+			return nil, err
+		}
+		return nil, hops
+	}
+	if err != nil {
+		return nil, err
+	}
+	return finish(l)
+}
+
+// linked is a model whose types and unions are built, and what finish needs of
+// the steps that built it.
+type linked struct {
+	m *Model
+	r *rules
+	n *Namer
+	p *Plugin
+}
+
+// link builds the types of in and their unions, up to and including the refusal
+// of cycles with no indirection.
+func link(in Input) (linked, error) {
+	schema, prov, p := in.Schema, in.Provenance, in.Plugin
 	if p == nil {
 		p = &Plugin{}
 	}
 	if err := checkRefs(schema, in.File); err != nil {
-		return nil, err
+		return linked{}, err
 	}
 	r, err := newRules(&p.Rules)
 	if err != nil {
-		return nil, fmt.Errorf(TablePrefix+"%w", err)
+		return linked{}, fmt.Errorf(TablePrefix+"%w", err)
 	}
 	r.skip = p.SkipConstructors
 	m := &Model{
@@ -376,25 +418,25 @@ func resolve(in Input) (*Model, error) {
 	names := slices.Sorted(maps.Keys(schema.Defs))
 	for _, name := range names {
 		if err := n.declareType(name, "definition "+name); err != nil {
-			return nil, err
+			return linked{}, err
 		}
 	}
 	for _, name := range p.Reserved {
 		if err := n.Declare(name, "the generator"); err != nil {
-			return nil, err
+			return linked{}, err
 		}
 	}
 	// The generated validation runtime's names are the generator's, whether
 	// it renders them or the adopter declares them by hand (row S51).
 	for _, name := range RuntimeNames {
 		if err := n.Declare(name, "the validation runtime"); err != nil {
-			return nil, err
+			return linked{}, err
 		}
 	}
 	for _, name := range names {
 		t, err := buildType(schema, n, name, schema.Defs[name], r)
 		if err != nil {
-			return nil, err
+			return linked{}, err
 		}
 		t.Origin = load.Origin{File: in.File, Key: name}
 		if prov != nil {
@@ -409,20 +451,26 @@ func resolve(in Input) (*Model, error) {
 	// names its own table in them (SM02, SM14).
 	if p.Built != nil {
 		if err := p.Built(m); err != nil {
-			return nil, err
+			return linked{}, err
 		}
 	}
 	if err := m.flattenReferencedUnions(); err != nil {
-		return nil, err
+		return linked{}, err
 	}
 	if err := m.checkUnionCycles(); err != nil {
-		return nil, err
+		return linked{}, err
 	}
 	if !p.AcceptIndistinguishableVariants {
 		if err := m.checkUnionSignatures(); err != nil {
-			return nil, err
+			return linked{}, err
 		}
 	}
+	return linked{m: m, r: r, n: n, p: p}, nil
+}
+
+// finish resolves what follows the union graph of m.
+func finish(l linked) (*Model, error) {
+	m, r, n, p := l.m, l.r, l.n, l.p
 	m.dropStructOmitempty()
 	if err := m.resolveAbsolutePaths(r); err != nil {
 		return nil, err

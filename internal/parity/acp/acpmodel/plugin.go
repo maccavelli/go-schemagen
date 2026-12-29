@@ -61,6 +61,8 @@ type Input struct {
 	Schema     *load.Schema
 	Provenance *acpload.Provenance
 	Protocol   *Protocol
+	// MaxRefHops is model.Input.MaxRefHops: zero is the default.
+	MaxRefHops int
 }
 
 // fixedNames are package-level names the generator declares whatever the schema holds.
@@ -76,7 +78,7 @@ func Of(m *model.Model) *Model {
 
 // Build resolves in through the engine with ACP's plug-in.
 func Build(in Input) (*Model, error) {
-	m, err := model.Build(model.Input{Schema: in.Schema, Provenance: in.Provenance.Engine(), File: acpload.StableSchemaFile, Plugin: Plugin(in.Meta, in.Provenance, in.Protocol)})
+	m, err := model.Build(model.Input{Schema: in.Schema, Provenance: in.Provenance.Engine(), File: acpload.StableSchemaFile, Plugin: Plugin(in.Meta, in.Provenance, in.Protocol), MaxRefHops: in.MaxRefHops})
 	if err != nil {
 		return nil, err
 	}

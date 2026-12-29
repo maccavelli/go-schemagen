@@ -2,6 +2,7 @@ package acpload
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,15 +37,16 @@ import (
 // from as they are. Writing the result twice gives the same file.
 func PromoteStable(schemaDir string) ([]string, error) {
 	path := filepath.Join(schemaDir, ManifestFile)
-	b, err := os.ReadFile(path) //nolint:gosec // schemaDir is the generator's explicit input.
+	ctx, in := context.Background(), oneCall(schemaDir)
+	b, _, err := in.file(ctx, ManifestFile, false)
 	if err != nil {
 		return nil, err
 	}
-	m, err := ParseManifest(b)
+	m, _, err := in.Manifest(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("parse %s: %w", ManifestFile, err)
+		return nil, err
 	}
-	stable, err := ReadSchema(schemaDir)
+	stable, err := in.Schema(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +58,9 @@ func PromoteStable(schemaDir string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := ParseManifest(out); err != nil {
+	// The encoder's output for a manifest already decoded and walked: no
+	// second walk (row B14).
+	if _, err := decodeManifest(out); err != nil {
 		return nil, fmt.Errorf("the promoted manifest does not parse: %w", err)
 	}
 	if bytes.Equal(out, b) {
