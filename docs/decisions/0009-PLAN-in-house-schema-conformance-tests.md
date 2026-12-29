@@ -272,7 +272,7 @@ dependency a gate will depend on." and "I do not want to use this suite", which 
 ./... (Recommended)", "Pin today's refusal (Recommended)", "Regressions block, gaps don't (Recommended)"); the MADR
 was accepted, the CN phases rewritten for Go tables, and the 0001 `$ref` pointer added. This PLAN stays `proposed`.
 
-2026-12-29, later: the owner approved this PLAN, quoted: "Approve, start with P4 (Recommended)". Status `accepted`: approved, waiting for 0001 P4 to start. The prerequisite that 0005 EH3 be committed is met (`68aea49`).
+2026-12-29, later: the owner approved this PLAN, quoted: "Approve, start with P4 (Recommended)". Status `accepted`: approved, waiting for 0001 P4 to start. The prerequisite that 0005 EH3 be committed is met (`f96e517`).
 
 ### Deviations
 

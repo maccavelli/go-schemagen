@@ -1,7 +1,7 @@
 # Repository assessment, 2026-12-29: reports against records, records against code, docs against HEAD
 
 Date: 2026-12-29
-Scope: `main` at `2dd0cdd`, 8 commits ahead of `origin/main` (`cf0ed33`). Two changes were uncommitted and are
+Scope: `main` at `e246692`, 8 commits ahead of `origin/main` (`cf0ed33`). Two changes were uncommitted and are
 treated as in flight, not assessed: phase EH3 pass 2 of
 [0005-PLAN-public-engine-fidelity-confinement-and-bounds.md](../decisions/0005-PLAN-public-engine-fidelity-confinement-and-bounds.md)
 and a fix to `internal/mutate/mutate_test.go` for git on the native Windows laptop.
@@ -17,10 +17,10 @@ This report records observations. It decides nothing and approves no implementat
 
 ## Later work (note, 2026-12-29)
 
-Added when this report was committed. The findings below stand as observed at `2dd0cdd`; the following have since
+Added when this report was committed. The findings below stand as observed at `e246692`; the following have since
 been overtaken.
 
-- EH3 is committed (`68aea49`, five passes); the Windows git fix is committed (`5a93252`, record 0003). Plants at that
+- EH3 is committed (`f96e517`, five passes); the Windows git fix is committed (`c35d7a8`, record 0003). Plants at that
   commit: 197.
 - The test-suite pair is written: the external suite was rejected, and record 0009 (an in-house corpus) is accepted and
   its PLAN approved.
@@ -34,7 +34,7 @@ been overtaken.
 
 | # | Finding | Evidence |
 | :--- | :--- | :--- |
-| 1 | 0005 and 0003 are on plan: EH0, EH1 and EH2 are committed (`0b61a3d`, `3b7fdb3`, `a4db428`), FM1 and FM2 are committed (`6d7a4e9`, `cc661a0`); EH3 is in flight | git log; execution records |
+| 1 | 0005 and 0003 are on plan: EH0, EH1 and EH2 are committed (`8e0012f`, `78310a4`, `6e43454`), FM1 and FM2 are committed (`837a14e`, `4490561`); EH3 is in flight | git log; execution records |
 | 2 | 0001's P3 to P7 are not approved for execution ("Approve; run P0-P2"), and P3's entry (go-mcp-lib's `LICENSE`, row S42) has no record in go-mcp-lib | [0001 PLAN](../decisions/0001-PLAN-shared-go-stdlib-schema-generator.md) "Approval (2026-12-22)"; go-mcp-lib has no root `LICENSE` |
 | 3 | go-mcp-lib's `0030-MADR-define-a-canonical-server-identity-and-peer-endpoint-schema.md` waits for `v0.1.0`, the exit of P7; every form it needs is P4 work | 0001 PLAN P7 "`v0.1.0` contents"; 0030 S22 |
 | 4 | 5 report items are neither decided nor dismissed | section "Reports against records" |
@@ -53,20 +53,20 @@ Key: decided (row), planned (phase), built (commit), tested (test, plant).
 | Export-data importer; bounded `FileSet` | 0004 P3 | B11 out of scope; B12 decided | EH5 | no | planned; EH5-01 to EH5-04 |
 | Generated-decoder hot spots | 0004 | 0005 X1, out of scope (S22) | E3 on the 0001 plan | no | n/a |
 | `model.subschemas` allocations, repeated model walks | 0004 | **none** | none | no | n/a |
-| Baselines before engine change | 0004 | 0005 B9 | EH0 | `0b61a3d` | `scripts/test_bench_runs.py` |
-| `false` and `null` fidelity | 0004 H1 | 0005 F1 to F14 | EH1 | `3b7fdb3` | EH1-01 to EH1-22, 22 caught |
+| Baselines before engine change | 0004 | 0005 B9 | EH0 | `8e0012f` | `scripts/test_bench_runs.py` |
+| `false` and `null` fidelity | 0004 H1 | 0005 F1 to F14 | EH1 | `78310a4` | EH1-01 to EH1-22, 22 caught |
 | JSON Schema Test Suite | 0004 H1, 0007 Q2 | ruled 2026-12-29: a new pair alongside P4 | before P4 | not drafted | n/a |
-| Output confinement | 0004 H2 | 0005 C1 to C13 | EH2 | `a4db428` | EH2-01 to EH2-16, 16 caught |
+| Output confinement | 0004 H2 | 0005 C1 to C13 | EH2 | `6e43454` | EH2-01 to EH2-16, 16 caught |
 | Context on public operations; `CommandContext` | 0004 H3 | 0005 B4 to B6, B14, B18, B19 | EH4 | no | planned; EH4-01 to EH4-10 |
 | Load limits | 0004 H3 | 0005 B1, B7, B8, B13, B15, B16; B17 to P4; B2 out of scope | EH3 | in flight | in flight; EH3-01 to EH3-14 |
 | Sealed model | 0004 | 0005 X2, out of scope, own record | none | no | n/a |
-| README drift | 0004, 0007 D1, D2 | 0005 X3 (and `doc.go`, 2026-12-29) | EH6 | half (`docs/README.md`, `cc661a0`) | X3 docs check |
+| README drift | 0004, 0007 D1, D2 | 0005 X3 (and `doc.go`, 2026-12-29) | EH6 | half (`docs/README.md`, `4490561`) | X3 docs check |
 | `testing/synctest` | 0004 | **none** | none | no | n/a |
 | Goroutine-leak profiles | 0004 | **none** | none | no | n/a |
 | Strict decode, default on, exact case | 0006 | 0001 S54 | 0001 P4 step 7 | no | planned `emit.TestStrictDecodeRefusesUnknown`, `TestStrictDecodeExactCase` |
 | Closed shapes the probe skipped; invert F3's case | 0006 | S54 conditions | P4 step 7 | no | planned |
 | Repeated keys in closed objects | 0007 assessment | 0001 S55 | P4 step 7 | no | planned `emit.TestStrictDecodeRefusesDuplicate` |
-| `<bench-host>` names two machines | 0007 Q4 | notes in both PLANs | n/a | `2dd0cdd` | n/a |
+| `<bench-host>` names two machines | 0007 Q4 | notes in both PLANs | n/a | `e246692` | n/a |
 | Records tooling: line citations, index status | 0007 Q6, D5, D6 | **none** | none | no | n/a |
 | `internal/util`: no test, no mutation coverage | 0007 F4 | **none** | none | no | none |
 | `testdata/bench/` never created | 0007 F5 | deviation, moved to P7 | P7 step 1 | no | `bench_gate.py` |
@@ -86,10 +86,10 @@ fix pass 2).
 | 0001 P2 | final parity 0 FAIL (2026-12-27); `0efa4f0`, `d3b21cc`, `cf0ed33`; no closing entry | 3 + 2 review fix + closures | P2 46 |
 | 0001 P3 to P7 | not started, not approved | 0 | none |
 | 0002 | implemented (`5f91c74`) | 1 | scratch only |
-| 0003 FM0, FM1 | done (`83794ea`, `6d7a4e9`) | 1, 3 | FM1 51 |
-| 0003 FM2 | `cc661a0`; equivalence passed on 1,777 of 3,017 sites by ruling; steps 7 and 9 wait for dotfiles' host-lock record | 6 | FM2 18 |
+| 0003 FM0, FM1 | done (`83794ea`, `837a14e`) | 1, 3 | FM1 51 |
+| 0003 FM2 | `4490561`; equivalence passed on 1,777 of 3,017 sites by ruling; steps 7 and 9 wait for dotfiles' host-lock record | 6 | FM2 18 |
 | 0003 FM3, FM4 | approved, not started | 0 | none |
-| 0005 EH0, EH1, EH2 | `0b61a3d`, `3b7fdb3`, `a4db428` | 2, 4, 4 | EH0 1, EH1 22, EH2 16 |
+| 0005 EH0, EH1, EH2 | `8e0012f`, `78310a4`, `6e43454` | 2, 4, 4 | EH0 1, EH1 22, EH2 16 |
 | 0005 EH3 | pass 1 stopped on two cases, ruled; pass 2 in flight | 1 + | EH3 14 (uncommitted) |
 | 0005 EH4 to EH6 | not started | 0 | none |
 
@@ -114,7 +114,7 @@ correct. acp-go-sdk2 parity last held at EH2 pass 4 ("920 files compared, identi
 | I2 | `docs/README.md`, 0001 PLAN row | P2 final parity only | the 2026-12-28 and 2026-12-29 amendments; P3 to P7 not approved |
 | I3 | `docs/README.md`, 0003 PLAN row | FM2 committed | FM2 steps 7 and 9 wait; FM3, FM4 not started |
 | I4 | `docs/README.md`, 0005 MADR row | rulings of 2026-12-28 | rows C12 and C13 |
-| I5 | `docs/README.md`, 0005 PLAN row | "EH2 to EH6 wait" | EH2 complete (`a4db428`); EH3 started |
+| I5 | `docs/README.md`, 0005 PLAN row | "EH2 to EH6 wait" | EH2 complete (`6e43454`); EH3 started |
 | I6 | `docs/README.md`, 0007 row | "none ruled" | four items ruled 2026-12-29 |
 | A1 | `docs/architecture.md` 90 | C13 refuses `_gen.go` and `_gen_test.go` segments | any segment ending in `.go`, ASCII case-folded, since EH2 pass 4 |
 | A2 | `docs/architecture.md` 236-238 | "Linux runs the rest" | `test-scripts` runs on every OS (`ci.yml`, "script tests") |

@@ -1,7 +1,7 @@
 # Ecosystem and standards assessment: Go stdlib JSON Schema engines
 
 Date: 2026-12-28
-HEAD: `3b7fdb3` on `main` (6 commits ahead of `origin/main`). Working tree also holds an uncommitted
+HEAD: `78310a4` on `main` (6 commits ahead of `origin/main`). Working tree also holds an uncommitted
 `0005-PLAN` edit (+125 lines: EH2 pass 1, OPEN-1 and OPEN-2) and this report.
 Scope: this repository, plus read-only re-verification of five sibling checkouts under `~/gitrepos/`
 (`codex`, `goose`, `opencode`, `kilocode`, `pi`) and published sources on JSON Schema tooling.
@@ -43,7 +43,7 @@ This revision retracts these:
 | C9 | B12 should be "decided explicitly rather than by default" | **Already decided.** See C1 |
 | C10 | Recommend fused decode+validate as unprototyped in every sibling | **Unproven.** Not searched this revision |
 
-## 1. Repository facts at `3b7fdb3`
+## 1. Repository facts at `78310a4`
 
 ### 1.1 Module and packages
 
@@ -51,7 +51,7 @@ This revision retracts these:
 | :--- | :--- |
 | Module path `github.com/maccavelli/go-schemagen`, `go 1.27.5`, no `require` / `replace` / `toolchain` | `go.mod` lines 1–3 |
 | 12 packages | `go list ./...` this revision: root, `emit`, `enginetest`, `internal/mutate`, `internal/parity/acp/{acpemit,acpload,acpmodel}`, `internal/parity/cmd/paritygen`, `internal/util`, `load`, `model`, `output` |
-| 192 `.go` files; 364 files under `internal/parity/` | `find` this revision. 0004's "169 Go files" was at `cf0ed33`/`6d7a4e9`, not HEAD |
+| 192 `.go` files; 364 files under `internal/parity/` | `find` this revision. 0004's "169 Go files" was at `cf0ed33`/`837a14e`, not HEAD |
 | Root package has no engine code; `doc.go` still lists packages that do not exist | `doc.go:9-11` names `codec`, `reflector`, `toolschema`, `cli`. None of those directories exist. `load`, `model`, `emit`, `output` do |
 | No adopter-facing `cmd/`. The only command is test-only `internal/parity/cmd/paritygen` | `ls cmd` empty; `ls internal/parity/cmd` → `paritygen` |
 | Stdlib `reflect` in engine code is load-time only (`exactKeys`, `declaredKeys`), not a Go→schema reflector | `load/load.go:14,164,244,255,430`. Other `reflect.` hits are `internal/parity/acp/testdata/sdk/deepcopy.go` (pinned adopter copy) |
@@ -65,7 +65,7 @@ This revision retracts these:
 | Package | What it is at HEAD | Entry evidence |
 | :--- | :--- | :--- |
 | `load` | Draft-2020-12 `Definition` / `ParseSchema`. Boolean schemas. Presence of `const`/`default` including null. Duplicate-key walk. Case-exact keys. Extension registry | `load/load.go:129-159` `UnmarshalJSON`; `:416-449` `ParseSchema` |
-| `model` | IR, `Plugin` seam, fidelity refusals (EH1) | `docs/architecture.md` "Boolean schemas and null"; EH1 committed as `3b7fdb3` |
+| `model` | IR, `Plugin` seam, fidelity refusals (EH1) | `docs/architecture.md` "Boolean schemas and null"; EH1 committed as `78310a4` |
 | `emit` | `go/ast` print then `format.Source` | `emit/file.go:291-310` |
 | `output` | `go/types` check then staged write. Process-global source importer | `output/check.go:390-418` `sharedImporter` |
 | `enginetest` | txtar / in-process type-check support | architecture.md engine table |
@@ -80,7 +80,7 @@ doc.go:9-11    "This package holds no code. The engine packages (load, model, co
                reflector, toolschema and cli) arrive in later phases"
 ```
 
-0005-MADR X3 decided to correct the README.md sentence in EH6 (the docs/README.md one was corrected in cc661a0). X3 did not name doc.go
+0005-MADR X3 decided to correct the README.md sentence in EH6 (the docs/README.md one was corrected in 4490561). X3 did not name doc.go
 (a ruling of 2026-12-29 added it to X3 and EH6 step 1). They are still false at HEAD.
 That is documentation drift, not an open design choice.
 
@@ -139,12 +139,12 @@ is the single-oracle risk. It is not a measurement.
 directories or scripts exist (`codec`, `reflector`, `toolschema`, `cli`, `bench/`, `scripts/bench_gate.py`,
 `testdata/bench/`).
 
-0005-PLAN phase map (committed text): EH0 baseline, EH1 fidelity (done, `3b7fdb3`), EH2 paths, EH3
+0005-PLAN phase map (committed text): EH0 baseline, EH1 fidelity (done, `78310a4`), EH2 paths, EH3
 load bounds (B9), EH4 context, EH5 importer (B12), EH6 docs (X3). EH2–EH6 wait.
 
 ## 2. Recorded numbers (quoted, arithmetic checked)
 
-### 2.1 Report 0004 (Linux, engine at `cf0ed33` / `6d7a4e9`)
+### 2.1 Report 0004 (Linux, engine at `cf0ed33` / `837a14e`)
 
 Quoted from 0004 "Measured baseline":
 
@@ -195,8 +195,8 @@ must either accept 0006 as historical testimony or require a committed reproduct
 | :--- | :--- | :--- |
 | D1 | Root README denies the engine | `README.md:6-7`. X3 decided the fix; EH6 has not landed |
 | D2 | `doc.go` names four packages that do not exist and omits that `load`/`model`/`emit`/`output` already do | `doc.go:9-11` |
-| D3 | `docs/README.md` 0003 PLAN row: "FM2 pass 4 … built, uncommitted" | That commit is `cc661a0` (`feat(mutate): add stage-0 build…`). The status column is stale |
-| D4 | `docs/README.md` 0005 PLAN row: "EH0 closed (closure commit 0b61a3d …)" | `0b61a3d` carries EH0's closure items (bench_runs.py `:.12g` at line 150 and its test, `M`, EH0-01, the README rows). The PLAN has no closure entry with the hash (step 10.4), lines 13 and 15 to 16 still say not closed, and the commit also carried 0001 S54, against step 10's "only EH0/0005" scope. *(Corrected 2026-12-29; the closure entry is now in the 0005 PLAN.)* |
+| D3 | `docs/README.md` 0003 PLAN row: "FM2 pass 4 … built, uncommitted" | That commit is `4490561` (`feat(mutate): add stage-0 build…`). The status column is stale |
+| D4 | `docs/README.md` 0005 PLAN row: "EH0 closed (closure commit 8e0012f …)" | `8e0012f` carries EH0's closure items (bench_runs.py `:.12g` at line 150 and its test, `M`, EH0-01, the README rows). The PLAN has no closure entry with the hash (step 10.4), lines 13 and 15 to 16 still say not closed, and the commit also carried 0001 S54, against step 10's "only EH0/0005" scope. *(Corrected 2026-12-29; the closure entry is now in the 0005 PLAN.)* |
 | D5 | 0001-MADR and 0001-PLAN cite each other by line number | 0005-PLAN Grounding Reference cites "S11 (line 558)" etc. `grep -c 'line [0-9]'` this revision: 0005-PLAN 66, 0005-MADR 29, 0001-MADR 18, 0001-PLAN 16. Those numbers move on every amendment |
 | D6 | 0001-MADR 786 lines; 0001-PLAN 2389; 0005-MADR 336; 0005-PLAN 1733 (includes the uncommitted +125) | `wc -l` this revision |
 | D7 | 0004 "Documentation drift" claims `docs/architecture.md` still says `docs/reports/` is not created | architecture.md tree now: "numbered observations (created with the first report)". 0004 is stale on that bullet |

@@ -2,7 +2,7 @@
 
 Date: 2026-12-27  
 Follow-up issue: [#1](https://github.com/maccavelli/go-schemagen/issues/1)  
-Scope: committed engine at `cf0ed33`, with the then-uncommitted FM1 tree; current `HEAD` `6d7a4e9` adds FM1 mutation tooling only.  
+Scope: committed engine at `cf0ed33`, with the then-uncommitted FM1 tree; current `HEAD` `837a14e` adds FM1 mutation tooling only.  
 Method: source review, existing benchmarks, CPU and allocation profiles, Go 1.27.5 tooling checks, and comparison with open-source Go schema tooling.
 
 This report records observations and recommendations. It decides nothing and approves no implementation.
@@ -11,7 +11,7 @@ This report records observations and recommendations. It decides nothing and app
 
 The committed repository is real and green, but it is not yet "absolute fastest" or release-hardened.
 
-- `main` was level with `origin/main` at `cf0ed33` when the assessment began. FM1 was subsequently committed as `6d7a4e9`.
+- `main` was level with `origin/main` at `cf0ed33` when the assessment began. FM1 was subsequently committed as `837a14e`.
 - P2 is complete: ACP regeneration is byte-identical and mutation parity finished with `0 FAIL`.
 - P3 to P7 are not built: there is no journaled publish, reflector, tool-schema profile, or benchmark gate.
 - The assessment baseline contained 484 tracked files, 169 Go files, and 12 module packages; the module remains standard-library-only.
@@ -42,7 +42,7 @@ The committed repository is real and green, but it is not yet "absolute fastest"
 ### Documentation drift
 
 - `README.md:6-7` still says the repository contains no engine code.
-- `docs/README.md:9-10` says the same. *(No longer true from `cc661a0`: FM2's commit corrected it; 0005 MADR X3.)*
+- `docs/README.md:9-10` says the same. *(No longer true from `4490561`: FM2's commit corrected it; 0005 MADR X3.)*
 - `docs/architecture.md` is current, but its tree still describes `docs/reports/` as not yet created. *(No longer true: the tree now says reports/ is "created with the first report"; 0007 D7.)*
 
 ## Measured baseline

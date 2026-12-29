@@ -1,7 +1,7 @@
 # Strict decode of closed objects: should it be on by default, everywhere?
 
 Date: 2026-12-28
-Scope: go-schemagen `main` at `0b61a3d`; acp-go-sdk2 at `v1.40.0` (`477832c`) and at the parity commit `10a8056`; go-mcp-lib at
+Scope: go-schemagen `main` at `8e0012f`; acp-go-sdk2 at `v1.40.0` (`477832c`) and at the parity commit `10a8056`; go-mcp-lib at
 `707a8fc`; gobble-cli at `6b85604`; the schemas of go-llmprovider-sdk and mcp-server-magictools as checked out on this macOS machine.
 Question: row S54 of [0001-MADR-shared-go-stdlib-schema-generator.md](../decisions/0001-MADR-shared-go-stdlib-schema-generator.md).
 Should a generated decoder refuse an unknown member of an object whose schema says `additionalProperties: false`, by default and for
@@ -61,7 +61,7 @@ The walk script (scratch only) lists every `additionalProperties` and `unevaluat
 
 ### The probe
 
-The probe is a throwaway strict-decode emit, built in a scratch clone of go-schemagen at `0b61a3d` by an edit script with an exact
+The probe is a throwaway strict-decode emit, built in a scratch clone of go-schemagen at `8e0012f` by an edit script with an exact
 anchor for each edit. No live repository was changed.
 
 - **Model.** A `Closed` flag goes on a definition's `Type`, a nested inline object's `Struct` and an inline variant's `Inline`. It is

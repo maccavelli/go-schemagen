@@ -660,20 +660,20 @@ test and a plant; plants FM1-01 to FM1-51 caught. Nothing staged or committed. T
 
 ### FM2, pass 1 (2026-12-27)
 
-Built on main at 6d7a4e9 (FM1, committed), uncommitted. The owner approved FM1 to FM4 and fast-tracked this
+Built on main at 837a14e (FM1, committed), uncommitted. The owner approved FM1 to FM4 and fast-tracked this
 repository on 2026-12-27. The pass gates on this macOS machine (`run-heavy`), with the plants on the Linux machine
 (`run-on-host --need linux --no-wsl`), one heavy run per host at a time.
 
-**Step 1, re-ground.** At 6d7a4e9: `internal/mutate/sites.go` lines 26 to 34 still hold the seven operator constants
+**Step 1, re-ground.** At 837a14e: `internal/mutate/sites.go` lines 26 to 34 still hold the seven operator constants
 (F06). F09's citation of `classify`, `exec.go` lines 133 to 141, has moved with FM1: `classify` is lines 284 to 325
-at 6d7a4e9 (the precedence switch, build failure or no failed test first, then timeout, then killed, lines 316 to
+at 837a14e (the precedence switch, build failure or no failed test first, then timeout, then killed, lines 316 to
 324), and its content is unchanged; F09's outcome stands. `main.go`'s `-select` refused `closure` until this phase,
 as FM1 recorded. No drift changes a row.
 
-**Red.** The Go tests were written against the new seams: with them over 6d7a4e9's runner in a scratch copy (`git
+**Red.** The Go tests were written against the new seams: with them over 837a14e's runner in a scratch copy (`git
 archive HEAD`), `go test -run '^TestStagedRun$' ./internal/mutate` failed to build (`cfg.plan undefined`, `undefined:
 computePlan`, `cfg.deadline undefined`, `undefined: scaledTimeout`, `small.stageTimeout undefined`, ...). The new
-`test_mutate_equiv.py` over 6d7a4e9's scripts: 9 tests, 9 failures (no script).
+`test_mutate_equiv.py` over 837a14e's scripts: 9 tests, 9 failures (no script).
 
 **Built, row by row, each with its test:**
 
@@ -766,7 +766,7 @@ FM2-12 are caught. Nothing staged or committed.
 ### FM2, pass 2 (2026-12-27)
 
 Opened by the owner's ruling on pass 1's stop at step 8, verbatim: "One-way check vs d3b21cc (Recommended)". Uncommitted,
-on main at 6d7a4e9; no staging, no commit.
+on main at 837a14e; no staging, no commit.
 
 **Records.** F42 carries a dated amendment (the two-file tree difference, the one-way rule, the owner quoted) and step 8
 carries the same note. `scripts/mutate_equiv.py` needed no new mode: it already fails on every lost reference kill and
@@ -1027,7 +1027,7 @@ Opened by the owner's ruling on the code review of passes 4 and 5, verbatim: "Pa
 
 ### Status of FM2 to FM4 (entry added 2026-12-29)
 
-FM2 is built and committed (`cc661a0`, passes 4 to 6; later test fix `5a93252`). Its equivalence step passed on the
+FM2 is built and committed (`4490561`, passes 4 to 6; later test fix `c35d7a8`). Its equivalence step passed on the
 covered 1,777 of 3,017 sites by the owner's ruling (pass 3); 1,240 stay unchecked. The sharded evidence run and the
 measurement that depends on it wait for dotfiles `0056-MADR-host-lock-for-detached-heavy-jobs.md` (row F46). FM3 and
 FM4 are approved and not started.

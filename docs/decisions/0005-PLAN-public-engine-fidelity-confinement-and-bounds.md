@@ -10,9 +10,9 @@ Associated MADR: [0005-MADR-public-engine-fidelity-confinement-and-bounds.md](00
 ~~This PLAN is proposed. It approves no implementation until the owner approves it; then `proceed`, `execute the plan`
 or `do phase EHn`.~~ *(Approved 2026-12-28. The owner approved this PLAN on 2026-12-28: "Approve; start after FM2
 lands (Recommended)", then "approved to start go-schemagen 0005 plan whenever possible". Phase EH0 ran on that word
-in pass 1, 2026-12-28, and left its own artifacts uncommitted and its exit incomplete; it is not closed.)* *(Closed 2026-12-28 by `0b61a3d`; see "EH0 closed" in the Execution Record.)*
+in pass 1, 2026-12-28, and left its own artifacts uncommitted and its exit incomplete; it is not closed.)* *(Closed 2026-12-28 by `8e0012f`; see "EH0 closed" in the Execution Record.)*
 
-*(Re-grounded 2026-12-28 at `cc661a0`: FM2 is committed as `cc661a0`, passes 4 to 6; the prerequisite below is met, and EH1 still waits for the EH0 closure commit.)* *(Status and review note, 2026-12-28: as of the pre-EH1 review, FM2 pass 4 is still uncommitted and EH0's closure
+*(Re-grounded 2026-12-28 at `4490561`: FM2 is committed as `4490561`, passes 4 to 6; the prerequisite below is met, and EH1 still waits for the EH0 closure commit.)* *(Status and review note, 2026-12-28: as of the pre-EH1 review, FM2 pass 4 is still uncommitted and EH0's closure
 commit has not landed. Phases EH1 to EH6 start only after both the FM2 pass 4 commit and the standalone EH0 closure
 commit; see "Prerequisites" and EH0 step 10. Pre-EH1 review amendment, 2026-12-28: aligned EH3's loader and ACP
 run-input design with B8, B9 and B14 so direct `ParseManifest`/`parseMeta` duplicate checks survive and physical
@@ -41,9 +41,9 @@ to `EH6` (engine hardening), chosen so they collide with neither the 0001 PLAN's
   (lines 154 to 175, G-test to G-bench), whose names this PLAN reuses, and its S21 and S43 rows (lines 212 and 234).
 - [0003-PLAN-fast-mutation-runs.md](0003-PLAN-fast-mutation-runs.md): the phases that share files with this PLAN (see
   "Interactions").
-- Tree: `HEAD` `dfdfcf2`. *(Re-grounded 2026-12-28 at `cc661a0`: `git diff --quiet dfdfcf2 cc661a0 --` over the engine, ACP plug-in, stub, build files, root `README.md` and both 0001 records exits 0, so every engine citation stands as EH0 read it.)* Between the MADR's baseline `6d7a4e9` and `dfdfcf2` only three documentation files changed
-  (`git diff --stat 6d7a4e9 dfdfcf2`: `docs/README.md`, the MADR, the report), so every engine line the MADR cites
-  stands at `dfdfcf2` as the MADR read it. Checked while drafting on 2026-12-28; EH0 checks again at its own `HEAD`.
+- Tree: `HEAD` `8b7c6b8`. *(Re-grounded 2026-12-28 at `4490561`: `git diff --quiet 8b7c6b8 4490561 --` over the engine, ACP plug-in, stub, build files, root `README.md` and both 0001 records exits 0, so every engine citation stands as EH0 read it.)* Between the MADR's baseline `837a14e` and `8b7c6b8` only three documentation files changed
+  (`git diff --stat 837a14e 8b7c6b8`: `docs/README.md`, the MADR, the report), so every engine line the MADR cites
+  stands at `8b7c6b8` as the MADR read it. Checked while drafting on 2026-12-28; EH0 checks again at its own `HEAD`.
 - Facts found while drafting, which EH0 confirms and the phases named below act on:
   - The stub `go` at `testdata/stubgo/main.go` answers only `go env GOVERSION` and a `noop` mode; it records no call
     and starts no helper (lines 1 to 12 and 33 to 39). Rows C4, C10 and B5 assume a stub that records its calls and
@@ -59,7 +59,7 @@ to `EH6` (engine hardening), chosen so they collide with neither the 0001 PLAN's
 ## Prerequisites
 
 - The MADR is `accepted` (done). The owner approves this PLAN.
-- Record 0003's FM2 pass 4 is committed *(met 2026-12-28: `cc661a0`, FM2 passes 4 to 6)* (at the 2026-12-28 pre-EH1 review it is still uncommitted in `internal/mutate/*`,
+- Record 0003's FM2 pass 4 is committed *(met 2026-12-28: `4490561`, FM2 passes 4 to 6)* (at the 2026-12-28 pre-EH1 review it is still uncommitted in `internal/mutate/*`,
   `scripts/mutate_*`, `testdata/plants.json`, `docs/README.md`, `docs/architecture.md` and the 0003 records). Until then
   another agent edits shared files in this tree.
 - **EH0 closure is complete and committed** (`EH0` marked closed in "Execution Record" with its commit hash). Closing
@@ -158,7 +158,7 @@ The pre-push run repeats checks 1 and 2 on macOS, Linux and native Windows (G-3o
 | 4 | EH3 bounds | B1, B7, B8, B9, B13, B15, B16, F14's load half, B14's loader half | Changes `load`'s acquisition and walk and the ACP plug-in's reads; after EH1 because both edit `load/load.go` (EH1 `splitNode`, EH3 `DuplicateKey` and `ParseSchema`) and both are serial |
 | 5 | EH4 context | B4, B5, B6, B14's `RenderFile` half, B18, B19's model half | Every public signature and every call site changes; after EH2 and EH3 so each checkpoint is placed once, in the rooted `Write` (B6) and the capped walk and loader (B4), rather than placed and moved |
 | 6 | EH5 importer | B12, B19's `Check` half | Needs `Check`'s context and the pause hook; its E1 comparison is against EH0's baseline on the final engine, so it lands last of the code |
-| 7 | EH6 documents and close | X3 | Corrects the false sentences once the engine's contracts are final; ~~`docs/README.md` and `docs/architecture.md` are 0003's files until FM2 pass 4 lands~~ FM2 landed at `cc661a0`; FM4 still edits both files and the 0001 records, so it runs after 0005 or with a re-ground of 0005's 0001 citations *(2026-12-28)* |
+| 7 | EH6 documents and close | X3 | Corrects the false sentences once the engine's contracts are final; ~~`docs/README.md` and `docs/architecture.md` are 0003's files until FM2 pass 4 lands~~ FM2 landed at `4490561`; FM4 still edits both files and the 0001 records, so it runs after 0005 or with a re-ground of 0005's 0001 citations *(2026-12-28)* |
 
 EH1 and EH2 touch disjoint source files and could run in two worktrees, but both append to `testdata/plants.json`
 and both write `docs/architecture.md`; the PLAN runs them in order. Each phase is one commit after its gates pass.
@@ -432,7 +432,7 @@ builder who adds one adds it to race50 and says so.
        unchanged engine, treat the host as noisy and re-measure under S43 (one rerun, then stop for the owner)
        rather than adopting a slower baseline that would loosen EH5's budget.
     2. Re-read `git status --short` and `git diff --cached --stat` after staging to prove no FM2 file is staged.
-       Stage only: the 0001 MADR and PLAN (~~re-anchoring the five pointers on their post-FM2 line text~~ (FM2's commit `cc661a0` did not touch either 0001 file, so the five pointers stay where EH0 put them, 0001 MADR lines 169, 174 and 568 and 0001 PLAN lines 212 and 234, with no re-anchoring; 2026-12-28), with the B3 pointer
+       Stage only: the 0001 MADR and PLAN (~~re-anchoring the five pointers on their post-FM2 line text~~ (FM2's commit `4490561` did not touch either 0001 file, so the five pointers stay where EH0 put them, 0001 MADR lines 169, 174 and 568 and 0001 PLAN lines 212 and 234, with no re-anchoring; 2026-12-28), with the B3 pointer
        reading P4), this MADR and this PLAN, `scripts/bench_runs.py`, `scripts/test_bench_runs.py`, `testdata/plants.json`
        (re-read after FM2's commit; merge EH0-01 without deleting or altering FM2's entries, and run the `plants.py`
        unit tests directly so EH0-01's format is checked without running FM2's plants), and `docs/README.md` (re-read
@@ -771,7 +771,7 @@ race50 green on the phase host; the four parity checks pass.
      Change `checkPackage` to take `fset *token.FileSet` (replacing line 343's `sharedImporter().fset`, including
      passing `fset` to `report`) and add `fset *token.FileSet` to `moduleImporter` (replacing line 287's
      `sharedImporter().fset`). Change `moduleImporter.next` (`output/check.go` line 258) and `servingImporter.next`
-     (line 326; *corrected 2026-12-28 at `cc661a0`, was 325*) from `*lockedImporter` to `types.ImporterFrom` so both accept `*importerSet`.
+     (line 326; *corrected 2026-12-28 at `4490561`, was 325*) from `*lockedImporter` to `types.ImporterFrom` so both accept `*importerSet`.
    - **Router (`importerSet`) and type identity.** Implement `Import(path string)` (delegates to
      `ImportFrom(path, ".", 0)`) and `ImportFrom(path, dir string, mode types.ImportMode)` on `*importerSet`.
      `ImportFrom` holds `s.gen` fixed from pass start and calls `s.gen.imp.ImportFrom` for GOROOT packages — never
@@ -875,7 +875,7 @@ a `CHANGELOG.md` entry.
 
 **Steps:**
 
-1. X3: correct the root `README.md` (lines 6 to 7 at `dfdfcf2`) and whatever "no engine code" or "no report exists"
+1. X3: correct the root `README.md` (lines 6 to 7 at `8b7c6b8`) and whatever "no engine code" or "no report exists"
    sentence remains in `docs/README.md` after 0003's commits. *(Note, 2026-12-29, owner: "Add it to X3 and EH6
    (Recommended)": the root `doc.go` lines 9 to 11 still say the engine does not exist and name `codec`, `reflector`,
    `toolschema` and `cli`, none of which exist; they are corrected here too, and step 2's check reads that file as well.
@@ -922,7 +922,7 @@ when a decision or fact changes) before any further pass. Each pass is a fresh a
 
 ## Interactions
 
-**Record 0003, FM2 pass 4 (uncommitted at the 2026-12-28 pre-EH1 review; committed as `cc661a0` the same day).** Its files:
+**Record 0003, FM2 pass 4 (uncommitted at the 2026-12-28 pre-EH1 review; committed as `4490561` the same day).** Its files:
 `internal/mutate/*`, `scripts/mutate_*`, the 0003 records, `docs/README.md`, `docs/architecture.md`, and
 `testdata/plants.json` (all modified or untracked in `git status` at this review). No 0005 source or test file is in
 `internal/mutate` or `scripts/mutate_*`. The overlaps are four shared files: `testdata/plants.json` (every phase EH0
@@ -930,7 +930,7 @@ to EH5 adds its plants), `docs/README.md` and `docs/architecture.md` (EH0, the d
 and PLAN (EH0's pointers; FM4 amends row S48 and the G-mutate gate row). Sequencing: EH0's closure commit (step 10)
 runs only after FM2 pass 4 is committed and touches only EH0's listed files, staged by explicit path; no phase EH1
 to EH6 runs until that EH0 closure commit exists. After that one agent works in the tree at a time, and FM3 and FM4
-interleave with 0005's phases commit by commit, never concurrently. *(Re-grounded 2026-12-28 at `cc661a0`; order ruled the same day, superseding the interleaving above: EH0 closes first, then EH1 to EH6 proceed. 0003 FM3 may run alongside them, since it shares only `testdata/plants.json`, which both append to. 0003 FM4 runs after 0005, or with a re-ground of 0005's 0001 citations, because it edits the 0001 MADR and PLAN, `docs/README.md` and `docs/architecture.md` and so shifts lines this pair cites; if FM4 inserts lines above a line this pair cites, the next phase re-anchors on the row ID (S11, S21, S43, ...) before editing. The 0001 amendment of 2026-12-28 (row S54, P4 step 7, the "v0.1.0 contents" paragraph) inserts lines only below the cited 0001 PLAN lines 212, 234 and 530 to 546 and the cited 0001 MADR lines up to 597.)*
+interleave with 0005's phases commit by commit, never concurrently. *(Re-grounded 2026-12-28 at `4490561`; order ruled the same day, superseding the interleaving above: EH0 closes first, then EH1 to EH6 proceed. 0003 FM3 may run alongside them, since it shares only `testdata/plants.json`, which both append to. 0003 FM4 runs after 0005, or with a re-ground of 0005's 0001 citations, because it edits the 0001 MADR and PLAN, `docs/README.md` and `docs/architecture.md` and so shifts lines this pair cites; if FM4 inserts lines above a line this pair cites, the next phase re-anchors on the row ID (S11, S21, S43, ...) before editing. The 0001 amendment of 2026-12-28 (row S54, P4 step 7, the "v0.1.0 contents" paragraph) inserts lines only below the cited 0001 PLAN lines 212, 234 and 530 to 546 and the cited 0001 MADR lines up to 597.)*
 
 **Record 0003, FM2's evidence and FM3's tools.** FM2's evidence run uses a scratch snapshot of `d3b21cc`, so
 0005's engine edits do not move it. G-mutate runs from P3 on cover the engine as 0005 leaves it; their site count
@@ -991,7 +991,7 @@ The pointers into the 0001 records landed. This PLAN's status is `implemented` o
 ## Execution Record
 
 Phase EH0 ran pass 1 but is **not closed** (its exit items are listed in EH0 step 10 and the review entry at the end
-of this section). ~~EH1 to EH6 have not run.~~ *(2026-12-28: EH1 pass 1 ran, see its entry at the end of this section; ~~EH2 to EH6 have not run.~~)* *(2026-12-29: EH0 closed (`0b61a3d`); EH1 (`3b7fdb3`), EH2 (`a4db428`) and EH3 (`68aea49`) are committed; EH4 to EH6 have not run.)* Each pass is recorded here as `### EHn, pass k (date)`: the tree it
+of this section). ~~EH1 to EH6 have not run.~~ *(2026-12-28: EH1 pass 1 ran, see its entry at the end of this section; ~~EH2 to EH6 have not run.~~)* *(2026-12-29: EH0 closed (`8e0012f`); EH1 (`78310a4`), EH2 (`6e43454`) and EH3 (`f96e517`) are committed; EH4 to EH6 have not run.)* Each pass is recorded here as `### EHn, pass k (date)`: the tree it
 built on, the phase host by kind, the commands and their exit codes, the failing-first evidence, the plants output,
 the parity evidence, and a dated entry for every deviation.
 
@@ -1001,7 +1001,7 @@ the parity evidence, and a dated entry for every deviation.
 go-schemagen 0005 plan whenever possible". The coordinator ran EH0 only, because EH1 to EH6 write files FM2 pass 4
 shares.
 
-**Tree and host.** `HEAD` `dfdfcf2`. The work tree held FM2 pass 4's uncommitted edits (`internal/mutate/*`,
+**Tree and host.** `HEAD` `8b7c6b8`. The work tree held FM2 pass 4's uncommitted edits (`internal/mutate/*`,
 `scripts/mutate_*`, `scripts/test_mutate_equiv.py`, `testdata/plants.json`, `docs/README.md`, `docs/architecture.md`,
 the 0003 records); this pass edited none of them. `git status` showed no change under `load`, `model`, `emit`,
 `output`, `enginetest`, `internal/parity` or `testdata/stubgo`, so every engine line below is read from the tree
@@ -1009,7 +1009,7 @@ as committed. Phase host and benchmark host, the same machine: this macOS machin
 logical CPUs (`GOMAXPROCS` suffix `-10`), Go 1.27.5 (`go version` under `GOTOOLCHAIN=local`), every heavy command
 through `run-heavy`.
 
-**Step 1, citations re-read at `dfdfcf2`: no drift that changes a row's premise.** Every range in step 1's list was
+**Step 1, citations re-read at `8b7c6b8`: no drift that changes a row's premise.** Every range in step 1's list was
 printed and read; every line the MADR names holds the code it describes. Details that are not drift but are worth
 knowing, none of which moves a row:
 
@@ -1095,7 +1095,7 @@ knowing, none of which moves a row:
    `exec.CommandContext` panics on one (`exec.go` 497). A method call on a nil interface value panics, which is B18's
    reason to return an error first.
 
-**Step 3, call sites at `dfdfcf2` (each changes in EH4), counted by file, outside `internal/mutate`.**
+**Step 3, call sites at `8b7c6b8` (each changes in EH4), counted by file, outside `internal/mutate`.**
 `load.ParseSchema`: definition `load/load.go` 386; callers `acpload/meta.go` 68 and 102 and tests in `load`,
 `model`, `emit`, `acpload` and `acpmodel`. `model.Build`: `acpmodel/plugin.go` 79; `paritygen/main.go` 92 and 202
 (through `acpmodel.Build`); tests in `model` (13 files, 61 call sites of `Build(Input`), `emit` (`plugin_test.go`,
@@ -1155,7 +1155,7 @@ log: its E1 warm set failed to parse, E1 cold's first set had a 23.5% spread and
 re-run once and then 4.4% and 2.4%, at host load (1 minute) 9 to 15. Those are noisy sets rerun by the S43 rule; the final
 table is the later complete run, in which no set needed a rerun.
 
-**Step 7, B12's sizing probe, on the benchmark host, in a scratch clone of `dfdfcf2` (never the tree).** The clone
+**Step 7, B12's sizing probe, on the benchmark host, in a scratch clone of `8b7c6b8` (never the tree).** The clone
 added `output.SharedBase()`, an exported read of the shared `FileSet.Base()`, and logged it after every iteration of
 `BenchmarkRegenerateACP`, then ran `-count=11` in one process under `run-heavy` (13.7 s, exit 0). Observed: 31
 iterations in the set (1, then 3 for each of the 10 later runs), `Base()` 9,263,988 after the first and 2,812,968
@@ -1199,7 +1199,7 @@ entry and `make plants PHASE=EH0`, the `docs/README.md` rows, and `make pre-add-
 
 ### EH0, pass 2 (2026-12-28)
 
-**Tree.** `HEAD` `cc661a0` (FM2 committed). This pass edited `testdata/plants.json`, `docs/README.md` and this
+**Tree.** `HEAD` `4490561` (FM2 committed). This pass edited `testdata/plants.json`, `docs/README.md` and this
 PLAN only.
 
 **Closes pass 1's three deviations.**
@@ -1230,13 +1230,13 @@ with the closure commit; EH1 does not start before it. *(Recorded 2026-12-28, re
 1. `%.12g` precision: `scripts/bench_runs.py` line 150 now prints median, min and max with `:.12g`. New test `test_median_min_max_print_full_precision` (median 396850123.5, max 396850125.5) failed first under `:g` (`ns/op median=3.9685e+08 min=3.9685e+08 max=3.9685e+08`, exit 1, 1 failure in 14 tests) and passes after: `python3 -B -m unittest discover -s scripts -p test_bench_runs.py` exit 0, 14 tests OK.
 2. Re-recorded `M`: E1 warm (`BenchmarkRegenerateACP`, `scripts/bench_runs.py --mode warm --package internal/parity/cmd/paritygen`) through `run-heavy` on this macOS machine, alone in the queue (waited 0 s, 14 s run, exit 0), engine unchanged, one run, no rerun. **`M` = 401901771 ns/op (401.901771 ms)**, inside the S43 band 357.165 ms to 436.535 ms; min 394465430, max 430093097, spread 8.9% (at most 10%), 31 iterations in the set (at most 46); B/op median 239147613, allocs/op median 3319068.5. Host load averages (1, 5, 15 minutes) before: 7.11, 5.88, 6.76; after: 8.50, 6.27, 6.89. EH5's E1 bound is `1.10 * M` = 442.091948 ms.
 
-**EH0 closed, `0b61a3d` (recorded 2026-12-29 from the 0007 report's assessment).** Step 10's closure commit is
-`0b61a3d` (`docs(decisions): add 0005 PLAN, strict decode row S54, bench_runs`). It carries items 1 and 2 above
+**EH0 closed, `8e0012f` (recorded 2026-12-29 from the 0007 report's assessment).** Step 10's closure commit is
+`8e0012f` (`docs(decisions): add 0005 PLAN, strict decode row S54, bench_runs`). It carries items 1 and 2 above
 (`scripts/bench_runs.py` line 150 prints `:.12g`; the precision test in `scripts/test_bench_runs.py`; `M` in this
 PLAN), EH0-01 in `testdata/plants.json` and the `docs/README.md` rows; `make plants PHASE=EH0` and
 `make pre-add-check` are pass 2's results above. Deviation from step 10 ("one small commit containing only EH0/0005
 record and runner files"): the same commit also added 0001's row S54, P4 step 7 and the `v0.1.0` contents paragraph.
-Step 10.4's entry was not written at the time; this is it. EH1 (`3b7fdb3`) followed the closure.
+Step 10.4's entry was not written at the time; this is it. EH1 (`78310a4`) followed the closure.
 
 ### Pre-EH1 record review and amendments, 2026-12-28
 
@@ -1293,9 +1293,9 @@ engine test, plant run, benchmark, ACP parity or `make pre-add-check`. No files 
 or committed.
 ### Pre-EH1 full grounding pass, 2026-12-28
 
-This entry records a full accuracy grounding of this PLAN and the MADR against the tree at `dfdfcf2`; it is a
+This entry records a full accuracy grounding of this PLAN and the MADR against the tree at `8b7c6b8`; it is a
 review, not a phase pass, and marks nothing closed. Method: both records read whole; every checkable claim
-re-checked against the source at `dfdfcf2` (file existence, line numbers, counts, make targets, plants.json
+re-checked against the source at `8b7c6b8` (file existence, line numbers, counts, make targets, plants.json
 structure, 0001 cross-references, ACP corpus re-scanned with an independent script).
 
 **Findings and fixes.**
@@ -1334,13 +1334,13 @@ structure, 0001 cross-references, ACP corpus re-scanned with an independent scri
   `output/write_test.go` (143 to 155), `enginetest/api.go` (23 to 31, 36 to 62, 66 to 118),
   `acpload/meta.go` (32 to 44), `acpload/manifest.go` (89 to 112, 139 to 145, 180 to 280, 312, 332, 340, 384 to
   392, 402, 467 to 481, 497), `acpload/promote.go` (39 to 59), `paritygen/main.go` (87, 92, 96, 114, 119, 175 to
-  196, 202, 216). `git diff --stat 6d7a4e9 dfdfcf2` confirmed: only `docs/README.md`, the MADR and the report
-  changed, so the MADR's line references hold at `dfdfcf2`.
+  196, 202, 216). `git diff --stat 837a14e 8b7c6b8` confirmed: only `docs/README.md`, the MADR and the report
+  changed, so the MADR's line references hold at `8b7c6b8`.
 - Cross-checks confirmed: all 35 decided rows appear in the row-to-test map; the plants table holds 48 entries
   (47 declared for `testdata/plants.json` across EH0 to EH5 plus EH6-01 by hand) and 34 decided rows carry plants
   (all but the deliberately plant-free C8); the nine engine cases the rows keep all exist; `testdata/plants.json`
   structure and phases accepted by the PLAN match `scripts/plants.py`'s schema (fields: `id`, `phase`, `row`,
-  `file`, `anchor`, `replacement`, `command`, `expect`, plus optional `action` (`replace`, `delete`, `create`), `content`, `executable` and `env`; *corrected 2026-12-28 at `cc661a0`: EH0-01 is a `delete` plant*); Makefile targets used by the gates all exist
+  `file`, `anchor`, `replacement`, `command`, `expect`, plus optional `action` (`replace`, `delete`, `create`), `content`, `executable` and `env`; *corrected 2026-12-28 at `4490561`: EH0-01 is a `delete` plant*); Makefile targets used by the gates all exist
   (`plants`, `parity`, `pre-add-check`, `check-records`, `markdownlint`, `test-scripts`, `cross-check`);
   `testdata/goos-gated-tests.txt` and `testdata/protocol-terms.txt` line 24 hold as cited; the CI pin is
   golangci-lint v2.15.0 at `.github/workflows/ci.yml` line 72; `model/cycles.go` is 121 lines and `model/flatten.go`
@@ -1352,9 +1352,9 @@ structure, the plants, the gates and the execution sequence are unchanged. FM2 p
 0003 records) were not touched; nothing was staged or committed. Still not run: any Go engine test, plant run,
 benchmark, ACP parity or `make pre-add-check`. EH0 remains **not closed**; FM2 pass 4 remains uncommitted.
 
-### Re-ground at cc661a0 (2026-12-28)
+### Re-ground at 4490561 (2026-12-28)
 
-A review, not a pass; it marks nothing closed. Asked by the owner ("re-ground the go-schemagen madr and plan"). Baseline: EH0 pass 1 and the pre-EH1 grounding pass, both at `dfdfcf2`. `git diff --quiet dfdfcf2 cc661a0` over the engine, ACP plug-in, stub, build files, root `README.md` and both 0001 records exits 0, so every engine citation holds by construction; the cited ranges were re-read at `cc661a0` for older errors.
+A review, not a pass; it marks nothing closed. Asked by the owner ("re-ground the go-schemagen madr and plan"). Baseline: EH0 pass 1 and the pre-EH1 grounding pass, both at `8b7c6b8`. `git diff --quiet 8b7c6b8 4490561` over the engine, ACP plug-in, stub, build files, root `README.md` and both 0001 records exits 0, so every engine citation holds by construction; the cited ranges were re-read at `4490561` for older errors.
 
 Findings and edits:
 
@@ -1362,7 +1362,7 @@ Findings and edits:
 * **D2** (older error): `keepExtra` runs 720 to 743, not 720 to 732; `admitsExtra` ends at 832. MADR line 41 and the grounding review list corrected.
 * **D3** (older error): `servingImporter.next` is line 326, not 325. EH5 step 2 and the pre-EH1 grounding list corrected.
 * **X3** (premise moved): the `docs/README.md` half of the bug was fixed by FM2's commit; the root `README.md` lines 6 to 7 are still false. The row's sentence struck and annotated; the outcome is unchanged.
-* **Stale FM2 text**: status note, Prerequisites, Phase order row 7, the Interactions heading and the Grounding Reference tree line now say FM2 is committed as `cc661a0`; EH0 step 10 item 2's re-anchoring is struck, because FM2 did not touch the 0001 files.
+* **Stale FM2 text**: status note, Prerequisites, Phase order row 7, the Interactions heading and the Grounding Reference tree line now say FM2 is committed as `4490561`; EH0 step 10 item 2's re-anchoring is struck, because FM2 did not touch the 0001 files.
 * **Fields**: the `plants.json` field list gains `action`, `content`, `executable` and `env`.
 * **EH0 step 6**: the baseline host wording now says `run-heavy` on `<bench-host>`, as executed.
 * **Order**: EH0 closes, then EH1 to EH6; 0003 FM3 may run alongside; FM4 after 0005 or with a re-ground of 0005's 0001 citations (Interactions).
@@ -1373,16 +1373,16 @@ Unmoved: every state-table row other than X3 (49 rows: 14 F, 11 C, 20 B, 4 X; 35
 ### EH1, pass 1 (2026-12-28)
 
 **Approval.** The owner, 2026-12-28: "Approve; start after FM2 lands (Recommended)", then "approved to start
-go-schemagen 0005 plan whenever possible". FM2 landed as `cc661a0`; EH0 and the re-ground are committed as `0b61a3d`.
+go-schemagen 0005 plan whenever possible". FM2 landed as `4490561`; EH0 and the re-ground are committed as `8e0012f`.
 
-**Tree and hosts.** Built on `0b61a3d`, clean at the start. The work tree is uncommitted; nothing is staged. Hosts,
+**Tree and hosts.** Built on `8e0012f`, clean at the start. The work tree is uncommitted; nothing is staged. Hosts,
 by kind: tests, race and plants on the Linux machine; the pre-add checks, the three-GOOS lint and the parity run
 on this macOS machine. Another agent works in scratch copies on the strict-decode assessment (a report only); this
 pass touched none of its files, and EH1 does not build strict decode (row S54, P4 step 7).
 
-**Re-ground at `0b61a3d`.** `git diff --quiet dfdfcf2 0b61a3d` over `load`, `model`, `emit`, `output`,
+**Re-ground at `8e0012f`.** `git diff --quiet 8b7c6b8 8e0012f` over `load`, `model`, `emit`, `output`,
 `enginetest`, `internal/parity`, `testdata/stubgo`, `testdata/protocol-terms.txt`, `Makefile` and `go.mod` exits 0,
-so every engine citation stands as EH0 read it. The EH1 sites were re-read at `0b61a3d` and hold the code the rows
+so every engine citation stands as EH0 read it. The EH1 sites were re-read at `8e0012f` and hold the code the rows
 describe: `load/load.go` `splitNode` trigger (line 153, `"x-` and `"default"` only), `DecodeStrict` (126),
 `default` extraction (176); `model/model.go` `keepExtra` (720 to 743), `admitsExtra` (826 to 832), the catch-all
 `not` refusal (1338 to 1343); `model/schema.go` `checkKeywords` (267 to 341), `admitsNull` (601 to 614),
@@ -1498,7 +1498,7 @@ four parity checks pass; the docs step (doc comments, `docs/architecture.md` "Bo
 
 ### EH1, pass 2 (2026-12-28)
 
-**Tree.** Built on `0b61a3d` plus `c4f19a0` (records only), with pass 1's work uncommitted; nothing staged, nothing
+**Tree.** Built on `8e0012f` plus `7210b4e` (records only), with pass 1's work uncommitted; nothing staged, nothing
 committed. Rule of the pass, from the owner: "red-first development prevents this shit". Each finding got its test
 first, run against the pass-1 code, then the fix. Hosts, by kind: red runs, `make test`, the race run and the
 plants on the Linux machine (the pass-1 phase host); pre-add, three-GOOS lint and parity on this macOS machine.
@@ -1519,7 +1519,7 @@ plants on the Linux machine (the pass-1 phase host); pre-add, three-GOOS lint an
    `a.Default = def` overwrote the decoded value with nil); a registered `"\u0078-lenient"` was refused as
    `unknown field "x-lenient"`. Fix: no byte pre-check; presence, extensions and the default are read from the
    decoded map's keys. Found in review, predating this diff: the `"x-` byte check of the same shape had the same
-   hole at `0b61a3d` (an escaped registered `x-` key was refused where the plain one is kept).
+   hole at `8e0012f` (an escaped registered `x-` key was refused where the plain one is kept).
    Cost, for EH5's measurement: every object node now decodes into a map where a node with none of the three
    plain spellings skipped it; EH5's E1 bound is unchanged and a miss there is that phase's to explain. Plant
    EH1-14 restores the byte pre-check and is caught by the same test.
@@ -1670,15 +1670,15 @@ plants, 22 caught, 0 failed`. `make pre-add-check` on this macOS machine: exit 0
 ### EH2, pass 1 (2026-12-28)
 
 **Approval.** The owner, 2026-12-28: "Approve; start after FM2 lands (Recommended)", then "approved to start
-go-schemagen 0005 plan whenever possible". EH1 is committed (`3b7fdb3`). Rules of the pass, from the owner: "red-first
+go-schemagen 0005 plan whenever possible". EH1 is committed (`78310a4`). Rules of the pass, from the owner: "red-first
 development prevents this shit" and "assess edge cases and stop fucking around doing adhoc disorganized shit". So the
 pass lists every input and state before any code, and stops on a case the MADR's table does not decide.
 
 **Result: stopped before code, on two open cases (OPEN-1, OPEN-2 below). No production or test file was written.**
 
-**Re-ground at `3b7fdb3`.** `git diff --quiet dfdfcf2 3b7fdb3 -- output testdata/stubgo emit/file.go
+**Re-ground at `78310a4`.** `git diff --quiet 8b7c6b8 78310a4 -- output testdata/stubgo emit/file.go
 internal/parity/cmd/paritygen/main.go enginetest` exits 0, so every `output` citation stands as EH0 read it. Read at
-`3b7fdb3`: `output/write.go` (`Write` 40 to 42, `writeWith` 52 to 100, `staleFiles` 108 to 141, `stage` 160 to 179),
+`78310a4`: `output/write.go` (`Write` 40 to 42, `writeWith` 52 to 100, `staleFiles` 108 to 141, `stage` 160 to 179),
 `output/check.go` (`Check` 70 to 110, `checkHost` 114 to 141, `listFor` 174 to 188, `compileFor` 195 to 246 with the
 `%d_%s` backing name at line 213, `moduleImporter` 255 to 308, `checkPackage` 342 to 388, `handWritten` 425 to 465, `subDir`
 555 to 562), `emit/file.go` `File.Path` and `Layout`, `testdata/stubgo/main.go` whole. No drift that changes a row's
@@ -1980,7 +1980,7 @@ message (that check runs first). Records: PLAN step 7 and the EH2 Exit line corr
 
 * Cleanup after a failed `MkdirAll` (`output/write.go`, line 103) is untested. Pre-existing; not in any EH2 row.
 * For the coordinator: `internal/mutate` fails on the Windows laptop at `git init -b main` (exit 128), probably that
-  host's git version; unconfirmed, not investigated here. *(2026-12-29: fixed in record 0003, `5a93252`: git 2.56.0 on Windows refuses the null device as `GIT_CONFIG_GLOBAL`.)*
+  host's git version; unconfirmed, not investigated here. *(2026-12-29: fixed in record 0003, `c35d7a8`: git 2.56.0 on Windows refuses the null device as `GIT_CONFIG_GLOBAL`.)*
 
 **Not done, and why.** The pre-push cross-OS run is the pre-push run's. No goroutine or timer test was added, so no
 race50. Nothing staged, nothing committed.
@@ -1991,13 +1991,13 @@ PLAN. `staging-eh2.txt` is unchanged in content.
 ### EH3, pass 1 (2026-12-29)
 
 **Approval.** The owner, 2026-12-28: "approved to start go-schemagen 0005 plan whenever possible". EH1 is committed
-(`3b7fdb3`); EH2 and the report 0007 edits are committed (`a4db428`, `2dd0cdd`). Rules of the pass, from the owner:
+(`78310a4`); EH2 and the report 0007 edits are committed (`6e43454`, `e246692`). Rules of the pass, from the owner:
 "red-first development prevents this shit" and "assess edge cases and stop fucking around doing adhoc disorganized
 shit". So the pass lists every input and state before any code, and stops on a case the MADR's table does not decide.
 
 **Result: stopped before code, on two open cases (OPEN-1, OPEN-2 below). No production or test file was written.**
 
-**Re-ground at `2dd0cdd`.** Read: `load/load.go` (`DuplicateKey` 291 to 303, `duplicateIn` 308 to 354, `splitNode` 176
+**Re-ground at `e246692`.** Read: `load/load.go` (`DuplicateKey` 291 to 303, `duplicateIn` 308 to 354, `splitNode` 176
 to 224, `ParseSchema` 420 to 452), `internal/parity/acp/acpload/meta.go` whole, `manifest.go` (`ParseManifest` 89 to
 112, `buildManifest` 312 to 396, `ManifestReproduces` 402 to 428, `readRawDefs` 497 to 509), `promote.go` 37 to 66,
 `internal/parity/cmd/paritygen/main.go` whole, `model/model.go` (`Build` 343, `resolve` 352 to 460), `model/cycles.go`
@@ -2270,7 +2270,7 @@ review rulings").
 
 | Tree | B/op | `strings.(*Replacer).build` | load walk, cumulative |
 | :--- | :--- | :--- | :--- |
-| EH0's base, `0b61a3d` | 262,397,514 | not in the profile's top 20 | 45.5 MB (`duplicateIn`) |
+| EH0's base, `8e0012f` | 262,397,514 | not in the profile's top 20 | 45.5 MB (`duplicateIn`) |
 | pass 3 | 362,941,268 | 836.7 MB (24.4%) | 11.5 MB (`load.(*walker).value`) |
 
 `escapePointer`'s callers in the pass 3 profile: `subschemas` 523.2 MB, `children` 236.9 MB, `definitionSite`
