@@ -726,16 +726,31 @@ func TestPreflightRefusesFailingTree(t *testing.T) {
 // its output.
 func gitRun(t *testing.T, dir, stdin string, args ...string) string {
 	t.Helper()
+	// The null device is not a usable config file on every git (git
+	// 2.56.0.windows.1 fails with "unable to access 'NUL'"), so the global
+	// config is an empty file.
+	empty := emptyGitFile(t)
 	cmd := exec.Command("git", append([]string{"-c", "core.hooksPath=" + os.DevNull, "-C", dir}, args...)...)
 	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=fixture", "GIT_AUTHOR_EMAIL=fixture@example.invalid",
 		"GIT_COMMITTER_NAME=fixture", "GIT_COMMITTER_EMAIL=fixture@example.invalid", "GIT_CONFIG_NOSYSTEM=1",
-		"GIT_CONFIG_GLOBAL="+os.DevNull)
+		"GIT_CONFIG_GLOBAL="+empty)
 	cmd.Stdin = strings.NewReader(stdin)
 	b, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("git %v: %v", args, err)
 	}
 	return strings.TrimSpace(string(b))
+}
+
+// emptyGitFile returns the path of an empty file in a fresh temp dir, for a git
+// setting that must name a file holding nothing.
+func emptyGitFile(t *testing.T) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "empty")
+	if err := os.WriteFile(p, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
 
 // gitCommitAll stages everything in dir and commits it with plumbing, so no
@@ -879,7 +894,7 @@ func TestTreeHash(t *testing.T) {
 	// (which outranks any global attributes file) marks every path as text, so
 	// core.autocrlf=true converts to CRLF whatever the host sets.
 	gitRun(t, a, "", "clone", "--quiet", "--no-checkout", "-c", "core.autocrlf=true",
-		"-c", "core.attributesFile="+os.DevNull, a, crlf)
+		"-c", "core.attributesFile="+emptyGitFile(t), a, crlf)
 	if err := os.WriteFile(filepath.Join(crlf, ".git", "info", "attributes"), []byte("* text\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

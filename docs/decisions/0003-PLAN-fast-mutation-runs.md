@@ -969,6 +969,28 @@ main; nothing staged or committed. Only `internal/mutate/mutate_test.go` and thi
 
 **Exit.** No blocker. No new path (the staging list is unchanged).
 
+**Dated deviation (2026-12-29): pass 5's fix broke `TestTreeHash` and its two sibling tests on one Windows git.** Opened
+by the owner's ruling that the failure be fixed now. On the Windows laptop with git 2.56.0.windows.1, every git command
+run with `GIT_CONFIG_GLOBAL` set to the null device `NUL` fails, "fatal: unable to access 'NUL': Invalid argument"
+(exit 128), so `gitRun`'s first `git init` failed. The other Windows laptop, git 2.56.1.windows.2, accepts it, which is
+why the package passed there. A probe on both found that `core.hooksPath=NUL` and `core.attributesFile=NUL` are accepted.
+(Git reads the lower-case `nul` without error too; Go's `os.DevNull` is `NUL`.) Fix: `gitRun` sets `GIT_CONFIG_GLOBAL`
+to an empty file in a temporary directory, and the CRLF clone's `core.attributesFile` names one too. `core.hooksPath`
+stays the null device. The assertions and pass 5's isolation are unchanged.
+
+*Red:* `TestTreeHash`, `TestTreeHashRefuses` and `TestTreeHashRefusalNamesBothSidesOfARename` fail on the first laptop
+with "git [init --quiet -b main]: exit status 128". *Plants (scratch clones):* (a) the null device restored for
+`GIT_CONFIG_GLOBAL` fails the same three tests on that laptop; (b) pass 5's plant, the CRLF clone's isolation removed,
+under a hostile global attributes file `* -text` on this macOS machine, fails `TestTreeHash` with "the autocrlf checkout
+of h.go has no CRLF", and the fixed test passes under the same file.
+
+| Gate (`go test -count=1 ./internal/mutate`, clean clone of HEAD plus this fix) | Result |
+| :--- | :--- |
+| Windows laptop, git 2.56.0.windows.1 | exit 0 |
+| Windows laptop, git 2.56.1.windows.2 | exit 0 |
+| Linux machine | exit 0 |
+| this macOS machine | exit 0 |
+
 ### FM2, pass 6 (2026-12-28)
 
 Opened by the owner's ruling on the code review of passes 4 and 5, verbatim: "Pass 6: test both, fix minor
