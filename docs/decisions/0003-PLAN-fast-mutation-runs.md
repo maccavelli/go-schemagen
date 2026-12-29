@@ -1,6 +1,6 @@
 ---
 status: "in-progress"
-date: 2026-12-27
+date: 2026-12-29
 associated-madr: "0003-MADR-fast-mutation-runs.md"
 ---
 # Implement fast G-mutate runs: staged closure selection, sharded runs, confirmed FAILs
@@ -22,8 +22,8 @@ Associated MADR: [0003-MADR-fast-mutation-runs.md](0003-MADR-fast-mutation-runs.
 * P2 of the 0001 PLAN is committed, so this work does not share a working tree with P2's uncommitted changes. FM1
   starts on its own branch from that commit.
 * The owner has ruled the former open rows (F10, F12, F26, F30, F31, F32) on 2026-12-26 and the 9 missing cases of the
-  record review on 2026-12-27. The MADR is `accepted`. This PLAN awaits the owner's approval; then `proceed` or
-  `do phase FMn`.
+  record review on 2026-12-27. The MADR is `accepted`. ~~This PLAN awaits the owner's approval; then `proceed` or
+  `do phase FMn`.~~ *(Approved 2026-12-27; see "Approval (2026-12-27)". Note added 2026-12-29.)*
 * **Cross-record dependency (F46):** FM2's sharded evidence run (step 7) and every sharded G-mutate run wait for the
   available-dev-hosts record ~~`<available-dev-hosts record: host lock that run-heavy honours (number and slug to be
   assigned in that repository)>`~~ dotfiles `0056-MADR-host-lock-for-detached-heavy-jobs.md` (named 2026-12-27;
@@ -40,7 +40,7 @@ against the P2 re-run's reference results.
 
 ## Scope
 
-**Applies to:** every G-mutate run from P3 onward (row F36). Not the P2 relaunch: the owner ruled "Stop run, fix,
+**Applies to:** every G-mutate run from ~~P3~~ the first of P3 and P4 *(2026-12-29)* onward (row F36). Not the P2 relaunch: the owner ruled "Stop run, fix,
 relaunch sharded" with today's runner and the session's collectors, and it starts before FM1 can land. FM1's
 `mutate_merge.py` may collect it only if FM1 has landed first and the owner says so.
 
@@ -101,8 +101,8 @@ operators or to the P2 allow file.
 | F47 | FM1 | `test_mutate_merge.py` (origin, `--carried`, `--rerun`, superseding manifest); `test_mutate_shard.py` (`--redeal` manifest) | FM1-21 carried input merged unflagged; FM1-22 old manifest still required; FM1-23 decided sites not returned |
 
 One plant per row (owner ruling 2026-12-27, case 8): every decided row that has a test also has a plant that breaks
-that row's own clause, so no row's test is covered only by another row's plant. The plants are FM1-01 to FM1-33
-(FM1-01 to FM1-14 as before, FM1-15 to FM1-33 added by the review), FM2-01 to FM2-12 (FM2-13 and FM2-14 added by FM2 pass 4) and FM3-01 to FM3-07.
+that row's own clause, so no row's test is covered only by another row's plant. The plants are FM1-01 to ~~FM1-33~~ FM1-51
+(FM1-01 to FM1-14 as before, FM1-15 to FM1-33 added by the review, FM1-34 to FM1-51 by passes 2 and 3), ~~FM2-01 to FM2-12 (FM2-13 and FM2-14 added by FM2 pass 4)~~ FM2-01 to FM2-18 (FM2-13 to FM2-18 added by FM2 passes 4 and 6) *(2026-12-29)* and FM3-01 to FM3-07.
 
 Each plant is an entry in `testdata/plants.json` (an anchor, a replacement, the command and the expected FAIL text),
 written with the code it plants into, and run by `python3 scripts/plants.py --phase FMn`. A plant is never applied
@@ -268,6 +268,7 @@ every lost kill was triaged under F22 and none reproduced; wall time recorded.
 4. F44: `mutate_parity.py --gated-sites FILE` lists the split kills made off Windows whose failing tests are all
    OS-gated (names from `testdata/goos-gated-tests.txt`), to be re-run once on the Windows reference host with
    `-select=module`; cases in `test_mutate_parity.py`. Plant FM3-04.
+5. *(Added 2026-12-29, owner: "One dated amendment (Recommended)"; see the dispositions in [0005-MADR-public-engine-fidelity-confinement-and-bounds.md](0005-MADR-public-engine-fidelity-confinement-and-bounds.md).)* Five follow-ups, each written as a MADR row with its test, reviewed before its build: the two `if r.table == nil` guards (`model/rules.go` lines 146 and 174: remove or keep); `classify` reporting a crashed test binary as killed (FM2 pass 3); the Windows flake of `test_detached_driver_outlives_its_launcher_and_beats`; the forms `check_goos_tests.py` still misses; `mutate_merge.py`'s `read_json` reading a momentary read failure as "not started" (FM2 pass 1). No row is written yet.
 
 **Files:** as the ruled steps name; `testdata/plants.json` (phase FM3).
 **Exit:** no blocker; F30, F32 and F44's listing tested, F31 tested or struck on FM0's measurement; plants FM3-01 to
@@ -287,6 +288,8 @@ FM3-07 caught (FM3-02 only if built); a struck step is recorded in the execution
    parity, confirm, parity). `docs/README.md`: an "I want to…" row for each new script, and this pair's index rows
    if the coordinator has not added them.
 
+3. *(Added 2026-12-29.)* FM4 lands before the first G-mutate run of P3 or P4, P4 being first. The gate command's `-files` gains `internal/util` (its tests are 0005 EH6's), so those helpers have mutation coverage.
+
 **Files:** the 0001 MADR and PLAN, `docs/architecture.md`, `docs/README.md`.
 **Exit:** the records describe what was built; `make check-records markdownlint` exits 0.
 **Gates:** G-records, G-ident.
@@ -302,7 +305,7 @@ FM3-07 caught (FM3-02 only if built); a struck step is recorded in the execution
 ## Rollout
 
 FM1 to FM3 change no default: `-select=module` stays the runner's default, so nothing changes for a caller until
-FM4 amends G-mutate's command. FM4 lands before P3's G-mutate run. Pushes and tags follow the owner's word, as
+FM4 amends G-mutate's command. FM4 lands before ~~P3's~~ the first G-mutate run of P3 or P4 *(2026-12-29)*. Pushes and tags follow the owner's word, as
 always.
 
 ## Rollback
@@ -1021,3 +1024,17 @@ Opened by the owner's ruling on the code review of passes 4 and 5, verbatim: "Pa
 | `make pre-add-check` | this macOS machine | exit 0 |
 
 **Exit.** No blocker. No new path (the staging list is unchanged).
+
+### Status of FM2 to FM4 (entry added 2026-12-29)
+
+FM2 is built and committed (`cc661a0`, passes 4 to 6; later test fix `5a93252`). Its equivalence step passed on the
+covered 1,777 of 3,017 sites by the owner's ruling (pass 3); 1,240 stay unchecked. The sharded evidence run and the
+measurement that depends on it wait for dotfiles `0056-MADR-host-lock-for-detached-heavy-jobs.md` (row F46). FM3 and
+FM4 are approved and not started.
+
+### Amendment, 2026-12-29 (P4 first; follow-ups from the repository assessment)
+
+Owner rulings, verbatim: "P4 first (Recommended)" and "One dated amendment (Recommended)". "P3 onward" now reads "the
+first of P3 and P4, and every phase after it" (row F36): FM4 and the 0001 S48 amendment land before P4's G-mutate, which
+runs on one host unless dotfiles 0056 has landed. FM3 gains step 5 and FM4 gains step 3. No script, test or plant
+changed.

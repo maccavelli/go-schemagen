@@ -1,6 +1,6 @@
 ---
 status: "accepted"
-date: 2026-12-27
+date: 2026-12-29
 decision-makers: owner
 consulted: the P2 G-mutate run reports and logs, acp-go-sdk2's `cmd/generate/internal/mutate`
 ---
@@ -94,7 +94,7 @@ The decision below keeps every technique on the first side of that line, or puts
 
 * S48 must not weaken: every kill the lift makes must still be checked against a candidate result that the
   reference method would also give, or a stricter one.
-* Future runs (P3 onward) should take minutes to about an hour, not 7 to 32 hours.
+* Future runs (P3 onward; *2026-12-29: from the first of P3 and P4*) should take minutes to about an hour, not 7 to 32 hours.
 * The method must be exact by construction where possible. Where it is not, it must be checked against the
   reference method on real sites, and that check must have been seen to fail.
 * The progress-log format must stay the same: `mutate_parity.py`, the allow file and the P2 history parse it.
@@ -238,7 +238,7 @@ each, verbatim:
 * **Case 9, carry detail (F30):** "Re-run on any test-side change (Recommended)".
 
 **Status.** The missing-case record review has run (2026-12-27) and every case is ruled. The MADR is `accepted` with no
-open row. The PLAN stays `proposed`, awaiting the owner's approval.
+open row. ~~The PLAN stays `proposed`, awaiting the owner's approval.~~ *(The PLAN was approved later on 2026-12-27; note added 2026-12-29.)*
 
 **Owner ruling on the tree hash (2026-12-27, after the FM1 code review).** The review found that pass 1's content hash
 let an untracked directory run as `tree=none`, turned git errors into "no tree" silently, and could hash a symlink or a
@@ -299,7 +299,7 @@ F42's reference results are the final tree's 919 sites. No row's outcome changes
 | F33 | Narrower selection | decided | Rejected. On P2's split, own-package-only selection would lose 855 of 2,491 kills, dropping `paritygen` would lose 325, and `-short` (which skips `TestEngineBehaviour`) at least 173 | none (not built) |
 | F34 | Mutant schemata | decided | Rejected: it changes the code under test at every site and means rewriting the runner, while staging reaches the goal with the runner as it is | none (not built) |
 | F35 | acp-go-sdk2's copy of the runner | decided | No upstream change. Its non-test files are identical (only `mutate_test.go` differs). acp-go-sdk2 deletes its engine and runner when it adopts go-schemagen (0001 PLAN, "Follow-on records in other repositories", row 1). Its `mutation-generated` target mutates generated files with `-pkgs .`, one package, where staging gains nothing. Where that target gets its runner after adoption is a follow-up for acp-go-sdk2's adoption record | none (no change) |
-| F36 | Which runs this applies to | decided | P3 onward, the next phase whose gates (P2's, plus its own) include G-mutate; FM1 and FM2 must land before P3's G-mutate run starts. Not the P2 relaunch: the owner has ruled "Stop run, fix, relaunch sharded" with today's runner and the session's collectors, and it starts before FM1 can land | none (scope) |
+| F36 | Which runs this applies to | decided | P3 onward, the next phase whose gates (P2's, plus its own) include G-mutate; FM1 and FM2 must land before P3's G-mutate run starts. Not the P2 relaunch: the owner has ruled "Stop run, fix, relaunch sharded" with today's runner and the session's collectors, and it starts before FM1 can land. *(2026-12-29, owner: "P4 first (Recommended)": "P3 onward" reads "the first of P3 and P4, and every phase after it"; FM1, FM2 and FM4's records land before that first run. It runs on one host unless the F46 record has landed.)* | none (scope) |
 | F37 | Waits in new tests | decided | Event waits throughout, as P2's ruling 4 requires. The timeout-outcome fixtures use a hanging test and a short `-timeout`, as `TestRun` does today | review of the FM1 and FM2 tests |
 | F38 | Ordering tests inside stage 3 | out of scope | Splitting `paritygen` (for example `TestEngineBehaviour` last) waits for FM0's per-test timings and a later amendment | none |
 | F39 | Windows hosts take four times as long on `paritygen` | out of scope | The cause is not established; file-system and scanner overhead is likely. Any host-configuration change is a host record, not this one | none |

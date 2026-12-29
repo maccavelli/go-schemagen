@@ -1,6 +1,6 @@
 ---
 status: "accepted"
-date: 2026-12-28
+date: 2026-12-29
 decision-makers: the owner
 consulted: issue #1; 0004-REPORT-engine-performance-and-hardening-assessment.md; grounding review of 2026-12-28 (see More Information)
 ---
@@ -152,7 +152,7 @@ Compliance is confirmed by the tests and plants in the state table, not by this 
 | B21 | *(Added 2026-12-29, EH3 pass 4, owner: "Fix it now in Phase 3".)* Allocation of one ACP regeneration (`BenchmarkRegenerateACP`, warm) | decided (owner, 2026-12-29) | Median B/op at most 263,062,374, which is 110% of EH0's 239,147,613, with E1's time bound unchanged. Behaviour and B9's position-aware walk do not change for it. | `scripts/bench_runs.py` warm, B/op median, in EH3's and EH5's gates (PLAN, "EH3, pass 4"); *(2026-12-29, pass 5, owner: "bench_runs.py checks both limits (Recommended)": the script fails over either bound, read from `scripts/bench_bounds.json`, at each phase's gate from EH3 on and before a push; a kept run without B/op fails too; tests in `scripts/test_bench_runs.py`)* `model.TestEscapePointerAllocations` pins the cause found; plant EH3-21 |
 | X1 | `foldKeys` exact-key fast path, map-validation allocation, and streaming `skipInvalid` | out of scope | Each changes generated source. S38 forbids that without an S22 ruling. E3 remains the generated-code target, on the 0001 plan. | None |
 | X2 | Sealing `*Model` after plug-in hooks | out of scope | Row S47 says `Built`, `Resolve`, and `Finish` receive `*Model` and may mutate it. Sealing after `Finish` does not fix F2, C1, or B1. A seal that copies the model can break a plug-in that kept the pointer. It needs its own record. | None |
-| X3 | Root `README.md` and `HEAD` `docs/README.md` claiming no engine exists | decided | The sentences are false and are corrected in the implementation. This draft only adds its own index row. ~~The uncommitted working-tree edit of `docs/README.md` is not treated as that correction: it is uncommitted, and the root `README.md` is still false.~~ *(Re-grounded 2026-12-28 at `cc661a0`: the `docs/README.md` correction landed in FM2's commit; the root `README.md` lines 6 to 7 are still false; EH6's X3 docs check still reads both files.)* | `README.md` no longer says the engine is absent. A plant is unnecessary; the sentence is the bug. *(Added 2026-12-28, on acceptance: a documentation check in the PLAN's verification, named "X3 docs check", reading both files at the commit; not a Go test.)* *(Note, 2026-12-29, owner: "Add it to X3 and EH6 (Recommended)", from the 0007 report's assessment: the root `doc.go` lines 9 to 11 make the same false claim, name four packages that do not exist, and X3 omitted them. X3 now covers `doc.go` too: EH6 step 1 corrects those lines and the X3 docs check reads three files.)* |
+| X3 | Root `README.md` and `HEAD` `docs/README.md` claiming no engine exists | decided | The sentences are false and are corrected in the implementation. This draft only adds its own index row. ~~The uncommitted working-tree edit of `docs/README.md` is not treated as that correction: it is uncommitted, and the root `README.md` is still false.~~ *(Re-grounded 2026-12-28 at `cc661a0`: the `docs/README.md` correction landed in FM2's commit; the root `README.md` lines 6 to 7 are still false; EH6's X3 docs check still reads both files.)* | `README.md` no longer says the engine is absent. A plant is unnecessary; the sentence is the bug. *(Added 2026-12-28, on acceptance: a documentation check in the PLAN's verification, named "X3 docs check", reading both files at the commit; not a Go test.)* *(Note, 2026-12-29, owner: "Add it to X3 and EH6 (Recommended)", from the 0007 report's assessment: the root `doc.go` lines 9 to 11 make the same false claim, name four packages that do not exist, and X3 omitted them. X3 now covers `doc.go` too: EH6 step 1 corrects those lines and the X3 docs check reads three files.)* *(2026-12-29: the root `README.md` and `doc.go` sentences were corrected ahead of EH6, in the records and docs pass after the repository assessment; EH6's X3 docs check and EH6-01 still run.)* |
 | X4 | Issue #1's recommendation to amend S21 in place, and to open an optimization plan as `0004` | decided | Rejected as procedure. S21's historical sentence is not rewritten. `0004` is the report. This record is `0005`. Speed work that is out of scope (B10, B11, X1) does not get a plan until a later record measures it under S43. | This filename. *(Added 2026-12-28, on acceptance: `python3 scripts/check_records.py --check-all`, a records check, not a Go test.)* |
 
 ### Open rows for the owner
@@ -366,6 +366,28 @@ A delta review of pass 3 left two items; the owner ruled both on 2026-12-29:
   1.2 MB per regeneration, less than the 4.6 MB of the walk it replaced. The growth was `model.escapePointer`
   building a `strings.Replacer` on every call, about 84 MB per regeneration: about 57 MB from EH1's refusal walks
   and about 28 MB from EH3's bounds walks. It now returns a key with nothing to escape as it is.
+
+### Dispositions of unreflected report items and follow-ups, 2026-12-29
+
+The repository assessment
+([0008-REPORT-repository-assessment-2026-12-29.md](../reports/0008-REPORT-repository-assessment-2026-12-29.md))
+found five report items neither decided nor dismissed, and follow-ups with no phase or row. The owner ruled, verbatim: "One dated amendment (Recommended)". This table is that amendment for 0005 and 0003; no state-table row changes.
+
+| Item | Source | Disposition |
+| :--- | :--- | :--- |
+| Model-walk allocations (`model.subschemas`, repeated recursive walks) | 0004 report | Addressed by EH3's B21: the growth was found and fixed in `model.escapePointer`, and E1's B/op bound (263,062,374) is enforced by `scripts/bench_runs.py`. Further work on the walks is out of scope until that bound or P7's gate fails |
+| `testing/synctest` for staged-timeout tests | 0004 report | Out of scope: the timer paths are tested through injected seams and events, and no wall clock decides a test (PLAN "Stop rule"; 0003 row F11). A test that only a wall clock can decide reopens it |
+| `runtime/pprof` goroutine-leak profiles in long tests | 0004 report | Out of scope: no run has shown a goroutine leak. An observed leak reopens it |
+| Records tooling: bare line-number citations, record length, index status against front matter | 0007 report, Q6 | Out of scope here: `check_records.py` is the fleet's shared copy. Handed to the coordinator for a fleet record |
+| `internal/util` has no test and no mutation coverage | 0007 report, F4 | Phases: 0005 EH6 adds its tests; 0003 FM4 adds it to G-mutate's `-files` |
+| The two unreachable `if r.table == nil` guards (`model/rules.go` lines 146 and 174) | 0001 PLAN, 2026-12-26 | Phase: 0003 FM3 step 5 (remove or keep, as its row decides) |
+| `classify` counts a crashed test binary as killed | 0003 PLAN, FM2 pass 3 | Phase: 0003 FM3 step 5 |
+| Windows flake of the detached-driver test | 0003 PLAN, FM2 pass 1 | Phase: 0003 FM3 step 5 |
+| Forms `check_goos_tests.py` still misses | 0003 PLAN, FM2 pass 1 | Phase: 0003 FM3 step 5 |
+| `mutate_merge.py` `read_json` message on a momentary read failure | 0003 PLAN, FM2 pass 1 | Phase: 0003 FM3 step 5 |
+| Cleanup after a failed `MkdirAll` (`output/write.go` line 102) is untested | PLAN, EH2 pass 4 | Phase: 0005 EH4, which changes `Write` |
+| A Windows laptop's invalid mutation outcomes | 0001 PLAN, P2 review fix pass 2 | Out of scope until a sharded run uses that host: the merge's anomalous-invalid-rate flag (0003 row F41, built) refuses such a shard |
+| `internal/mutate` failed on a Windows laptop at `git init` | PLAN, EH2 pass 4 | Fixed: 0003's dated deviation of 2026-12-29 (`5a93252`) |
 
 ### Relationship to 0001
 

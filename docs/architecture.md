@@ -8,7 +8,8 @@ and [README.md](README.md) points at the ones people ask for most.
 ## What it is
 
 `go-schemagen` is the fleet's shared schema generator: Go standard library only, covering JSON
-Schema to Go types, `Validate` and decode code, and Go struct to JSON Schema at build time. It is
+Schema to Go types, `Validate` and decode code. Go struct to JSON Schema at build time is planned
+(phase P5 of the 0001 PLAN). It is
 built by splitting out the `cmd/generate` engine of `acp-go-sdk2` (load, model, emit, output),
 with protocol tables as plug-ins, and it replaces runtime schema reflection (`google/jsonschema-go`,
 `invopop/jsonschema`) repository by repository. The decision record is
@@ -29,10 +30,12 @@ as amended 2026-12-26):
 
 | Package | Holds |
 | :--- | :--- |
-| `load` | draft 2020-12 definitions (`Definition`, `Schema`, `ParseSchema`), a plug-in's registered x- keywords (`Extensions`, `Extension`, `ApplyExtensions`) and the decoding they set (`Decoding`), the merge's origins (`Provenance`), `DeepCopyDefinition` |
+| `load` | draft 2020-12 definitions (`Definition`, `Schema`, `ParseSchema`), a plug-in's registered x- keywords (`Extensions`, `Extension`, `ApplyExtensions`) and the decoding they set (`Decoding`), the merge's origins (`Provenance`), `DeepCopyDefinition`; `const` and `default` presence (`HasConst`, `HasDefault`, `ClearDefault`), boolean schemas (`BoolSchema`), the load bounds (`Limits`, `Loader`, `NewLoader`, `LimitError`, the `Default*` caps), `DecodeStrict`, `DuplicateKey` |
 | `model` | the model the emitters render, the type rules (`Rules`), and the plug-in seam: `Plugin` (rules, reserved names, the `Built`, `Resolve` and `Finish` hooks, `ValidateAlways`, `AcceptIndistinguishableVariants`, `NameSuffixes`, `SkipConstructors`), `Namer`, `Model.Ext`; the validation runtime's reserved names (`RuntimeNames`) |
 | `emit` | Go emission through `go/ast`: `Layout`, `FileBuild`, `Render`, `RenderFile`, `GoFile` (with a plug-in's `Text` and its own helpers, `UseHelper`), the blocks `TypeDecls`, `DecodeHelpers`, `TypesFile`, `HelpersFile`, `HelperDecls`, the generated validation runtime (`validation_gen.go`, unless the layout's adopter writes it by hand), and the exported `go/ast` builders |
-| `output` | the `go/types` check of generated files before any write, and the write, both over an `emit.Layout` |
+| `output` | the `go/types` check of generated files before any write, and the write, both over an `emit.Layout`; `FindGoMod`; the refusal sentinels `ErrInvalidPath` and `ErrPathCollision` |
+| `internal/util` | name and doc-comment formatting shared by `model` and the ACP model |
+| `internal/walkcount` | the loader's walk counter, a test seam |
 | `enginetest` | test support: txtar cases, in-process type-checking, API listings, copying an adopter's runtime files |
 | `internal/mutate` | the mutation tester (G-mutate): per mutant one `go test` through an overlay; before any mutant the tree hash over the tracked files' blob ids (a dirty tree, a directory with no tracked file and any git error refused), an unmutated pre-flight run, and a build cache of the run's own; a free-space check before each mutant; `-list`, `-only-file`, `-select` (`module`, the default, or `closure`: only the test packages whose binary holds the mutant's package, in stages, the first that decides ending the mutant, each stage's timeout scaled from the pre-flight's clean times), `-last`, `-timeout`, `-timeout-floor`, `-min-free`; the first output line `mutate: method ...` (0003 MADR, phases FM1 and FM2) |
 
@@ -87,7 +90,7 @@ phase EH2). It is a path contract for a trusted workspace and a trusted plug-in,
 
 | What | Contract |
 | :--- | :--- |
-| A `File.Name`, `File.Dir` segment or `Layout.Dirs` segment | one or more of `A-Z a-z 0-9 . - _`, not starting with `.` or `-`, no Windows device name, no trailing dot, no `...` in a directory, no directory segment ending in `_gen.go` or `_gen_test.go` (row C13); refused, never cleaned, wrapping `output.ErrInvalidPath`, the same on every host and before the root is opened |
+| A `File.Name`, `File.Dir` segment or `Layout.Dirs` segment | one or more of `A-Z a-z 0-9 . - _`, not starting with `.` or `-`, no Windows device name, no trailing dot, no `...` in a directory, no directory segment ending in `.go` in any letter case, generated-file names included (row C13); refused, never cleaned, wrapping `output.ErrInvalidPath`, the same on every host and before the root is opened |
 | A `File.Dir` | `""` (the root, always allowed) or exactly an entry of `Layout.Dirs`; any other directory is refused |
 | Two paths | equal, or equal under ASCII case folding, among the rendered files and `Layout.Dirs`, or a case variant of an entry a layout directory, or a folder above one, already holds (stale or hand-written, files and directories): refused wrapping `output.ErrPathCollision`, on Linux too. Two existing entries that collide with each other and are not rendered are not compared |
 | The output root | an existing directory; its own path may follow links, and the opened target is the root |
@@ -148,6 +151,7 @@ LICENSE                                          Apache License, Version 2.0 (ac
 NOTICE                                           the repositories code is lifted from, one entry each
 go.mod                                           module path and go line; requires nothing
 doc.go                                           package schemagen: the module overview, no code
+engine_test.go                                   TestEngineHasNoProtocol and TestTermRules
 CHANGELOG.md                                     the changes since the last tag, under Unreleased until v0.1.0
 Makefile                                         the gates as targets; see Gates
 .golangci.yml                                    golangci-lint v2 configuration, acp-go-sdk2's verbatim
@@ -175,6 +179,8 @@ scripts/
   check_module.py                                G-mod: go.mod, the Go version gate, LICENSE and NOTICE
   check_ci_steps.py                              G-ci: ci.yml and `make ci-local` run the same targets in the same order
   check_sources.py                               G-sources: the scratch source clones are clean and at their recorded commits
+  bench_runs.py                                  a benchmark set by row S43's method, held to the bounds in bench_bounds.json
+  bench_bounds.json                              the committed time and allocation bounds, per benchmark and mode
   plants.py                                      G-plants: each plant, applied to a scratch copy, is caught
   parity.py                                      G-parity: regenerate an adopter's scratch clone through the engine, byte for byte
   mutate_parity.py                               G-mutate: the split kills every mutant the verbatim lift kills, site by site; --fail-sites lists the FAILs to confirm
@@ -188,6 +194,8 @@ scripts/
 testdata/
   plants.json                                    every phase's plants: row, file, anchor, replacement, command, expected failure
   sources.json                                   the source repositories and the commits the PLAN's P0 recorded
+  stubgo/main.go                                 a stand-in `go` command for the scripts' and `output`'s tests
+  term-rules.txt                                 the cases TestTermRules checks the word rules against
   protocol-terms.txt                             the terms TestEngineHasNoProtocol refuses in any engine file (row S47)
   mutate/p2-lift-to-split.json                   G-mutate's allow file: lift lines the split rewrote, paired or allowed with a reason
   goos-gated-tests.txt                           the tests that assert differently by operating system (row F44 of the 0003 MADR)
@@ -238,7 +246,7 @@ No gate checks links in `CLAUDE.md`, or in any `README.md` or `architecture.md` 
 
 `.github/workflows/ci.yml` runs on a push to `main`, a `v*` tag, a pull request and weekly, on
 `ubuntu-24.04`, `macos-15` and `windows-2025` with Go 1.27.5 and `GOTOOLCHAIN=local`. Every job runs
-`module-check` and `test`; Linux and Windows run `race`; Linux runs the rest. Actions are pinned by commit.
+`module-check`, `test` and `test-scripts`; Linux and Windows run `race`; Linux runs the rest. Actions are pinned by commit.
 CI runs only when the owner pushes, and the same targets run locally first through `make ci-local`.
 
 ## What is not here

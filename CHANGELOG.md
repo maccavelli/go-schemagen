@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to this module. It has no tag yet; its first, `v0.1.0`, is the exit of the 0001 PLAN's P7,
+All notable changes to this module. It has no tag yet; its first, `v0.1.0`, follows the 0001 PLAN's P4,
 which titles the section below `v0.1.0`.
 
 ## Unreleased
@@ -44,7 +44,8 @@ which titles the section below `v0.1.0`.
   only, and no longer type-checks a file of a second layout directory as a root file. A `File.Name` with a
   separator is now this refusal, not a staging failure. A `Layout.Dirs` entry with a segment that ends in
   `_gen.go` or `_gen_test.go` is refused too (row C13): the next run would have read the folder as a stale
-  generated file.
+  generated file. So is any segment that ends in `.go`, in any letter case, such as `gen.go`: `Write` would succeed
+  and `Check` then fail on a directory where it expects a Go source file.
 
 - `load.Loader` bounds a run's reading (rows B1, B7 to B9 and B15 of the 0005 MADR): `load.Limits` and
   `load.NewLoader`, with the defaults of S43 as caps that a caller may lower and not raise; `Acquire` reads at most one

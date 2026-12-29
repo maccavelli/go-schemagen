@@ -1,6 +1,6 @@
 ---
 status: "accepted"
-date: 2026-12-28
+date: 2026-12-29
 decision-makers: repository owner
 ---
 # Share one Go-stdlib schema generator across the fleet, split out of acp-go-sdk2's generator
@@ -156,7 +156,7 @@ never emits it. Adding a refused keyword is an amendment to this record.
 | `$schema` | supported | Must name draft 2020-12; any other dialect is refused | all |
 | `$id` | annotated | Identity for `$ref` resolution; carried into emitted schemas | mcpgen, schemagen, HFSC (inline in all 23 files) |
 | `$defs` | supported | One named Go type per definition | all |
-| `$ref` | supported | Local and same-module references; remote fetch refused; cycles per row S2 | all |
+| `$ref` | supported | Local and same-module references; remote fetch refused; cycles per row S2 *(2026-12-29, owner: "Pin today's refusal (Recommended)": "local" is `#/$defs/<name>` only; [0009-MADR-in-house-schema-conformance-tests.md](0009-MADR-in-house-schema-conformance-tests.md), row CT14)* | all |
 | `$vocabulary` | supported | A required vocabulary outside 2020-12's core, applicator, validation, meta-data, format-annotation and content is refused (mcpgen's rule) | mcpgen |
 | `$comment` | annotated | Dropped from Go | none |
 | `$anchor`, `$dynamicRef`, `$dynamicAnchor` | refused | No fleet use | none (mcpgen refuses the dynamic pair) |
@@ -663,6 +663,8 @@ record decides only the order and the parity rule.
   deviation entry of the same date holds the evidence.
 * **2026-12-28, row S54 and the `v0.1.0` contents (strict decode).** go-mcp-lib's record `0030-MADR-define-a-canonical-server-identity-and-peer-endpoint-schema.md` (repository go-mcp-lib) decides in its row S14 that an unknown member makes `Parse` fail, "strict on purpose", and in S22 that it waits for a go-schemagen tag whose engine renders its schema. No row here built strict decode: KP14 says "supported" and the keyword table's decode sentence was not implemented (see the pointer at line 169). Owner ruling: "Add strict decode to go-schemagen (Recommended)". Row S54 is added, P4 gains step 7, and the PLAN's P7 names what `v0.1.0` must contain for that record. Decision changed: the keyword table's "strict decode refuses unknown members" is now built in P4, not left open; [0005-MADR-public-engine-fidelity-confinement-and-bounds.md](0005-MADR-public-engine-fidelity-confinement-and-bounds.md) row F3 is the contract only until then.
 * **2026-12-28, row S54 decided (strict decode on everywhere).** The owner ruled S54 "On everywhere, follows schema (Recommended)", the case rule "Exact case for closed objects (Recommended)" and go-mcp-lib 0030's `peers` "Map, closed values (Recommended)", conditional on ACP's generated code being unchanged; [0006-REPORT-strict-decode-default.md](../reports/0006-REPORT-strict-decode-default.md) shows it is (920 files identical, 0 closed objects in ACP's schemas). Decision changed: the "generation option that is off for ACP" is struck; there is no flag. Added: the exact-case rule, P4 step 7's coverage of flattened members, flat variants and the closed empty definition, and the inversion of F3's `TestClosedAndPlainDropExtra`. The `v0.1.0` contents line now says `peers` is a map of closed values, not an array.
+* **2026-12-29, row S55 (repeated keys in closed objects).** *(Entry added later the same day; the row itself was added with the ruling.)* Owner: "go-schemagen refuses on closed objects (Recommended)". Row S55 is added and P4 step 7 builds it beside S54. Decision changed: a closed object and its map properties refuse a repeated key; open objects are unchanged.
+* **2026-12-29, the first tag moves ahead of P7.** Owner: "Interim v0.1.0 after P4 (Recommended)". `v0.1.0` is tagged after P4, and P7's tag is `v0.2.0` (the PLAN's "Interim tag" section). No row changes: S40's `v0.x.y` rule holds for both tags, and S54's and S55's "the first tag, `v0.1.0`, includes it" stays true.
 
 ### Owner rulings (2026-12-26, P2 delta review)
 

@@ -1,6 +1,6 @@
 ---
 status: "in-progress"
-date: 2026-12-28
+date: 2026-12-29
 associated-madr: "0005-MADR-public-engine-fidelity-confinement-and-bounds.md"
 ---
 # Implement value-schema fidelity, output-path confinement and the decided load caps in the public engine
@@ -27,7 +27,7 @@ to `EH6` (engine hardening), chosen so they collide with neither the 0001 PLAN's
 
 ## Grounding Reference
 
-- The MADR above: accepted 2026-12-28, with 49 state-table rows: 35 `decided`, 14 `out of scope`, none `open`. The
+- The MADR above: accepted 2026-12-28, with ~~49 state-table rows: 35 `decided`~~ 52 state-table rows *(2026-12-29: C12, C13 and B21 added)*: 38 `decided`, 14 `out of scope`, none `open`. The
   owner's rulings on F3, C10, B9, B12 and B15 are quoted in its "Owner rulings, 2026-12-28". Its "What a later PLAN
   has to re-ground" is this PLAN's phase EH0.
 - [0004-REPORT-engine-performance-and-hardening-assessment.md](../reports/0004-REPORT-engine-performance-and-hardening-assessment.md):
@@ -77,7 +77,7 @@ to `EH6` (engine hardening), chosen so they collide with neither the 0001 PLAN's
 
 ## Goal
 
-Build the MADR's 35 decided rows in the public engine (`load`, `model`, `emit`, `output`) and the ACP plug-in's call
+Build the MADR's ~~35~~ 38 *(2026-12-29)* decided rows in the public engine (`load`, `model`, `emit`, `output`) and the ACP plug-in's call
 sites: new behavior seen failing first, unchanged behavior pinned green and proven by its plant, every plant caught,
 ACP output byte-identical, and the path and cancellation cases green on macOS, Linux and native Windows before the push. Then the public engine refuses value
 schemas it would have widened, writes only inside its output root, applies S43's load caps with a location, and
@@ -234,6 +234,16 @@ documentation plant run by hand on a scratch copy.
 | EH1-10 | F12 | `load.DeepCopyDefinition` drops the presence bits | `model.TestNullPlacementsRefused` copy case |
 | EH1-11 | F13 | `mapValues` returns `any` for boolean `false` | `model.TestClosedEmptyObjectNotMap` property case |
 | EH1-12 | F14 | definitions are visited in map order instead of sorted order | `model.TestRefusalOrderDeterministic` |
+| EH1-13 | F5 | *(Added 2026-12-28; listed here 2026-12-29.)* a type-less object with properties counts as rejecting null | `model.TestNullConstMember` |
+| EH1-14 | F6 | *(Added 2026-12-28; listed here 2026-12-29.)* presence is read from the bytes again, so an escaped key is missed | `load.TestPresenceEscapedKeys` |
+| EH1-15 | Issue #1 format | *(Added 2026-12-28; listed here 2026-12-29.)* a refusal's pointer drops the source name | `model.TestRefusalPointer` |
+| EH1-16 | Issue #1 format | *(Added 2026-12-28; listed here 2026-12-29.)* a pointer's `~` and `/` are not escaped | `model.TestRefusalPointers` |
+| EH1-17 | F6 | *(Added 2026-12-28; listed here 2026-12-29.)* a present null default is emitted as a default | `TestEngineCases/accept-default-null` |
+| EH1-18 | S14 (as declared) | *(Added 2026-12-28; listed here 2026-12-29.)* `Definition` gains a field `onlyConst` never placed | `model.TestDefinitionFieldsCovered` |
+| EH1-19 | F6 | *(Added 2026-12-28; listed here 2026-12-29.)* a field with a present null default loses `omitempty` | `TestNullDefault` |
+| EH1-20 | F6 | *(Added 2026-12-28; listed here 2026-12-29.)* the generated nil guard of a pointer field's check is dropped | `TestNullDefaultValidate` |
+| EH1-21 | S14 (as declared) | *(Added 2026-12-28; listed here 2026-12-29.)* `onlyConst` stops reading `Title` | `model.TestOnlyConstReadsEveryField` |
+| EH1-22 | S14 (as declared) | *(Added 2026-12-28; listed here 2026-12-29.)* `onlyConst` stops reading `Decoding` | `model.TestOnlyConstReadsEveryField` |
 | EH2-01 | C1 | the path contract skips the `..` segment check | `output.TestPathContract` |
 | EH2-02 | C2 | the preflight drops its `Lstat` link check | `output.TestRootPreflight` in-root link case |
 | EH2-03 | C3 | publish with `os.Rename` on joined paths instead of the rooted rename | `output.TestWriteRooted`: the seam records no rooted rename |
@@ -291,7 +301,7 @@ documentation plant run by hand on a scratch copy.
 | EH5-04 | B19 | the generation's import mutex is removed | `output.TestCheckConcurrently` under `-race`: a data race |
 | EH6-01 | X3 | put the "no engine code" sentence back into the root `README.md` on a scratch copy | the X3 docs check reports it |
 
-65 plants *(2026-12-28, pass 2: was 48; 2026-12-29, pass 3: was 50; pass 4: was 55; EH3 pass 2: was 56; EH3 pass
+~~65~~ 79 plants *(2026-12-29, records pass: 78 in `testdata/plants.json` (1 in EH0, 22 in EH1, 16 in EH2, 25 in EH3, 10 in EH4, 4 in EH5) and EH6-01 by hand; the EH1 passes' running totals of 54, 57 and 58 counted a different set)* *(2026-12-28, pass 2: was 48; 2026-12-29, pass 3: was 50; pass 4: was 55; EH3 pass 2: was 56; EH3 pass
 3: was 58; pass 4: was 62)*: 64 in `testdata/plants.json` (1 in EH0, 12 in
 EH1, 16 in EH2 *(2026-12-29, pass 4: was 15)*, 21 in EH3 *(2026-12-29, EH3 pass 2: was 12; pass 3: was 14; pass 4: was 18)*, 10 in EH4, 4 in EH5) and EH6-01 by hand. 37 decided rows carry at least one plant *(C12
 and C13 added)*; C8 carries none, as the MADR states.
@@ -473,14 +483,14 @@ and caught by `make plants PHASE=EH0`, both `docs/README.md` updates landed on t
    Refusal order stays sorted definitions, then `subschemas` order (F14).
 4. `emit` changes only if EH0's reading of the null dispatch shows F5 needs it; any such change leaves ACP bytes
    unchanged under the parity checks.
-5. Plants EH1-01 to EH1-12.
+5. Plants EH1-01 to EH1-12. *(2026-12-29: EH1-13 to EH1-22 were added by passes 2 to 4.)*
 
 **Files:** `load/load.go`, `load/copy.go`, `load/load_test.go`; `model/schema.go`, `model/model.go`,
 `model/fields.go`, `model/defaults.go` as needed, `model/rows_test.go` and new `model` test files;
 `internal/parity/acp/acpload/manifest.go` and `merge.go` (presence through the merge); `model/flatten.go`
 (its subschema compares); the new engine case; `emit/types.go` only
 under step 4; `testdata/plants.json`; documents as below.
-**Exit:** no blocker; F1 to F8 and F11 to F13 tested, F14's model half tested; EH1-01 to EH1-12 caught; the four
+**Exit:** no blocker; F1 to F8 and F11 to F13 tested, F14's model half tested; ~~EH1-01 to EH1-12~~ EH1-01 to EH1-22 *(2026-12-29)* caught; the four
 parity checks pass.
 **Docs:** doc comments on the presence fields and on `Build`'s refusals; the comment at `load/load.go` lines 91 to 94
 rewritten to F2's contract; `docs/architecture.md` on the boolean-schema and null contracts; a `CHANGELOG.md`
@@ -712,6 +722,7 @@ entry.
    Windows (they are in the pre-push three-OS path/cancellation set); list any OS-conditional subtest in
    `testdata/goos-gated-tests.txt` and run `python3 scripts/check_goos_tests.py`.
 8. Plants EH4-01 to EH4-10; race50 for the tests named under "Gates".
+9. *(Added 2026-12-29, owner: "One dated amendment (Recommended)", MADR dispositions.)* Test the cleanup after a failed `MkdirAll` in `Write` (`output/write.go` line 102) through the rooted seam, seen failing on a scratch copy, with its plant.
 
 **Files:** `load/load.go`, `model/model.go`, `emit/file.go`, `output/check.go`, `output/write.go` and their tests;
 the call sites of step 6; `testdata/stubgo/main.go`; `testdata/goos-gated-tests.txt` if step 7 applies;
@@ -868,7 +879,8 @@ a `CHANGELOG.md` entry.
    sentence remains in `docs/README.md` after 0003's commits. *(Note, 2026-12-29, owner: "Add it to X3 and EH6
    (Recommended)": the root `doc.go` lines 9 to 11 still say the engine does not exist and name `codec`, `reflector`,
    `toolschema` and `cli`, none of which exist; they are corrected here too, and step 2's check reads that file as well.
-   Step 3 alone would not reach it: it fixes only what EH1 to EH5 left false.)*
+   Step 3 alone would not reach it: it fixes only what EH1 to EH5 left false.)* *(2026-12-29: the root `README.md` and `doc.go` sentences were corrected early, in the records and docs pass; step 2 and EH6-01 still run, and step 1 re-reads both.)*
+   *(Added 2026-12-29, owner: "One dated amendment (Recommended)", MADR dispositions.)* Add `internal/util/util_test.go`, covering each of its five exported helpers, each test seen failing on a scratch copy.
 2. The X3 docs check: read both files at the commit and confirm neither sentence remains; run EH6-01 by hand on a
    scratch copy and record what the check reported.
 3. Read `docs/architecture.md`, the package docs (`doc.go`, each package's doc comment) and `CHANGELOG.md` whole
@@ -901,6 +913,12 @@ The phase-specific stops, each reported to the owner with three resolutions, rec
 Each phase has two passes. A third pass on one phase is a deviation: stop, report it to the owner as a failure of the
 record, with the evidence and the resolutions, and record the ruling as a dated deviation entry here (and in the MADR
 when a decision or fact changes) before any further pass. Each pass is a fresh agent with a self-contained brief.
+
+**Pass budget deviations (entries added 2026-12-29; each pass was opened on the owner's word, quoted):**
+
+- EH1 pass 3 (2026-12-28): "Pass 3: fix both (Recommended)"; pass 4: "Pass 4: add the case (Recommended)".
+- EH2 pass 3 (2026-12-29): "Pass 3: fix all (Recommended)"; pass 4: "Refuse any .go-named folder (Recommended)".
+- EH3 pass 3: "Pass 3: fix all (Recommended)"; pass 4: "Pass 4: cycle refusal wins (Recommended)"; pass 5: "Pass 5: add the tests (Recommended)" (all 2026-12-29).
 
 ## Interactions
 
@@ -941,13 +959,13 @@ rows twice and state B3's correct P4 home.
 
 ## Rollout
 
-No release of its own. go-schemagen has no tag; its first, `v0.1.0`, is the exit of the 0001 PLAN's P7 (row S40).
+No release of its own. go-schemagen has no tag; its first, `v0.1.0`, is ~~the exit of the 0001 PLAN's P7~~ after the 0001 PLAN's P4 *(2026-12-29, owner: "Interim v0.1.0 after P4 (Recommended)")* (row S40).
 This PLAN lands as commits on `main` ahead of P3. The signature changes are v0 changes S40 allows, and no module
 outside this repository requires go-schemagen (MADR, searched 2026-12-28). `CHANGELOG.md` collects the changes
 under `Unreleased`.
 
-Pushes happen after the pre-push run passes over the batch, on the owner's word in that turn. No tag is planned. If
-the owner wants a tag before P7, the 0001 PLAN is amended for it, and the tag is made on the owner's word in that
+Pushes happen after the pre-push run passes over the batch, on the owner's word in that turn. No tag is planned by this PLAN. ~~If
+the owner wants a tag before P7, the 0001 PLAN is amended for it,~~ *(2026-12-29: the 0001 PLAN is amended for an interim tag after P4.)* It was to be amended for it, and the tag is made on the owner's word in that
 turn, only after the pushed commit's macOS CI jobs have run and passed.
 
 ## Rollback
@@ -963,8 +981,8 @@ turn, only after the pushed commit's macOS CI jobs have run and passed.
 
 ## Completion Criteria
 
-No blocker. EH0's closure commit landed and is recorded. The 35 decided rows tested with new behavior seen failing
-first and preserved behavior pinned green with its plant (`C8` covered by MADR's P3 forward contract). The 47
+No blocker. EH0's closure commit landed and is recorded. The ~~35~~ 38 *(2026-12-29)* decided rows tested with new behavior seen failing
+first and preserved behavior pinned green with its plant (`C8` covered by MADR's P3 forward contract). The ~~47~~ 78 *(2026-12-29)*
 declared plants caught and EH6-01 caught by hand. ACP output byte-identical in every phase and on three operating
 systems before the push. The pre-push run green, the C10 leg and the path and cancellation set included. EH5's E1
 comparison within its bounds on `<bench-host>`. The docs, package comments and `CHANGELOG.md` true to the engine.
@@ -973,7 +991,7 @@ The pointers into the 0001 records landed. This PLAN's status is `implemented` o
 ## Execution Record
 
 Phase EH0 ran pass 1 but is **not closed** (its exit items are listed in EH0 step 10 and the review entry at the end
-of this section). ~~EH1 to EH6 have not run.~~ *(2026-12-28: EH1 pass 1 ran, see its entry at the end of this section; EH2 to EH6 have not run.)* Each pass is recorded here as `### EHn, pass k (date)`: the tree it
+of this section). ~~EH1 to EH6 have not run.~~ *(2026-12-28: EH1 pass 1 ran, see its entry at the end of this section; ~~EH2 to EH6 have not run.~~)* *(2026-12-29: EH0 closed (`0b61a3d`); EH1 (`3b7fdb3`), EH2 (`a4db428`) and EH3 (`68aea49`) are committed; EH4 to EH6 have not run.)* Each pass is recorded here as `### EHn, pass k (date)`: the tree it
 built on, the phase host by kind, the commands and their exit codes, the failing-first evidence, the plants output,
 the parity evidence, and a dated entry for every deviation.
 
@@ -1962,7 +1980,7 @@ message (that check runs first). Records: PLAN step 7 and the EH2 Exit line corr
 
 * Cleanup after a failed `MkdirAll` (`output/write.go`, line 103) is untested. Pre-existing; not in any EH2 row.
 * For the coordinator: `internal/mutate` fails on the Windows laptop at `git init -b main` (exit 128), probably that
-  host's git version; unconfirmed, not investigated here.
+  host's git version; unconfirmed, not investigated here. *(2026-12-29: fixed in record 0003, `5a93252`: git 2.56.0 on Windows refuses the null device as `GIT_CONFIG_GLOBAL`.)*
 
 **Not done, and why.** The pre-push cross-OS run is the pre-push run's. No goroutine or timer test was added, so no
 race50. Nothing staged, nothing committed.
