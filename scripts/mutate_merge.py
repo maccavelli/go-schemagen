@@ -47,6 +47,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from mutate_parity import LINE_RE, SUMMARY_RE, Gate, parse_method
+from mutate_run_shard import read_replaced
 
 EXEMPT = frozenset({"j", "goos"})
 FIELD_ORDER = ("select", "last", "j", "timeout", "floor", "skip", "tree", "goos", "go")
@@ -140,8 +141,9 @@ def attach_report(results: list[Result], path: Path, goos: str) -> None:
 
 
 def read_json(path: Path) -> dict | None:
+    """A status or heartbeat file, which a live driver may be replacing; None when it cannot be read."""
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(read_replaced(path))
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None

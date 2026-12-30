@@ -6,6 +6,7 @@ editor opens. Nothing here touches the working tree of this repository.
 from __future__ import annotations
 
 import atexit
+import contextlib
 import os
 import shutil
 import stat
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parent
 REPO = SCRIPTS.parent
@@ -127,6 +129,23 @@ def make_stub_go(version: str, *, need_gotoolchain_local: bool = False) -> str:
     cfg = version + "\n" + ("need-gotoolchain-local\n" if need_gotoolchain_local else "")
     Path(str(copy) + ".cfg").write_text(cfg, encoding="utf-8", newline="\n")
     return str(copy)
+
+
+@contextlib.contextmanager
+def refused_reads(name: str, errors: list):
+    """The first len(errors) reads of a file called name raise them in turn; yields the list of its reads."""
+    real = Path.read_text
+    pending, reads = list(errors), []
+
+    def read_text(path: Path, *args, **kwargs) -> str:
+        if path.name == name:
+            reads.append(path)
+            if pending:
+                raise pending.pop(0)(13, "injected refusal", str(path))
+        return real(path, *args, **kwargs)
+
+    with mock.patch.object(Path, "read_text", read_text):
+        yield reads
 
 
 def fail_lines(output: str) -> list[str]:

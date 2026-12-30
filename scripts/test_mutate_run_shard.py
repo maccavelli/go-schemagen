@@ -7,7 +7,10 @@ writes the ready file, takes a lock directory (refusing with exit 75 under `--ma
 the job as its child and releases the lock. Every wait is for an event (a file appearing or changing); the bound
 on each only guards a hang, and the runner's own guard is far above the test's, so no clock decides a case.
 
-Before its last signal (the exit record, or the exit-75 line), the stand-in wrapper lets go of everything it holds in
+A test's cleanup waits for every wrapper it launched to record its end before the directory is removed, so a test
+that fails early does not remove it under a running driver.
+
+Before its last signal (the exit record), the stand-in wrapper lets go of everything it holds in
 the test's temporary directory: its stdout and stderr (the launcher's `.launch` file) and its working directory. On
 Windows an open handle or a working directory keeps a file or directory from being removed, so otherwise the test's
 cleanup races the wrapper's exit (WinError 32).
@@ -26,7 +29,7 @@ from pathlib import Path
 from unittest import mock
 
 import mutate_run_shard
-from testsupport import run_script
+from testsupport import refused_reads, run_script
 
 BOUND_S = 60.0
 # The runner's guard against a hang: far above every wait of the test, so it ends a runner only after the test has
@@ -41,6 +44,11 @@ args = sys.argv[2:]
 sites_file = Path(args[args.index("-only-file") + 1])
 report = Path(args[args.index("-o") + 1])
 chunk = sites_file.name.split(".")[0]
+refuse = list(cfg.get("refuse", []))
+def read(path):
+    if refuse:
+        raise {"PermissionError": PermissionError, "FileNotFoundError": FileNotFoundError}[refuse.pop(0)](str(path))
+    return path.read_text()
 waits = cfg.get("waits", {}).get(chunk)
 if waits:
     path, kind = Path(waits["path"]), waits["kind"]
@@ -50,10 +58,10 @@ if waits:
             break
         if kind == "seq2" and path.exists():
             try:
-                if json.loads(path.read_text()).get("seq", 0) >= 2:
+                if json.loads(read(path)).get("seq", 0) >= 2:
                     break
-            except ValueError:
-                pass
+            except (ValueError, PermissionError, FileNotFoundError):
+                pass  # being replaced by the driver: read it again
         time.sleep(0.02)
     else:
         print("runner: waited out its bound for", path)
@@ -101,12 +109,16 @@ while True:
             let_go()
             log.write("refused: the run lock is held, exit 75\n")
             log.close()
+            record.joinpath(f"{os.getpid()}.json").write_text(json.dumps({**entry, "exit": 75}))
             sys.exit(75)
         time.sleep(0.02)
 child = subprocess.Popen(job, stdout=log, stderr=log)
 entry["child"] = child.pid
 (record / f"{os.getpid()}.json").write_text(json.dumps(entry))
 code = child.wait()
+hold = os.environ.get("STANDIN_HOLD")
+while hold and not Path(hold).exists() and time.monotonic() < end:
+    time.sleep(0.02)
 lock.rmdir()
 log.write(f"exit {code}\n")
 log.close()
@@ -139,6 +151,9 @@ class RunShardTest(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory(prefix="test-mutate-run-shard-")
         self.addCleanup(tmp.cleanup)
+        # Runs after a test's own cleanups (which release its runners) and before the directory is removed.
+        self.launched = 0
+        self.addCleanup(self.await_wrappers)
         self.root = Path(tmp.name)
         (self.root / "runner.py").write_text(RUNNER, encoding="utf-8")
         (self.root / "wrapper.py").write_text(WRAPPER, encoding="utf-8")
@@ -165,10 +180,12 @@ class RunShardTest(unittest.TestCase):
 
     def launch(self, manifest: Path, runner: list[str], *extra: str, env: dict[str, str] | None = None):
         full = {**self.env, **(env or {})}
-        return run_script("mutate_run_shard.py", "launch", "--manifest", str(manifest), "--host", "h",
+        proc = run_script("mutate_run_shard.py", "launch", "--manifest", str(manifest), "--host", "h",
                           "--wrap", json.dumps([sys.executable, str(self.root / "wrapper.py")]),
                           "--heartbeat-s", "0.05", "--ready-timeout", str(BOUND_S), *extra, "--", *runner,
                           cwd=self.root, env=full)
+        self.launched += proc.returncode == 0
+        return proc
 
     def records(self) -> list[dict]:
         """The stand-in wrapper's records; one it is still writing counts as not there yet."""
@@ -179,6 +196,9 @@ class RunShardTest(unittest.TestCase):
             except (OSError, ValueError):
                 continue
         return out
+
+    def await_wrappers(self) -> None:
+        wait_for(lambda: sum("exit" in r for r in self.records()) >= self.launched, "every wrapper ending")
 
     def release(self, path: Path) -> None:
         path.write_text("go", encoding="utf-8")
@@ -260,7 +280,57 @@ class RunShardTest(unittest.TestCase):
         self.assertFalse((second.parent / "h" / "driver.pid").exists(), "the second driver started")
         self.release(hold)
         wait_for(lambda: state(first.parent / "h" / "chunk-000.status") == "done", "the first driver finishing")
-        wait_for(lambda: any("exit" in r for r in self.records()), "the first wrapper ending")
+        wait_for(lambda: any(r.get("exit") == 0 for r in self.records()), "the first wrapper ending")
+
+    def test_a_refused_heartbeat_read_does_not_fail_the_chunk(self) -> None:
+        # On Windows a read that meets the driver's replace of heartbeat.json raises PermissionError; elsewhere a
+        # reader may see the file missing. The stand-in runner's first two reads raise, by injection.
+        manifest = self.plan("run", sites=2)
+        run = manifest.parent
+        runner = self.runner({"refuse": ["PermissionError", "FileNotFoundError"],
+                              "waits": {"chunk-000": {"path": str(run / "h" / "heartbeat.json"), "kind": "seq2"}}})
+        proc = run_script("mutate_run_shard.py", "drive", "--manifest", str(manifest), "--host", "h",
+                          "--heartbeat-s", "0.05", "--", *runner)
+        log = (run / "h" / "chunk-000.log").read_text(encoding="utf-8")
+        self.assertEqual(state(run / "h" / "chunk-000.status"), "done", log)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_cleanup_waits_for_the_wrapper_of_a_test_that_ended_early(self) -> None:
+        # A test that fails between its launch and its own wait must not remove the directory while the wrapper still
+        # holds its log there (WinError 32). The wrapper is held until the cleanup's wait releases it.
+        outer = tempfile.TemporaryDirectory(prefix="test-mutate-hold-")
+        self.addCleanup(outer.cleanup)
+        hold = Path(outer.name) / "hold"
+        self.addCleanup(self.release, hold)
+        at_removal: list[list] = []
+        real_wait_for = wait_for
+
+        def releasing_wait_for(check, what: str) -> None:
+            if what == "every wrapper ending":
+                self.release(hold)
+            real_wait_for(check, what)
+
+        class Probe(RunShardTest):
+            def setUp(probe) -> None:
+                real_cleanup = tempfile.TemporaryDirectory.cleanup
+
+                def observed(tmp) -> None:
+                    at_removal.append([r.get("exit") for r in probe.records()])
+                    real_cleanup(tmp)
+
+                with mock.patch.object(tempfile.TemporaryDirectory, "cleanup", observed):
+                    super().setUp()
+                probe.env["STANDIN_HOLD"] = str(hold)
+
+            def probe(probe) -> None:
+                proc = probe.launch(probe.plan("run", sites=2), probe.runner({}))
+                probe.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+        result = unittest.TestResult()
+        with mock.patch(f"{__name__}.wait_for", releasing_wait_for):
+            Probe("probe").run(result)
+        self.assertEqual((result.errors, result.failures), ([], []))
+        self.assertEqual(at_removal, [[0]], "the directory was removed while the wrapper was still running")
 
     def test_launch_refuses_a_bad_wrap_and_a_zero_timeout(self) -> None:
         manifest = self.plan("run", sites=2)
@@ -271,6 +341,24 @@ class RunShardTest(unittest.TestCase):
         proc = run_script("mutate_run_shard.py", "launch", "--manifest", str(manifest), "--host", "zz", "--", "x",
                           cwd=self.root, env=full)
         self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+
+
+class WaitReadyTest(unittest.TestCase):
+    """The launcher's read of the ready file, against a read refused while the file is being replaced."""
+
+    def test_a_refused_ready_read_is_read_again(self) -> None:
+        tmp = tempfile.TemporaryDirectory(prefix="test-mutate-ready-")
+        self.addCleanup(tmp.cleanup)
+        ready = Path(tmp.name) / "ready.json"
+        ready.write_text('{"ticket": "t-1"}', encoding="utf-8")
+        for error in (PermissionError, FileNotFoundError):
+            with self.subTest(error.__name__):
+                with refused_reads(ready.name, [error]) as reads:
+                    try:
+                        data = mutate_run_shard.wait_ready(ready, None, time.monotonic() + BOUND_S)
+                    except OSError as err:
+                        self.fail(f"the launcher gave up on a refused read: {err!r}")
+                self.assertEqual((data, len(reads)), ({"ticket": "t-1"}, 2))
 
 
 class WriteJsonTest(unittest.TestCase):

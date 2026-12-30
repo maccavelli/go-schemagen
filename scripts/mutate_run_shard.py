@@ -74,6 +74,18 @@ def write_json(path: Path, data: dict, replace=os.replace) -> None:
             time.sleep(REPLACE_PAUSE_S)
 
 
+def read_replaced(path: Path) -> str:
+    """The text of a file another process replaces (write_json). A read that meets the replace is refused
+    (PermissionError on Windows) or may find no file, so it is tried up to REPLACE_TRIES times, a short pause apart;
+    the count, not a clock, bounds it, and the last error is raised."""
+    for attempt in range(1, REPLACE_TRIES):
+        try:
+            return path.read_text(encoding="utf-8")
+        except (PermissionError, FileNotFoundError):
+            time.sleep(REPLACE_PAUSE_S)
+    return path.read_text(encoding="utf-8")
+
+
 def host_chunks(manifest: dict, host: str) -> list[dict]:
     retired = set(manifest.get("retired", []))
     return [c for c in manifest["chunks"] if c["host"] == host and c["id"] not in retired]
@@ -204,8 +216,8 @@ def wait_ready(ready: Path, child: subprocess.Popen | None, deadline: float) -> 
                 data = json.loads(ready.read_text(encoding="utf-8"))
                 if isinstance(data, dict):
                     return data
-            except ValueError:
-                pass
+            except (ValueError, PermissionError, FileNotFoundError):
+                pass  # half written, or being replaced: read it again
         if child is not None and child.poll() is not None and not ready.is_file():
             return None
         time.sleep(POLL_S)

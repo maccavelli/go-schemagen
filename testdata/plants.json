@@ -3472,6 +3472,101 @@
         "./model"
       ],
       "expect": "--- FAIL: TestRefHopGroups/a_definition_that_refers_to_itself_is_no_group"
+    },
+    {
+      "id": "FM1-52-replaced-file-read-not-retried",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "    for attempt in range(1, REPLACE_TRIES):\n        try:\n            return path.read_text",
+      "replacement": "    for attempt in range(1, 1):\n        try:\n            return path.read_text",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_merge.py"
+      ],
+      "expect": "FAIL: test_a_heartbeat_read_that_meets_a_replace_is_retried ("
+    },
+    {
+      "id": "FM1-53-merge-reads-without-the-retry",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/mutate_merge.py",
+      "anchor": "        data = json.loads(read_replaced(path))\n",
+      "replacement": "        data = json.loads(path.read_text(encoding=\"utf-8\"))\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_merge.py"
+      ],
+      "expect": "FAIL: test_a_heartbeat_read_that_meets_a_replace_is_retried ("
+    },
+    {
+      "id": "FM1-54-stand-in-runner-read-not-retried",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/test_mutate_run_shard.py",
+      "anchor": "            except (ValueError, PermissionError, FileNotFoundError):\n                pass  # being replaced",
+      "replacement": "            except ValueError:\n                pass  # being replaced",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_a_refused_heartbeat_read_does_not_fail_the_chunk ("
+    },
+    {
+      "id": "FM1-55-launcher-ready-read-not-retried",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "            except (ValueError, PermissionError, FileNotFoundError):\n",
+      "replacement": "            except ValueError:\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_a_refused_ready_read_is_read_again ("
+    },
+    {
+      "id": "FM1-56-cleanup-does-not-wait-for-the-wrapper",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/test_mutate_run_shard.py",
+      "anchor": "        self.addCleanup(self.await_wrappers)\n",
+      "replacement": "",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_cleanup_waits_for_the_wrapper_of_a_test_that_ended_early ("
     }
   ]
 }

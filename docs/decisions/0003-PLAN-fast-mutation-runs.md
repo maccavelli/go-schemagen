@@ -1154,3 +1154,48 @@ panicked, `test timed out after 10m0s`, with `TestRun`, `TestStagedRun` and `Tes
 2. `TestGuardDuration` built its expected duration from the code's own `grace` constant, so `grace` set to 0 passed. It
    now expects the timeout plus a literal two minutes (row F11). Plant FM2-25 sets `grace` to 0. **Red first:** against
    the old assertion FM2-25 was not caught (the command passed).
+
+**Dated deviation (2026-12-30): a heartbeat read that meets a replace (F45), fixed.** Opened by the owner's ruling on the
+pre-push run's failure, verbatim: "Diagnose and fix now (Recommended)". This closes follow-up (1) of "FM2, pass 1" and
+the read side of its follow-up (3), and explains the unexplained flake of 2026-12-27.
+
+* **Failure.** On a Windows laptop, `make PYTHON=python test-scripts` ended with 1 failure and 1 error, both
+  `test_detached_driver_outlives_its_launcher_and_beats`: `'failed' != 'done'`, then WinError 32 on the wrapper's log.
+* **Cause.** The stand-in runner polled `heartbeat.json` and caught only `ValueError`. On a Windows laptop, with one
+  process replacing a file by `os.replace` and another reading it, 17,178 of 40,000 reads raised `PermissionError`. An
+  injected refusal gives the same `'failed' != 'done'`, with the runner's traceback in the chunk log, on macOS. The
+  failed run's own chunk log was lost with its directory, so that run's traceback was not seen.
+* **Production was exposed, in its readers.** The writer already retried. `mutate_merge.py` read a refused heartbeat as
+  an old one ("the driver is gone") and a refused status as `not started` (both fail-closed, both a false diagnosis).
+  The launcher's `wait_ready` caught only `ValueError`, so a refused ready-file read would end `launch` with exit 2
+  while its job stays queued (that file's writer is the wrapper, outside this repository).
+* **The WinError 32 was no leak.** The driver's standard output is the wrapper's log and it holds it only while it runs.
+  The test failed before its wait for the wrapper, so the cleanup removed the directory under a running driver.
+
+| Case | Outcome | Test |
+| :--- | :--- | :--- |
+| The merge reads a status or heartbeat file as it is replaced (`PermissionError` or `FileNotFoundError`) | `read_replaced` tries again, up to 50 times, counted in attempts | `test_a_heartbeat_read_that_meets_a_replace_is_retried` |
+| Every try is refused, or the file is absent | as before: unreadable, so the chunk FAILs | `test_heartbeat_read_retries_are_bounded_by_a_count` |
+| A partly written file | cannot be seen of a `write_json` file (atomic replace); a `ValueError` still reads as unreadable, or is read again in a poll | existing |
+| The stand-in runner's read is refused | read again at its next poll | `test_a_refused_heartbeat_read_does_not_fail_the_chunk` |
+| The launcher's ready-file read is refused | read again at its next poll | `test_a_refused_ready_read_is_read_again` |
+| A test ends while its wrapper still holds the log | the cleanup waits for every launched wrapper's final record before it removes the directory (the stand-in now records a refusal too) | `test_cleanup_waits_for_the_wrapper_of_a_test_that_ended_early` |
+| The driver's reads of its own status files; `driver.pid` | unchanged: nothing replaces them while they are read | none |
+
+**Red first.** With the tests and their seams over the unfixed code, on macOS, the five new tests gave 9 failures, all
+assertions (`'failed' != 'done'`, `[[None]] != [[0]]`, `1 != 50`, the false "driver is gone" and `not started`
+messages). Every refusal is injected and every wait is for an event; no clock decides a case.
+
+**Plants** `FM1-52` (the retry removed), `FM1-53` (the merge reads without it), `FM1-54` (the stand-in runner catches
+only `ValueError`), `FM1-55` (the launcher does), `FM1-56` (the cleanup does not wait).
+
+| Gate | Host | Result |
+| :--- | :--- | :--- |
+| `make test-scripts` | this macOS machine | exit 0 (185 tests) |
+| `make pre-add-check` | this macOS machine | exit 0 |
+| `make PYTHON=python test-scripts`, three times | the first Windows laptop, native | exit 0 each (185 tests) |
+| `make PYTHON=python test-scripts` | the second Windows laptop, native | exit 0 (185 tests) |
+| `make test-scripts` | the Linux machine | exit 0 (185 tests) |
+| `plants.py --phase FM1` | the Linux machine | 56 plants, 56 caught |
+
+**Exit.** No blocker. F45's row is unchanged: it states the writer's retry, and the readers now follow the same count.

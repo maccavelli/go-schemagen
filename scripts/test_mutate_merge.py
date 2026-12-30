@@ -10,10 +10,12 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import mutate_merge
+import mutate_run_shard
 from mutate_parity import Gate, read_log
-from testsupport import fail_lines, run_script
+from testsupport import fail_lines, refused_reads, run_script
 
 TREE = "a" * 64
 OTHER_TREE = "b" * 64
@@ -178,6 +180,38 @@ class MergeTest(unittest.TestCase):
     def test_failed_chunk_fails(self) -> None:
         self.two_hosts(states={"b": "failed"})
         self.assert_refused(self.merge(), "FAIL chunk b/chunk-000: status failed, not done (F40)")
+
+    def test_a_heartbeat_read_that_meets_a_replace_is_retried(self) -> None:
+        # The merge can read a live run's heartbeat and status while the driver replaces them. A refused read is
+        # tried again; without that, a live driver is reported gone.
+        for name in ("heartbeat.json", "chunk-000.status"):
+            for error in (PermissionError, FileNotFoundError):
+                with self.subTest(file=name, error=error.__name__):
+                    messages, reads = self.running_chunk_read(name, [error] * 3)
+                    self.assertEqual(messages, ["chunk b/chunk-000: still running (heartbeat 10 s old): incomplete, "
+                                                "not merged (F45)"])
+                    self.assertEqual(len(reads), 4)
+
+    def test_heartbeat_read_retries_are_bounded_by_a_count(self) -> None:
+        messages, reads = self.running_chunk_read("heartbeat.json", [PermissionError] * 1000)
+        self.assertEqual(len(reads), mutate_run_shard.REPLACE_TRIES)
+        self.assertEqual(messages, ["chunk b/chunk-000: status running, but the heartbeat is inf s old (over 300 s): "
+                                    "the driver is gone, the chunk failed (F45)"])
+
+    def running_chunk_read(self, name: str, errors: list) -> tuple[list[str], list]:
+        """chunk_state of a running chunk whose file called name refuses its first reads."""
+        tmp = tempfile.TemporaryDirectory(prefix="test-mutate-merge-read-")
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "b").mkdir()
+        (root / "b" / "chunk-000.status").write_text(json.dumps({"state": "running"}), encoding="utf-8")
+        (root / "b" / "heartbeat.json").write_text(json.dumps({"time": 1000.0}), encoding="utf-8")
+        chunk = {"id": "b/chunk-000", "host": "b", "status": "b/chunk-000.status", "log": "b/chunk-000.log"}
+        messages: list[str] = []
+        gate = mock.Mock(fail=messages.append)
+        with refused_reads(name, errors) as reads, mock.patch.object(mutate_run_shard.time, "sleep"):
+            self.assertFalse(mutate_merge.chunk_state(root, chunk, 1010.0, 300.0, gate))
+        return messages, reads
 
     def test_running_chunk_is_failed_when_its_heartbeat_is_stale_and_incomplete_when_live(self) -> None:
         # Row F45: a running chunk is never merged; a stale heartbeat names it failed.
