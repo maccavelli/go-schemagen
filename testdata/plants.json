@@ -4330,12 +4330,12 @@
       "expect": "FAIL: test_a_reused_pid_is_not_touched ("
     },
     {
-      "id": "FM1-80-resume-and-terminate-swapped",
+      "id": "FM1-80-running-process-ended",
       "phase": "FM1",
       "row": "F48",
       "file": "scripts/mutate_run_shard.py",
-      "anchor": "            if min(previous) >= 1:\n",
-      "replacement": "            if min(previous) < 1:\n",
+      "anchor": "        if min(counts) == 0:\n",
+      "replacement": "        if min(counts) < 0:\n",
       "command": [
         "{python}",
         "-m",
@@ -4346,15 +4346,15 @@
         "-p",
         "test_mutate_run_shard.py"
       ],
-      "expect": "FAIL: test_a_process_still_suspended_is_ended ("
+      "expect": "FAIL: test_a_resumed_process_is_left_running ("
     },
     {
       "id": "FM1-81-one-suspended-thread-is-enough",
       "phase": "FM1",
       "row": "F48",
       "file": "scripts/mutate_run_shard.py",
-      "anchor": "            if min(previous) >= 1:\n",
-      "replacement": "            if max(previous) >= 1:\n",
+      "anchor": "        if min(counts) == 0:\n",
+      "replacement": "        if max(counts) == 0:\n",
       "command": [
         "{python}",
         "-m",
@@ -4366,6 +4366,44 @@
         "test_mutate_run_shard.py"
       ],
       "expect": "FAIL: test_one_running_thread_leaves_the_process_alone ("
+    },
+    {
+      "id": "FM1-82-thread-owner-not-checked",
+      "phase": "FM1",
+      "row": "F48",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "                mine = api.owner(thread) == pid\n",
+      "replacement": "                mine = True\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_a_reused_thread_id_is_skipped ("
+    },
+    {
+      "id": "FM1-83-suspend-reintroduced",
+      "phase": "FM1",
+      "row": "F48",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "        return [api.suspend_count(thread) for thread in threads]\n",
+      "replacement": "        return [api.suspend(thread) for thread in threads]\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_a_running_wrappers_stale_marker_is_removed_and_the_wrapper_left_alone ("
     }
   ]
 }

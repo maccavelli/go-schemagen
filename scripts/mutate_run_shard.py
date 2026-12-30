@@ -34,7 +34,8 @@ spec until it has deleted the task, the operating system drops the lock when the
 owner file can be locked, or has none, is stale: its spec and definition are removed and the task deleted. Only
 tasks with a file in this user's directory are touched. A launcher killed between the suspended start and the
 resume leaves a process that never runs: `<task>.suspended`, written under such a lock, holds its pid and
-creation time, and the same sweep ends it when every thread of it is still suspended (row F48). A second detached job on the host queues behind the first; given
+creation time, and the same sweep ends it when every thread of it still reads a suspend count of 1 or more; the
+sweep only reads the counts and never suspends a thread (row F48). A second detached job on the host queues behind the first; given
 `--max-wait 0`, its wrapper refuses at once with exit 75 in its log, and its driver never starts (HL22).
 
 `drive` is the job. It writes `<host>/driver.pid`, rewrites `<host>/heartbeat.json` (time, pid, sequence number,
@@ -75,6 +76,9 @@ CREATE_SUSPENDED = 0x00000004
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 TH32CS_SNAPTHREAD = 0x00000004
 THREAD_SUSPEND_RESUME = 0x0002
+THREAD_QUERY_LIMITED_INFORMATION = 0x0800
+# NtQueryInformationThread's ThreadSuspendCount class: undocumented by Microsoft (MADR row F48, amended 2026-12-30).
+THREAD_SUSPEND_COUNT_CLASS = 35
 THREAD_FAILED = 0xFFFFFFFF
 PROCESS_TERMINATE = 0x0001
 SYNCHRONIZE = 0x00100000
@@ -231,7 +235,7 @@ def _kernel32():
             ("Thread32Next", wintypes.BOOL, [wintypes.HANDLE, ctypes.POINTER(ThreadEntry)]),
             ("OpenThread", wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]),
             ("ResumeThread", wintypes.DWORD, [wintypes.HANDLE]),
-            ("SuspendThread", wintypes.DWORD, [wintypes.HANDLE]),
+            ("GetProcessIdOfThread", wintypes.DWORD, [wintypes.HANDLE]),
             ("GetProcessTimes", wintypes.BOOL, [wintypes.HANDLE, *[ctypes.POINTER(wintypes.FILETIME)] * 4]),
             ("TerminateProcess", wintypes.BOOL, [wintypes.HANDLE, wintypes.UINT]),
             ("WaitForSingleObject", wintypes.DWORD, [wintypes.HANDLE, wintypes.DWORD]),
@@ -258,50 +262,58 @@ def process_in_job(pid: int) -> bool:
         k.CloseHandle(handle)
 
 
-def _open_threads(pid: int) -> list:
-    """Windows: a THREAD_SUSPEND_RESUME handle on each thread of the process, from a snapshot of the system's threads.
-    The caller closes them. A failed step closes those opened and raises OSError."""
-    ctypes, _, k, ThreadEntry = _kernel32()
-    snapshot = k.CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0)
-    if snapshot == ctypes.c_void_p(-1).value:
-        raise ctypes.WinError(ctypes.get_last_error())
+def owned_threads(api, pid: int, access: int) -> list:
+    """A handle with access on each thread the snapshot lists for the process. A thread id is reused once its thread
+    exits, so a thread whose owner (`GetProcessIdOfThread`) is now another process is closed and skipped. The caller
+    closes the handles returned; a failed step closes those opened and raises OSError."""
     threads = []
     try:
-        entry = ThreadEntry(dwSize=ctypes.sizeof(ThreadEntry))
-        more = k.Thread32First(snapshot, ctypes.byref(entry))
-        while more:
-            if entry.th32OwnerProcessID == pid:
-                thread = k.OpenThread(THREAD_SUSPEND_RESUME, False, entry.th32ThreadID)
-                if not thread:
-                    raise ctypes.WinError(ctypes.get_last_error())
+        for tid in api.thread_ids(pid):
+            thread = api.open_thread(tid, access)
+            try:
+                mine = api.owner(thread) == pid
+            except BaseException:
+                api.close(thread)
+                raise
+            if mine:
                 threads.append(thread)
-            more = k.Thread32Next(snapshot, ctypes.byref(entry))
+            else:
+                api.close(thread)
     except BaseException:
         for thread in threads:
-            k.CloseHandle(thread)
+            api.close(thread)
         raise
-    finally:
-        k.CloseHandle(snapshot)
     return threads
 
 
 def resume_process(pid: int) -> None:
     """Windows: resume the suspended thread of a process started with CREATE_SUSPENDED. `subprocess` closes the
     thread's handle, so it is found again. OSError when a step fails or no thread of the process was suspended."""
-    ctypes, _, k, _ = _kernel32()
-    threads = _open_threads(pid)
+    api = ProcessApi()
+    threads = owned_threads(api, pid, THREAD_SUSPEND_RESUME)
     resumed = 0
     try:
         for thread in threads:
-            previous = k.ResumeThread(thread)
+            previous = api.k.ResumeThread(thread)
             if previous == THREAD_FAILED:
-                raise ctypes.WinError(ctypes.get_last_error())
+                raise api.error()
             resumed += previous > 0
     finally:
         for thread in threads:
-            k.CloseHandle(thread)
+            api.close(thread)
     if not resumed:
         raise OSError(f"process {pid}: no suspended thread was resumed")
+
+
+def suspend_counts(api, pid: int) -> list[int]:
+    """The suspend count of each thread of the process, read with THREAD_QUERY_LIMITED_INFORMATION alone, so
+    nothing is changed. OSError when a step fails."""
+    threads = owned_threads(api, pid, THREAD_QUERY_LIMITED_INFORMATION)
+    try:
+        return [api.suspend_count(thread) for thread in threads]
+    finally:
+        for thread in threads:
+            api.close(thread)
 
 
 def _creation_time(k, ctypes, wintypes, handle) -> int:
@@ -312,17 +324,24 @@ def _creation_time(k, ctypes, wintypes, handle) -> int:
 
 
 class ProcessApi:
-    """The Windows calls of end_suspended (the seam its tests replace)."""
+    """The Windows calls of end_suspended and resume_process (the seam the sweep's tests replace). It has no call
+    that suspends a thread: the sweep only reads suspend counts."""
 
     def __init__(self) -> None:
-        self.ctypes, self.wintypes, self.k, _ = _kernel32()
+        self.ctypes, self.wintypes, self.k, self.ThreadEntry = _kernel32()
+        self.nt = self.ctypes.WinDLL("ntdll")
+        self.nt.NtQueryInformationThread.restype = self.ctypes.c_long
+        self.nt.NtQueryInformationThread.argtypes = [
+            self.wintypes.HANDLE, self.ctypes.c_int, self.ctypes.c_void_p, self.wintypes.ULONG,
+            self.ctypes.POINTER(self.wintypes.ULONG)]
 
     def error(self) -> OSError:
         return self.ctypes.WinError(self.ctypes.get_last_error())
 
     def open(self, pid: int):
-        """A handle on the running process, or None when no process has the pid or it has exited."""
-        handle = self.k.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | SYNCHRONIZE, False, pid)
+        """A handle on the running process for the query only (no right to end it), or None when no process has the
+        pid or it has exited."""
+        handle = self.k.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, False, pid)
         if not handle:
             if self.ctypes.get_last_error() == ERROR_INVALID_PARAMETER:
                 return None
@@ -332,21 +351,55 @@ class ProcessApi:
             return None
         return handle
 
+    def open_terminate(self, pid: int):
+        """A handle that may end the process. Asked for only while a handle from open() is held, so the pid cannot
+        have been reused in between and names the process whose creation time was checked."""
+        handle = self.k.OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, False, pid)
+        if not handle:
+            raise self.error()
+        return handle
+
     def created(self, handle) -> int:
         return _creation_time(self.k, self.ctypes, self.wintypes, handle)
 
-    def threads(self, pid: int) -> list:
-        return _open_threads(pid)
-
-    def suspend(self, thread) -> int:
-        previous = self.k.SuspendThread(thread)
-        if previous == THREAD_FAILED:
+    def thread_ids(self, pid: int) -> list[int]:
+        """The ids of the process's threads, from a snapshot of the system's threads."""
+        snapshot = self.k.CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0)
+        if snapshot == self.ctypes.c_void_p(-1).value:
             raise self.error()
-        return previous
+        ids = []
+        try:
+            entry = self.ThreadEntry(dwSize=self.ctypes.sizeof(self.ThreadEntry))
+            more = self.k.Thread32First(snapshot, self.ctypes.byref(entry))
+            while more:
+                if entry.th32OwnerProcessID == pid:
+                    ids.append(entry.th32ThreadID)
+                more = self.k.Thread32Next(snapshot, self.ctypes.byref(entry))
+        finally:
+            self.k.CloseHandle(snapshot)
+        return ids
 
-    def resume(self, thread) -> None:
-        if self.k.ResumeThread(thread) == THREAD_FAILED:
+    def open_thread(self, tid: int, access: int):
+        """A handle on the thread with access, and the limited query its owner check needs."""
+        thread = self.k.OpenThread(access | THREAD_QUERY_LIMITED_INFORMATION, False, tid)
+        if not thread:
             raise self.error()
+        return thread
+
+    def owner(self, thread) -> int:
+        pid = self.k.GetProcessIdOfThread(thread)
+        if not pid:
+            raise self.error()
+        return pid
+
+    def suspend_count(self, thread) -> int:
+        """The thread's suspend count (NtQueryInformationThread, ThreadSuspendCount), read without changing it."""
+        value = self.wintypes.ULONG()
+        status = self.nt.NtQueryInformationThread(thread, THREAD_SUSPEND_COUNT_CLASS, self.ctypes.byref(value),
+                                                  self.ctypes.sizeof(value), None)
+        if status != 0:
+            raise OSError(f"the suspend count query returned NTSTATUS {status & 0xFFFFFFFF:#010x}")
+        return value.value
 
     def terminate(self, handle) -> None:
         """End the process and wait until it has exited, so its handles and working directory are free."""
@@ -373,8 +426,9 @@ def process_created(pid: int) -> int:
 
 def end_suspended(pid: int, created: int, api=None) -> None:
     """End the process a killed launcher left suspended: the one with this pid and creation time, and only when every
-    thread was already suspended, so it never ran. Otherwise the suspends taken here are undone. OSError when that
-    cannot be decided. Nothing on POSIX."""
+    thread's suspend count reads 1 or more, so it was never resumed. A process with a running thread is left alone.
+    Nothing is suspended or resumed here: counts are only read, so a sweep killed at any point changes nothing.
+    OSError when that cannot be decided. Nothing on POSIX."""
     if api is None:
         if os.name != "nt":
             return
@@ -385,23 +439,16 @@ def end_suspended(pid: int, created: int, api=None) -> None:
     try:
         if api.created(handle) != created:
             return
-        threads = api.threads(pid)
-        suspended, previous, ended = [], [], False
+        counts = suspend_counts(api, pid)
+        if not counts:
+            raise OSError(f"process {pid}: no thread to examine")
+        if min(counts) == 0:
+            return
+        ender = api.open_terminate(pid)
         try:
-            for thread in threads:
-                previous.append(api.suspend(thread))
-                suspended.append(thread)
-            if not previous:
-                raise OSError(f"process {pid}: no thread to examine")
-            if min(previous) >= 1:
-                api.terminate(handle)
-                ended = True
+            api.terminate(ender)
         finally:
-            if not ended:
-                for thread in suspended:
-                    api.resume(thread)
-            for thread in threads:
-                api.close(thread)
+            api.close(ender)
     finally:
         api.close(handle)
 

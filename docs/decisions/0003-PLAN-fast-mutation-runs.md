@@ -1,6 +1,6 @@
 ---
 status: "in-progress"
-date: 2026-12-29
+date: 2026-12-30
 associated-madr: "0003-MADR-fast-mutation-runs.md"
 ---
 # Implement fast G-mutate runs: staged closure selection, sharded runs, confirmed FAILs
@@ -1443,6 +1443,9 @@ Owner word, verbatim: "We should work on this in parallel: the go-schemagen susp
 working directory and the inherited `.launch` handle until logoff, which blocks `run-on-host`'s removal of the work
 root.
 
+*Superseded in part 2026-12-30 by the deviation "pass 2 of the suspended-process sweep" below: the sweep reads suspend
+counts and never suspends, so the rows below that speak of the sweep's own suspends no longer hold.*
+
 **Cases.** "Marker" is `<task prefix><ns>.suspended` in the spec directory, holding the PID and the process creation
 time, beside an owner file that the launcher locks before the start.
 
@@ -1450,13 +1453,13 @@ time, beside an owner file that the launcher locks before the start.
 | :--- | :--- | :--- |
 | A live launch between the start and the resume | its owner lock is held: nothing is touched | `test_a_killed_launchers_marker_is_acted_on_and_a_live_ones_is_not` |
 | A dead launcher, its process still suspended (every thread's previous suspend count is 1 or more) | ended, its exit awaited, the marker removed | `test_a_process_still_suspended_is_ended`; on Windows `test_a_killed_launchers_suspended_process_is_ended` |
-| A dead launcher, its process resumed | the sweep's own suspends are undone, it runs on, the marker removed | `test_a_resumed_process_is_left_running`; on Windows `test_a_running_process_is_left_running` |
+| A dead launcher, its process resumed | ~~the sweep's own suspends are undone,~~ it runs on, the marker removed | `test_a_resumed_process_is_left_running`; on Windows `test_a_running_process_is_left_running` |
 | Some threads suspended, some running | not proven never-run: left alone, marker removed | `test_one_running_thread_leaves_the_process_alone` |
 | The PID now names another process (creation time differs) | not suspended, not ended, marker removed | `test_a_reused_pid_is_not_touched`; on Windows `test_a_process_created_at_another_time_is_not_touched` |
 | No process has the PID, or it has exited | marker removed | `test_a_process_that_is_gone_is_nothing` |
 | No marker | the sweep of the task files is unchanged | `SweepTest` |
 | A corrupt marker | reported, removed, no process touched | `test_a_corrupt_marker_is_removed_and_no_process_touched` |
-| `OpenProcess`, `OpenThread`, `SuspendThread` or `TerminateProcess` fails, or no thread is listed | own suspends undone; reported; marker and owner file kept for the next sweep | `test_a_failed_step_undoes_the_suspends_and_raises`; `test_an_undecided_marker_is_kept_for_the_next_sweep` |
+| `OpenProcess`, `OpenThread`, ~~`SuspendThread`~~ or `TerminateProcess` fails, or no thread is listed | ~~own suspends undone;~~ reported; marker and owner file kept for the next sweep | ~~`test_a_failed_step_undoes_the_suspends_and_raises`~~ (replaced in pass 2); `test_an_undecided_marker_is_kept_for_the_next_sweep` |
 | Two sweeps at once | the owner lock admits one; the other leaves the name alone | `test_two_sweeps_act_once` |
 | POSIX hosts | no breakaway start, so no marker; `end_suspended` does nothing | `test_on_posix_nothing_is_done` |
 | No `%LOCALAPPDATA%` | no marker; the start is as before (no sweep runs there either) | `test_a_wrapper_in_no_job_is_resumed_after_the_query` |
@@ -1465,7 +1468,7 @@ time, beside an owner file that the launcher locks before the start.
 | The suspended process cannot be ended | the `OSError` propagates as before; the marker stays, unlocked, for the next sweep | `test_a_wrapper_that_cannot_be_ended_keeps_its_marker` |
 | The marker cannot be removed after the resume | reported; the launch goes on; the next sweep finds it running | `test_a_marker_that_cannot_be_removed_does_not_fail_the_launch` |
 | The launcher is killed between `CreateProcess` and the marker write | no marker: known limit, as before. No PID exists to record before the start | none |
-| A sweep is killed between suspending and resuming a running process | it stays suspended and the next sweep ends it: known limit (it needs two kills, each in a window of a few calls) | none |
+| ~~A sweep is killed between suspending and resuming a running process~~ | ~~it stays suspended and the next sweep ends it: known limit (it needs two kills, each in a window of a few calls)~~ (gone in pass 2: the sweep never suspends) | none |
 
 **Windows semantics** (Microsoft Learn): `SuspendThread` returns the previous suspend count, or `(DWORD)-1`;
 `GetProcessTimes` gives the creation time, which with the PID names one process; `OpenProcess` on a PID that names
@@ -1477,7 +1480,7 @@ failures, each on an assertion; on a Windows laptop `test_a_killed_launchers_sus
 `process_created`).
 
 **Fix.** `mutate_run_shard.py`: `SuspendedMarker`, `reap_marker`, `end_suspended`, `ProcessApi`, `process_created`;
-`resume_process` and the sweep share `_open_threads`. The test of `spawn_detached` on a stand-in `os` gained an empty
+`resume_process` and the sweep share ~~`_open_threads`~~ `owned_threads` (pass 2). The test of `spawn_detached` on a stand-in `os` gained an empty
 `environ`, which the call to `specs_path` reads.
 
 **Plants.** `FM1-78` to `FM1-81` (marker not written; creation time not checked; resume and terminate swapped; one
@@ -1500,3 +1503,70 @@ after review. A plain run on the second Windows laptop had already started when 
 **Clean-up.** Afterwards neither laptop held a `mutate-run-shard-*` task, a spec or marker file, a process of the
 launcher, wrapper, runner or tests, or a suspended Python process. The check reported a planted file and suspended
 process first.
+
+### Deviation, 2026-12-30 (pass 2 of the suspended-process sweep: read suspend counts, never suspend)
+
+Owner ruling, verbatim: "Read suspend count (Recommended)". The option read: the sweep never suspends, so no kill or
+Ctrl-C can freeze a wrapper, and every decided outcome stays; a refused or unknown query keeps the marker and reports
+it, never freezes; the cost is reliance on an undocumented Windows class (floor Windows 8.1, Python 3.12's own). MADR
+row F48 carries the amendment, the third-party source and the probe evidence.
+
+**What the review of pass 1 found** (lines of `scripts/mutate_run_shard.py` at 32259ea): (1a) a sweep killed between
+its suspends and its resumes, or stopped by Ctrl-C between lines 392 and 393, leaves a running wrapper partly or wholly
+suspended; (1b) a marker left on a running wrapper when its removal fails after the resume (line 428) invites that
+sweep; (2) `PROCESS_TERMINATE` was asked for in the first open (line 325), before the creation time was compared (line
+386); (3) no `GetProcessIdOfThread` check that a thread id from the snapshot still names this process's thread (line
+274); (4) on a failed resume (line 401) the remaining thread handles were not closed.
+
+**Design.** `end_suspended` opens the process with `PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE`, compares the
+creation time, and reads each thread's suspend count (`suspend_counts`: `NtQueryInformationThread`, class 35, through a
+handle opened with `THREAD_QUERY_LIMITED_INFORMATION` alone). `owned_threads` closes and skips a thread whose owner is
+another process; `resume_process` uses it too. Only when every thread reads 1 or more does it open the process again
+with `PROCESS_TERMINATE | SYNCHRONIZE`, holding the first handle, and end it. `ProcessApi` has no suspend or resume
+call, and `_kernel32` no longer types `SuspendThread`. Findings (1a) and (1b) are gone with the suspends: a sweep
+killed at any point has changed nothing, and a running wrapper's stale marker is removed with the wrapper left alone.
+
+**Cases.**
+
+| Case | Outcome | Test |
+| :--- | :--- | :--- |
+| Never resumed: PID and creation time match, every thread reads 1 or more | the right to end it asked for after the match, the process ended, the marker removed | `test_a_process_still_suspended_is_ended`, `test_the_right_to_end_is_asked_for_only_after_the_creation_time_matched`, `test_a_never_resumed_wrapper_is_ended_and_its_marker_removed`; on Windows `test_a_killed_launchers_suspended_process_is_ended` |
+| A running wrapper with a stale marker (every thread reads 0) | the marker removed, the process untouched, no thread suspended | `test_a_resumed_process_is_left_running`, `test_a_running_wrappers_stale_marker_is_removed_and_the_wrapper_left_alone`, `test_a_marker_that_cannot_be_removed_does_not_fail_the_launch` (its next sweep); on Windows `test_a_running_process_is_left_running` |
+| Some threads at 0, some at 1 or more | left alone, the marker removed | `test_one_running_thread_leaves_the_process_alone` |
+| The creation time differs (a reused PID) | left alone: no thread read, the right to end never asked for; the marker removed | `test_a_reused_pid_is_not_touched`; on Windows `test_a_process_created_at_another_time_is_not_touched` |
+| A thread id that now names another process's thread | that thread skipped (its handle closed); the decision rests on the process's own threads | `test_a_reused_thread_id_is_skipped` |
+| No thread of the process found | undecided: the marker kept, reported | `test_no_thread_of_the_process_is_undecided` |
+| A refused open, creation-time read, snapshot, thread open, owner read or count query | nothing changed; the marker kept, reported | `test_a_refused_step_changes_nothing_and_raises`, `test_a_refused_query_keeps_the_marker_and_is_reported` |
+| The open for ending, or the end itself, refused after the match | not ended; the marker kept, reported | `test_a_refused_step_changes_nothing_and_raises`, `test_a_refused_terminate_after_the_match_keeps_the_marker_and_is_reported` |
+| Every path above | no handle left open, no thread suspended, every thread opened for the limited query only | `EndSuspendedTest.end`, asserted on every case |
+| The count query itself (undocumented class 35) | a process created suspended reads 1, again 1 (the read changes nothing), 0 once resumed | on Windows `test_the_suspend_count_is_read_without_changing_it` |
+| POSIX hosts | nothing done | `test_on_posix_nothing_is_done` |
+| A PID reused by a process that refuses even the limited open | the marker and owner file kept for good, reported at every launch | none: follow-up (MADR row F48) |
+
+No case is decided by a clock: the Windows tests decide by a process's exit state and its read counts.
+
+**Red first.** With the new tests over the pass-1 script: on this macOS machine `EndSuspendedTest` and
+`SuspendedMarkerTest` gave 27 errors in 23 tests, each an `AttributeError`: the pass-1 `end_suspended` calls the
+seam's `threads`, which the read-only stand-in does not offer; on the first Windows laptop `SweepSchedulerTest` gave 3 errors
+of 5 (`suspend_counts` missing).
+
+**Plants.** In `testdata/plants.json`, on every OS through the stand-ins: FM1-80 re-anchored as "a running process
+ended" (`min(counts) < 0`), FM1-81 re-anchored on the read counts (`max(counts) == 0`), FM1-82 (the owner check
+removed) and FM1-83 (the counts read by `api.suspend`, a suspend reintroduced) added; FM1-78 and FM1-79 unchanged. Run
+alone on this macOS machine: 6 plants, 6 caught, each on an assertion (`FAIL:` lines). On the first Windows laptop,
+from a plants file kept out of `testdata/plants.json`, against the real tests: FM1-78, FM1-79, FM1-80 and a fourth
+that reopens the threads with `THREAD_SUSPEND_RESUME` and reads them through `SuspendThread`.
+
+**Gates for this pass** (owner rule of 2026-12-30: one host per pass, plus one Windows run because the change is
+Windows-only).
+
+| Gate | Host | Result |
+| :--- | :--- | :--- |
+| `make pre-add-check` (with `test-scripts`, records and markdownlint) | this macOS machine | exit 0 |
+| `make PYTHON=python test-scripts`, plain | the first Windows laptop, native | exit 0 (256 tests, 2 skipped) |
+| the same inside `no_breakaway_job.py` | the same laptop | exit 0 (256 tests, 2 skipped, no straggler) |
+| Windows-only plants | the same laptop | 4 plants, 4 caught |
+| leftovers check, after a self-test that plants a marker file and a suspended process | the same laptop | self-test reported both; then 0 leftovers: no `mutate-run-shard-*` task, spec or marker file, process of the launcher, wrapper, runner or tests, or suspended Python process |
+
+The full `plants.py --phase FM1` run and the other hosts' runs wait for the one pre-push host run after review; the six
+F48 plants already ran alone on this macOS machine (above).

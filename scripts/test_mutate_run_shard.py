@@ -965,13 +965,19 @@ class SweepSchedulerTest(SweepCase):
 
     @staticmethod
     def suspend_counts(pid: int) -> list[int]:
-        api = mutate_run_shard.ProcessApi()
-        counts = []
-        for thread in api.threads(pid):
-            counts.append(api.suspend(thread))
-            api.resume(thread)
-            api.close(thread)
-        return counts
+        """Each thread's suspend count, read without changing it."""
+        return mutate_run_shard.suspend_counts(mutate_run_shard.ProcessApi(), pid)
+
+    def test_the_suspend_count_is_read_without_changing_it(self) -> None:
+        # ThreadSuspendCount is undocumented by Microsoft: this pins what the sweep relies on (MADR row F48).
+        proc = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE,
+                                creationflags=0x00000004)
+        self.addCleanup(proc.communicate)
+        self.addCleanup(proc.kill)
+        self.assertEqual(self.suspend_counts(proc.pid), [1], "a process created suspended")
+        self.assertEqual(self.suspend_counts(proc.pid), [1], "reading the count changed it")
+        mutate_run_shard.resume_process(proc.pid)
+        self.assertEqual(set(self.suspend_counts(proc.pid)), {0}, "a resumed process")
 
     def test_a_running_process_is_left_running(self) -> None:
         proc = self.marked(0)
@@ -1021,13 +1027,18 @@ class SuspendedMarkerTest(SweepCase):
         self.err = io.StringIO()
         self.sched = StandInScheduler()
 
-    def sweep(self, fail: bool = False, during=None) -> None:
+    def sweep(self, fail: bool = False, during=None, api: StandInProcesses | None = None) -> None:
+        """Sweep with a stand-in for end_suspended, or, given api, with the real one over that stand-in process."""
+        real = mutate_run_shard.end_suspended
+
         def end(pid: int, created: int) -> None:
             self.ended.append((pid, created))
             if during:
                 during()
             if fail:
-                raise OSError("suspend refused (injected)")
+                raise OSError("query refused (injected)")
+            if api is not None:
+                real(pid, created, api)
 
         with mock.patch.object(mutate_run_shard, "end_suspended", end), contextlib.redirect_stderr(self.err):
             mutate_run_shard.sweep_stale(self.specs, schtasks=self.sched)
@@ -1103,6 +1114,51 @@ class SuspendedMarkerTest(SweepCase):
             self.assertIsNotNone(self.start(StandInChild([])))
         self.assertIn("held (injected)", self.err.getvalue())
         self.assertEqual(sorted(Path(n).suffix for n in self.files()), [".owner", ".suspended"])
+        # The next sweep finds the wrapper running: the stale marker goes and the wrapper is left alone.
+        api = StandInProcesses([0])
+        self.sweep(api=api)
+        self.assertEqual((api.ended, api.counts, self.files()), (False, [0], []))
+        self.assertNotIn("suspend", api.calls, "the sweep suspended the running wrapper")
+
+    def test_a_running_wrappers_stale_marker_is_removed_and_the_wrapper_left_alone(self) -> None:
+        self.marker()
+        api = StandInProcesses([0, 0])
+        self.sweep(api=api)
+        self.assertEqual((api.ended, api.counts, self.files()), (False, [0, 0], []))
+        self.assertNotIn("suspend", api.calls, "the sweep suspended the running wrapper")
+        self.assertNotIn("open_terminate", api.calls)
+
+    def test_a_never_resumed_wrapper_is_ended_and_its_marker_removed(self) -> None:
+        self.marker()
+        api = StandInProcesses([1])
+        self.sweep(api=api)
+        self.assertEqual((api.ended, self.files()), (True, []))
+
+    def test_a_refused_query_keeps_the_marker_and_is_reported(self) -> None:
+        for step in ("open", "open_thread", "owner", "suspend_count"):
+            with self.subTest(step=step):
+                self.err = io.StringIO()
+                self.marker()
+                api = StandInProcesses([1], fail=step)
+                self.sweep(api=api)
+                self.assertEqual(self.files(), ["mutate-run-shard-1.owner", "mutate-run-shard-1.suspended"])
+                self.assertIn(f"{step} refused", self.err.getvalue())
+                self.assertEqual((api.ended, api.counts), (False, [1]))
+                (self.specs / "mutate-run-shard-1.suspended").unlink()
+                (self.specs / "mutate-run-shard-1.owner").unlink()
+
+    def test_a_refused_terminate_after_the_match_keeps_the_marker_and_is_reported(self) -> None:
+        for step in ("open_terminate", "terminate"):
+            with self.subTest(step=step):
+                self.err = io.StringIO()
+                self.marker()
+                api = StandInProcesses([1], fail=step)
+                self.sweep(api=api)
+                self.assertEqual(self.files(), ["mutate-run-shard-1.owner", "mutate-run-shard-1.suspended"])
+                self.assertIn(f"{step} refused", self.err.getvalue())
+                self.assertFalse(api.ended)
+                (self.specs / "mutate-run-shard-1.suspended").unlink()
+                (self.specs / "mutate-run-shard-1.owner").unlink()
 
     def test_a_corrupt_marker_is_removed_and_no_process_touched(self) -> None:
         for content in ("", "{", "[]", "{}", '{"pid": 0, "created": 77}', '{"pid": true, "created": 77}',
@@ -1118,7 +1174,7 @@ class SuspendedMarkerTest(SweepCase):
         self.marker()
         self.sweep(fail=True)
         self.assertEqual(self.files(), ["mutate-run-shard-1.owner", "mutate-run-shard-1.suspended"])
-        self.assertIn("suspend refused", self.err.getvalue())
+        self.assertIn("query refused", self.err.getvalue())
         self.sweep()
         self.assertEqual((len(self.ended), self.files()), (2, []))
 
@@ -1129,17 +1185,24 @@ class SuspendedMarkerTest(SweepCase):
 
 
 class StandInProcesses:
-    """Stands in for the Windows process calls of end_suspended: one process, its threads' suspend counts."""
+    """Stands in for the Windows process calls of end_suspended: one process, and its threads' suspend counts and
+    owners (an owner other than 4321 is a thread id that now names another process's thread). Every call is logged
+    in order. `suspend` is no call of the sweep's: it is here so that a sweep that suspends is seen doing it."""
 
-    def __init__(self, counts: list[int], created: int = 77, gone: bool = False, fail: str = "") -> None:
+    def __init__(self, counts: list[int], created: int = 77, gone: bool = False, fail: str = "",
+                 owners: list[int] | None = None) -> None:
         self.counts = list(counts)
+        self.owners = list(owners) if owners is not None else [4321] * len(self.counts)
         self.birth = created
         self.gone = gone
         self.fail = fail
         self.ended = False
         self.open_handles = 0
+        self.calls: list[str] = []
+        self.access: list[int] = []
 
     def refuse(self, step: str) -> None:
+        self.calls.append(step)
         if self.fail == step:
             raise OSError(f"{step} refused (injected)")
 
@@ -1151,24 +1214,41 @@ class StandInProcesses:
         return "process"
 
     def created(self, handle) -> int:
+        self.refuse("created")
         return self.birth
 
-    def threads(self, pid: int) -> list[int]:
-        self.refuse("threads")
-        self.open_handles += len(self.counts)
+    def thread_ids(self, pid: int) -> list[int]:
+        self.refuse("thread_ids")
         return list(range(len(self.counts)))
 
+    def open_thread(self, tid: int, access: int) -> int:
+        self.refuse("open_thread")
+        self.access.append(access)
+        self.open_handles += 1
+        return tid
+
+    def owner(self, thread: int) -> int:
+        self.refuse("owner")
+        return self.owners[thread]
+
+    def suspend_count(self, thread: int) -> int:
+        self.refuse("suspend_count")
+        return self.counts[thread]
+
     def suspend(self, thread: int) -> int:
-        if thread:
-            self.refuse("suspend")
+        self.refuse("suspend")
         self.counts[thread] += 1
         return self.counts[thread] - 1
 
-    def resume(self, thread: int) -> None:
-        self.counts[thread] -= 1
+    def open_terminate(self, pid: int):
+        self.refuse("open_terminate")
+        self.open_handles += 1
+        return "terminate"
 
     def terminate(self, handle) -> None:
         self.refuse("terminate")
+        if handle != "terminate":
+            raise AssertionError(f"terminated through the {handle!r} handle")
         self.ended = True
 
     def close(self, handle) -> None:
@@ -1179,40 +1259,76 @@ class EndSuspendedTest(unittest.TestCase):
     """What the sweep does to the process a marker names, on every OS through stand-ins for the Windows calls."""
 
     def end(self, api: StandInProcesses) -> StandInProcesses:
+        """Run the sweep's decision on api. On every path, raised or not: no handle is left open, no thread is
+        suspended, and every thread is opened for the limited query only (THREAD_QUERY_LIMITED_INFORMATION)."""
         try:
             mutate_run_shard.end_suspended(4321, 77, api)
         finally:
             self.assertEqual(api.open_handles, 0, "a handle was left open")
+            self.assertNotIn("suspend", api.calls, "the sweep suspended a thread")
+            self.assertEqual(set(api.access) - {0x0800}, set(), "a thread was opened for more than the query")
         return api
 
+    def assert_untouched(self, api: StandInProcesses, counts: list[int]) -> None:
+        self.assertEqual((api.ended, api.counts), (False, counts), "the process was changed")
+        self.assertNotIn("open_terminate", api.calls, "the right to end the process was asked for")
+
     def test_a_process_still_suspended_is_ended(self) -> None:
-        self.assertTrue(self.end(StandInProcesses([1])).ended, "a never-run process was left behind")
-
-    def test_a_resumed_process_is_left_running(self) -> None:
-        api = self.end(StandInProcesses([0, 0]))
-        self.assertEqual((api.ended, api.counts), (False, [0, 0]))
-
-    def test_one_running_thread_leaves_the_process_alone(self) -> None:
-        for counts in ([1, 0], [0, 1]):
+        for counts in ([1], [1, 2]):
             with self.subTest(counts=counts):
                 api = self.end(StandInProcesses(counts))
-                self.assertEqual((api.ended, api.counts), (False, counts))
+                self.assertTrue(api.ended, "a never-run process was left behind")
+                self.assertEqual(api.counts, counts)
+
+    def test_the_right_to_end_is_asked_for_only_after_the_creation_time_matched(self) -> None:
+        api = self.end(StandInProcesses([1]))
+        self.assertEqual(api.calls[:2], ["open", "created"])
+        self.assertLess(api.calls.index("created"), api.calls.index("open_terminate"))
+        self.assertEqual(api.calls[-1], "terminate")
+
+    def test_a_resumed_process_is_left_running(self) -> None:
+        self.assert_untouched(self.end(StandInProcesses([0, 0])), [0, 0])
+
+    def test_one_running_thread_leaves_the_process_alone(self) -> None:
+        for counts in ([1, 0], [0, 1], [2, 0]):
+            with self.subTest(counts=counts):
+                self.assert_untouched(self.end(StandInProcesses(counts)), counts)
 
     def test_a_reused_pid_is_not_touched(self) -> None:
         api = self.end(StandInProcesses([1], created=78))
-        self.assertEqual((api.ended, api.counts), (False, [1]), "another process was touched")
+        self.assert_untouched(api, [1])
+        self.assertEqual(api.calls, ["open", "created"], "another process's threads were examined")
+
+    def test_a_reused_thread_id_is_skipped(self) -> None:
+        # A thread id from the snapshot that now names another process's thread is not read for this process.
+        for counts, owners in (([1, 0], [4321, 999]), ([0, 1], [999, 4321])):
+            with self.subTest(counts=counts, owners=owners):
+                api = self.end(StandInProcesses(counts, owners=owners))
+                self.assertTrue(api.ended, "another process's running thread was taken for this one's")
+        api = self.end(StandInProcesses([1, 0], owners=[999, 4321]))
+        self.assert_untouched(api, [1, 0])
 
     def test_a_process_that_is_gone_is_nothing(self) -> None:
-        self.assertFalse(self.end(StandInProcesses([1], gone=True)).ended)
+        api = self.end(StandInProcesses([1], gone=True))
+        self.assert_untouched(api, [1])
 
-    def test_a_failed_step_undoes_the_suspends_and_raises(self) -> None:
-        for step, counts in (("open", [1]), ("threads", [1]), ("suspend", [0, 0]), ("terminate", [1]),
-                             ("no thread", [])):
-            with self.subTest(failed=step):
+    def test_a_refused_step_changes_nothing_and_raises(self) -> None:
+        for step, counts in (("open", [1]), ("created", [1]), ("thread_ids", [1]), ("open_thread", [1, 1]),
+                             ("owner", [1, 1]), ("suspend_count", [1, 1]), ("suspend_count", [0]),
+                             ("open_terminate", [1]), ("terminate", [1])):
+            with self.subTest(failed=step, counts=counts):
                 api = StandInProcesses(counts, fail=step)
-                with self.assertRaises(OSError):
+                with self.assertRaisesRegex(OSError, f"{step} refused"):
                     self.end(api)
                 self.assertEqual((api.ended, api.counts), (False, counts))
+
+    def test_no_thread_of_the_process_is_undecided(self) -> None:
+        for counts, owners in (([], []), ([1], [999])):
+            with self.subTest(counts=counts, owners=owners):
+                api = StandInProcesses(counts, owners=owners)
+                with self.assertRaisesRegex(OSError, "no thread"):
+                    self.end(api)
+                self.assert_untouched(api, counts)
 
     def test_on_posix_nothing_is_done(self) -> None:
         with mock.patch.object(mutate_run_shard, "os", types.SimpleNamespace(name="posix")):
