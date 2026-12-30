@@ -60,6 +60,23 @@ func hookCheckpoints(t *testing.T, at func(name string, n int)) *[]string {
 	return &seen
 }
 
+// requireStopsAt requires seen to end at the nth checkpoint called name.
+func requireStopsAt(t *testing.T, seen []string, name string, nth int) {
+	t.Helper()
+	for i, n := 0, 0; i < len(seen); i++ {
+		if seen[i] != name {
+			continue
+		}
+		if n++; n == nth {
+			if rest := seen[i+1:]; len(rest) > 0 {
+				t.Errorf("work went on after the cancellation at %s %d: later checkpoints %q", name, nth, rest)
+			}
+			return
+		}
+	}
+	t.Fatalf("checkpoint %s number %d was never reached; seen %q", name, nth, seen)
+}
+
 func canceledCtx() context.Context {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -116,6 +133,24 @@ func TestRenderCancel(t *testing.T) {
 		if last := (*seen)[len(*seen)-1]; last != "file" {
 			t.Errorf("work went on after the cancellation: checkpoints %q", *seen)
 		}
+	})
+	t.Run("before a build callback", func(t *testing.T) {
+		calls := 0
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		seen := hookCheckpoints(t, func(name string, n int) {
+			if name == "callback" && n == 1 {
+				cancel()
+			}
+		})
+		files, err := Render(ctx, m, cancelLayout, countedBuilds(&calls, nil))
+		if !errors.Is(err, context.Canceled) || files != nil {
+			t.Errorf("Render = %d files, %v; want none and context.Canceled", len(files), err)
+		}
+		if calls != 0 {
+			t.Errorf("%d builds ran after the cancellation before the first build callback", calls)
+		}
+		requireStopsAt(t, *seen, "callback", 1)
 	})
 	t.Run("after a build callback", func(t *testing.T) {
 		calls := 0

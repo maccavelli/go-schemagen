@@ -297,13 +297,17 @@ documentation plant run by hand on a scratch copy.
 | EH4-10 | B19 | `Build` increments an unguarded package-level counter | `model.TestBuildConcurrent` under `-race`: a data race |
 | EH4-11 | C3 | the staged temporary files are not removed when `MkdirAll` fails (step 9) | `output.TestWriteMkdirAllFailureRemovesTemps` |
 | EH4-12 | B5 | `compileFor` builds its own command | `output.TestCheckCancelReapsGo` builder subtest, on its assertion |
+| EH4-13 | B4 | *(Added 2026-12-30, pass 3.)* `ParseSchema`'s check before the decode ignores its error | `load.TestParseCancel` before-the-decode case |
+| EH4-14 to EH4-17 | B4 | *(Added 2026-12-30, pass 3.)* one of `Check`'s four `package` checks ignores its error (the package as built, as tested, its external tests, the package under it) | `output.TestCheckCancel` `before package 1` to `4` |
+| EH4-18 | B4 | *(Added 2026-12-30, pass 3.)* `Render`'s check before a build callback ignores its error | `emit.TestRenderCancel` before-a-build-callback case |
+| EH4-19 | B5 | *(Added 2026-12-30, pass 3.)* the B5 test takes a connection without the helper's token | `output.TestAcceptHelperIgnoresStrangers` |
 | EH5-01 | B12 | each import re-reads the current generation instead of holding the entry one | `output.TestCheckImporterLifetime` (c) |
 | EH5-02 | B12 | the generation is never reset | `output.TestCheckImporterLifetime` (b) |
 | EH5-03 | B12 | the router delegates non-GOROOT external imports to the shared generation's source importer instead of the per-`Check` external importer | `output.TestCheckImporterLifetime` (d): the shared-generation spy records external module imports and the second `Check` reuses the stale package |
 | EH5-04 | B19 | the generation's import mutex is removed | `output.TestCheckConcurrently` under `-race`: a data race |
 | EH6-01 | X3 | put the "no engine code" sentence back into the root `README.md` on a scratch copy | the X3 docs check reports it |
 
-~~65~~ ~~79~~ 81 plants *(2026-12-30, EH4: EH4-11 (pass 1) and EH4-12 (pass 2) added, so 80 are in `testdata/plants.json` when EH5's 4 land, 12 of them in EH4)* *(2026-12-29, records pass: 78 in `testdata/plants.json` (1 in EH0, 22 in EH1, 16 in EH2, 25 in EH3, 10 in EH4, 4 in EH5) and EH6-01 by hand; the EH1 passes' running totals of 54, 57 and 58 counted a different set)* *(2026-12-28, pass 2: was 48; 2026-12-29, pass 3: was 50; pass 4: was 55; EH3 pass 2: was 56; EH3 pass
+~~65~~ ~~79~~ ~~81~~ 88 plants *(2026-12-30, EH4 pass 3: EH4-13 to EH4-19 added, so 87 are in `testdata/plants.json` when EH5's 4 land, 19 of them in EH4)* *(2026-12-30, EH4: EH4-11 (pass 1) and EH4-12 (pass 2) added, so 80 are in `testdata/plants.json` when EH5's 4 land, 12 of them in EH4)* *(2026-12-29, records pass: 78 in `testdata/plants.json` (1 in EH0, 22 in EH1, 16 in EH2, 25 in EH3, 10 in EH4, 4 in EH5) and EH6-01 by hand; the EH1 passes' running totals of 54, 57 and 58 counted a different set)* *(2026-12-28, pass 2: was 48; 2026-12-29, pass 3: was 50; pass 4: was 55; EH3 pass 2: was 56; EH3 pass
 3: was 58; pass 4: was 62)*: 64 in `testdata/plants.json` (1 in EH0, 12 in
 EH1, 16 in EH2 *(2026-12-29, pass 4: was 15)*, 21 in EH3 *(2026-12-29, EH3 pass 2: was 12; pass 3: was 14; pass 4: was 18)*, 10 in EH4, 4 in EH5) and EH6-01 by hand. 37 decided rows carry at least one plant *(C12
 and C13 added)*; C8 carries none, as the MADR states.
@@ -2433,7 +2437,7 @@ object.
 | :--- | :--- | :--- | :--- | :--- |
 | 1 | A nil context to `ParseSchema`, `Build`, `Render`, `RenderFile`, `Check`, `Write` (`Acquire`, `DecodeSchema` since EH3) | B18 | `<package>: <Operation>: nil context`, before any checkpoint, read, walk, callback, build, toolchain call or file change; no panic | `TestNilContext` in the four packages; EH4-09 |
 | 2 | A context canceled before the call, or past its deadline | B4 | only the entry checkpoint runs; `errors.Is` `context.Canceled` or `context.DeadlineExceeded` | each B4 test's entry cases |
-| 3 | Where each operation checks | B4, derived | `load`: entry, before each read, at each token, before the decode; `model`: entry, after the bounds checks and between passes (`pass`), before each definition, before and after `Built`, `Resolve` and `Finish` (`callback`); `emit`: entry, before each file, before and after each build function; `Check`: entry, `host`, before each type-checked package, before each compile; `Write`: entry, before each stage, rename and stale removal | the control cases, which list them |
+| 3 | Where each operation checks | B4, derived | `load`: entry, before each read, at each token, before the decode; `model`: entry, after the bounds checks and between passes (`pass`), before each definition, before and after `Built`, `Resolve` and `Finish` (`callback`); `emit`: entry, before each file, before and after each build function; `Check`: entry, `host`, before each type-checked package, before each compile; `Write`: entry, before each stage, rename and stale removal | ~~the control cases, which list them~~ *(Corrected 2026-12-30, pass 3: the control cases list the points but did not pin them: with the `decode` check, any of `Check`'s four `package` checks or `emit`'s check before a build callback made to ignore its error, the suite passed. Each now has its own cancel case and plant, EH4-13 to EH4-18.)* |
 | 4 | `DuplicateKey`, whose signature B14 keeps | B14, derived | walks with no context (an internal nil, never canceled); no `context.Background()` | existing duplicate-key tests |
 | 5 | A cancellation seen inside a `Loader` | B8 (EH3 case 30) | fails the `Loader` for good | `TestParseCancel` `Acquire entry` |
 | 6 | A callback that cancels and returns success | B4 | the check after it returns the context's error; no later callback | `TestBuildCancel` `after a callback`; `TestRenderCancel` `after a build callback` |
@@ -2543,3 +2547,44 @@ an unreadable process ID. `cmd.WaitDelay = 0` set after the builder, which neith
 
 **Exit.** No blocker; B4, B5, B6, B14's `RenderFile` half, B18 and B19's model half are tested; EH4-01 to EH4-12
 caught; race50 green; the parity checks of pass 1 stand (no engine output changed since). **EH4 is closed.**
+
+### EH4, pass 3 (2026-12-30)
+
+**Rulings** (owner, 2026-12-30), on the review of passes 1 and 2: "Pass 3: add the stop tests (Recommended)" and
+"Add a one-time token (Recommended)". The pass is test-only; no engine or `output` non-test file changes.
+
+**Gap closed.** Six checkpoints were reached by the control cases and pinned by none: made to ignore its error, each
+left the suite green. Pass 1's case 3 is corrected above.
+
+| Point | Case | The next unit, which must not run |
+| :--- | :--- | :--- |
+| `ParseSchema`, `decode` | `TestParseCancel/ParseSchema before the decode` | the decode, counted by a registered extension (control: 1) |
+| `Check`, `package` 1 to 4 | `TestCheckCancel/before package 1` to `4` | the type-check, told by the probe package each unit imports, recorded by an importer in place of the shared one (control: all four) |
+| `Render`, `callback` before a build | `TestRenderCancel/before a build callback` | the build function |
+
+Each also requires no checkpoint after the canceled one.
+
+**The helper's token.** The B5 test listens on loopback, where any local process could connect first and name a
+process for cleanup to kill. The test now makes a random token, gives it to the stub `go` in its `.cfg`, and the
+helper presents it with its process ID. `acceptHelper` takes only that connection; every other is closed and ignored,
+each read on its own, so a silent one holds up nothing. No timer decides. `TestAcceptHelperIgnoresStrangers` covers a
+silent connection, a bare process ID and another token.
+
+**Red first.** Before any unplanted run, each of EH4-13 to EH4-19 was applied to a scratch copy and its test run, and
+each failed on the new assertion: `the input was decoded 1 times after the cancellation before the decode`;
+`type-checked after the cancellation at package 1:` to `4:`; `1 builds ran after the cancellation before the first
+build callback`; `a connection without the token was accepted`.
+
+**Verification**, this macOS machine through `run-heavy` unless said:
+
+* `make test`: exit 0.
+* `make pre-add-check`: exit 0. Its first run failed lint (`TestParseCancel` over the complexity bound, an unused
+  `nolint`); the decode case moved to its own function and the directive was removed.
+* `make plants PHASE=EH4`: 19 plants, 19 caught, 0 failed.
+* `GOMAXPROCS=2 go test -race -count=50 -run '^(TestCheckCancel|TestCheckCancelReapsGo|TestAcceptHelperIgnoresStrangers|TestRenderCancel|TestParseCancel)$' ./output ./emit ./load`:
+  exit 0.
+* `go test -run 'TestCheckCancelReapsGo|TestCheckPreflightNoToolLaunch' ./output` on both Windows laptops and the
+  Linux machine: exit 0 on each, every subtest passed.
+
+**Exit.** No blocker; the six points and the token check are each tested and their plants caught. **EH4 stays
+closed.**

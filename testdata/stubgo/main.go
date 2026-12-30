@@ -12,10 +12,12 @@
 // copy whose line 1 is "record" (output's tests) logs its argv to the file line 3 names, copies the
 // -overlay file to the path line 4 names, and exits 0. A copy whose line 1 is "helper" (output's tests)
 // starts a second copy of itself, the helper, which inherits its output, and waits for it: the helper
-// connects to the address line 4 names and lives until the file line 3 names exists.
+// connects to the address line 4 names, presents the one-time token of line 5, and lives until the file line 3
+// names exists.
 //
-// It reads two environment variables: GOTOOLCHAIN, only when line 2 asks for it, and STUBGO_HOLD, the
-// address by which the helper mode tells the second copy that it is the helper.
+// It reads three environment variables: GOTOOLCHAIN, only when line 2 asks for it, and STUBGO_HOLD and
+// STUBGO_TOKEN, the address and the token by which the helper mode tells the second copy that it is the
+// helper and what to present.
 package main
 
 import (
@@ -32,16 +34,19 @@ import (
 // holdEnv marks the helper: its value is the test's address.
 const holdEnv = "STUBGO_HOLD"
 
+// tokenEnv holds the token the helper presents to the test.
+const tokenEnv = "STUBGO_TOKEN"
+
 // startHelper is the "helper" mode (0005-PLAN, EH4): it runs a copy of this binary as the helper, on this
 // process's output, so the helper holds the pipes the caller reads, and waits for it. The caller's
 // cancellation kills this process, not the helper.
 func startHelper(exe string, lines []string) {
-	if len(lines) < 4 {
-		fmt.Fprintln(os.Stderr, "stubgo: helper mode needs cfg lines 3 (release) and 4 (address)")
+	if len(lines) < 5 {
+		fmt.Fprintln(os.Stderr, "stubgo: helper mode needs cfg lines 3 (release), 4 (address) and 5 (token)")
 		os.Exit(2)
 	}
 	cmd := exec.Command(exe, lines[2])
-	cmd.Env = append(os.Environ(), holdEnv+"="+lines[3])
+	cmd.Env = append(os.Environ(), holdEnv+"="+lines[3], tokenEnv+"="+lines[4])
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "stubgo: helper: %v\n", err)
@@ -49,12 +54,12 @@ func startHelper(exe string, lines []string) {
 	}
 }
 
-// hold is the helper: it sends its process ID to addr, answers each line it is sent with "alive", and
+// hold is the helper: it sends its token and process ID to addr, answers each line it is sent with "alive", and
 // exits when the release file exists, or when the connection ends, so it never outlives the test.
 func hold(addr, release string) {
 	conn, err := net.Dial("tcp", addr)
 	if err == nil {
-		_, err = fmt.Fprintln(conn, os.Getpid())
+		_, err = fmt.Fprintln(conn, os.Getenv(tokenEnv), os.Getpid())
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "stubgo: %v\n", err)

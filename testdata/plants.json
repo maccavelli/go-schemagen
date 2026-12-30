@@ -4076,6 +4076,125 @@
         "./output"
       ],
       "expect": "newCrossCompileCommand built 0 commands for 1 runs of go"
+    },
+    {
+      "id": "EH4-13-parse-decode-check-ignored",
+      "phase": "EH4",
+      "row": "B4",
+      "file": "load/limits.go",
+      "anchor": "\tif err := check(ctx, \"decode\"); err != nil {\n\t\treturn nil, fmt.Errorf(\"load: ParseSchema: %w\", err)\n\t}\n",
+      "replacement": "\t_ = check(ctx, \"decode\")\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestParseCancel$",
+        "./load"
+      ],
+      "expect": "the input was decoded 1 times after the cancellation before the decode"
+    },
+    {
+      "id": "EH4-14-check-built-package-check-ignored",
+      "phase": "EH4",
+      "row": "B4",
+      "file": "output/check.go",
+      "anchor": "\tif err := checkCtx(ctx, \"package\"); err != nil {\n\t\treturn err\n\t}\n\tpkg, err := checkPackage(",
+      "replacement": "\t_ = checkCtx(ctx, \"package\")\n\tpkg, err := checkPackage(",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCheckCancel$",
+        "./output"
+      ],
+      "expect": "type-checked after the cancellation at package 1:"
+    },
+    {
+      "id": "EH4-15-check-tested-package-check-ignored",
+      "phase": "EH4",
+      "row": "B4",
+      "file": "output/check.go",
+      "anchor": "\t\tif err := checkCtx(ctx, \"package\"); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif tested, err = checkPackage(",
+      "replacement": "\t\t_ = checkCtx(ctx, \"package\")\n\t\tif tested, err = checkPackage(",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCheckCancel$",
+        "./output"
+      ],
+      "expect": "type-checked after the cancellation at package 2:"
+    },
+    {
+      "id": "EH4-16-check-xtest-package-check-ignored",
+      "phase": "EH4",
+      "row": "B4",
+      "file": "output/check.go",
+      "anchor": "\t\tif err := checkCtx(ctx, \"package\"); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tmi := &moduleImporter{",
+      "replacement": "\t\t_ = checkCtx(ctx, \"package\")\n\t\tmi := &moduleImporter{",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCheckCancel$",
+        "./output"
+      ],
+      "expect": "type-checked after the cancellation at package 3:"
+    },
+    {
+      "id": "EH4-17-check-under-package-check-ignored",
+      "phase": "EH4",
+      "row": "B4",
+      "file": "output/check.go",
+      "anchor": "\tif err := checkCtx(ctx, \"package\"); err != nil {\n\t\treturn err\n\t}\n\t_, err = checkPackage(t, sub,",
+      "replacement": "\t_ = checkCtx(ctx, \"package\")\n\t_, err = checkPackage(t, sub,",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCheckCancel$",
+        "./output"
+      ],
+      "expect": "type-checked after the cancellation at package 4:"
+    },
+    {
+      "id": "EH4-18-render-callback-check-ignored",
+      "phase": "EH4",
+      "row": "B4",
+      "file": "emit/file.go",
+      "anchor": "\t\tif err := check(ctx, \"callback\"); err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tgf := b.Build(m)\n",
+      "replacement": "\t\t_ = check(ctx, \"callback\")\n\t\tgf := b.Build(m)\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestRenderCancel$",
+        "./emit"
+      ],
+      "expect": "1 builds ran after the cancellation before the first build callback"
+    },
+    {
+      "id": "EH4-19-helper-token-not-checked",
+      "phase": "EH4",
+      "row": "B5",
+      "file": "output/cancel_test.go",
+      "anchor": "if rerr != nil || !ok || got != token {",
+      "replacement": "if rerr != nil || !ok || got == \"\" {",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestAcceptHelperIgnoresStrangers$",
+        "./output"
+      ],
+      "expect": "a connection without the token was accepted"
     }
   ]
 }

@@ -3,16 +3,21 @@ package output
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
+	"go/token"
+	"go/types"
 	"io"
 	"net"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -104,6 +109,44 @@ func crossFixture(t *testing.T) string {
 	return dir
 }
 
+// probeFixture is a package with a hand-written file, an in-package test, an
+// external test and a package under it, each importing a probe of its own, and
+// no file that differs by platform.
+func probeFixture(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"hand.go":       "package widgets\n\nimport _ \"probe/built\"\n\ntype HandError struct{}\n",
+		"hand_test.go":  "package widgets\n\nimport _ \"probe/tested\"\n",
+		"x_test.go":     "package widgets_test\n\nimport _ \"probe/xtest\"\n",
+		"inner/hand.go": "package inner\n\nimport _ \"probe/under\"\n",
+	})
+	return dir
+}
+
+// importerFunc is a types.Importer made of a function.
+type importerFunc func(path string) (*types.Package, error)
+
+func (f importerFunc) Import(path string) (*types.Package, error) { return f(path) }
+
+// recordImports puts in place of the shared importer one that records each path
+// it is asked for and answers it with an empty package; the shared one is
+// restored when the test ends.
+func recordImports(t *testing.T) *[]string {
+	t.Helper()
+	var got []string
+	fake := &lockedImporter{fset: token.NewFileSet(), imp: importerFunc(func(p string) (*types.Package, error) {
+		got = append(got, p)
+		pkg := types.NewPackage(p, path.Base(p))
+		pkg.MarkComplete()
+		return pkg, nil
+	})}
+	prev := sharedImporter
+	sharedImporter = func() *lockedImporter { return fake }
+	t.Cleanup(func() { sharedImporter = prev })
+	return &got
+}
+
 // TestCheckCancel requires Check to stop on a context canceled at entry, before
 // the host check and before the compiler phase, returning an error that wraps
 // the context's, with the toolchain never launched (row B4).
@@ -148,6 +191,41 @@ func TestCheckCancel(t *testing.T) {
 				t.Errorf("the toolchain was launched after the cancellation: %q", calls)
 			}
 			requireStopsAt(t, *seen, phase, 1)
+		})
+	}
+	// The four type-checks, in order: the package as built, as tested, its
+	// external tests and the package under it. Each imports a probe of its own,
+	// so the imports made show which of them ran; ends[n] is how many the first
+	// n of them make.
+	imports := []string{"probe/built", "probe/built", "probe/tested", "probe/xtest", "probe/under"}
+	ends := []int{0, 1, 3, 4, 5}
+	t.Run("control: every package is type-checked", func(t *testing.T) {
+		dir := probeFixture(t)
+		got := recordImports(t)
+		seen := hookCheckpoints(t, nil)
+		rec := newRecordingGo(t)
+		if err := checkWith(context.Background(), rec.bin, dir, "widgets", uses, testLayout); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(*got, imports) || countOf(*seen, "package") != len(ends)-1 {
+			t.Errorf("imports %q and checkpoints %q; want %q and %d package checks", *got, *seen, imports, len(ends)-1)
+		}
+	})
+	for nth := 1; nth < len(ends); nth++ {
+		t.Run(fmt.Sprintf("before package %d", nth), func(t *testing.T) {
+			dir := probeFixture(t)
+			got := recordImports(t)
+			ctx, at := cancelAt("package", nth)
+			seen := hookCheckpoints(t, at)
+			rec := newRecordingGo(t)
+			err := checkWith(ctx, rec.bin, dir, "widgets", uses, testLayout)
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("Check error = %v, want context.Canceled", err)
+			}
+			if want := imports[:ends[nth-1]]; !slices.Equal(*got, want) {
+				t.Errorf("type-checked after the cancellation at package %d: imports %q, want %q", nth, *got, want)
+			}
+			requireStopsAt(t, *seen, "package", nth)
 		})
 	}
 	t.Run("control: nothing canceled launches the toolchain", func(t *testing.T) {
@@ -244,6 +322,145 @@ func recordCommands(t *testing.T, then func()) *[]*exec.Cmd {
 	return &built
 }
 
+// acceptHelper returns the first connection on l whose first line is token, a
+// space and a process ID, with its reader and that ID. Any local process can
+// connect to l, so every other connection is closed and ignored, and each is
+// read on its own, so one that says nothing holds up no other. It fails when l
+// is closed first, and when the token comes with an unreadable ID.
+func acceptHelper(l net.Listener, token string) (net.Conn, *bufio.Reader, int, error) {
+	type hello struct {
+		conn  net.Conn
+		reply *bufio.Reader
+		pid   int
+		err   error
+	}
+	var mu sync.Mutex
+	unread, over := map[net.Conn]bool{}, false
+	found, failed := make(chan hello, 1), make(chan error, 1)
+	// end closes every connection still unread; mu is held.
+	end := func() {
+		over = true
+		for c := range unread {
+			_ = c.Close()
+		}
+	}
+	greet := func(c net.Conn) {
+		reply := bufio.NewReader(c)
+		line, rerr := reply.ReadSlice('\n') // bounded by the reader's buffer.
+		got, id, ok := strings.Cut(strings.TrimSpace(string(line)), " ")
+		mu.Lock()
+		defer mu.Unlock()
+		if over {
+			return
+		}
+		delete(unread, c)
+		if rerr != nil || !ok || got != token {
+			_ = c.Close()
+			return
+		}
+		end()
+		pid, err := strconv.Atoi(id)
+		if err != nil || pid <= 0 {
+			err = fmt.Errorf("the helper's process ID is unreadable: %q", id)
+		}
+		found <- hello{c, reply, pid, err}
+	}
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				failed <- err
+				return
+			}
+			mu.Lock()
+			if over {
+				_ = c.Close()
+			} else {
+				unread[c] = true
+				go greet(c)
+			}
+			mu.Unlock()
+		}
+	}()
+	select {
+	case h := <-found:
+		return h.conn, h.reply, h.pid, h.err
+	case err := <-failed:
+		mu.Lock()
+		defer mu.Unlock()
+		end()
+		select {
+		case h := <-found:
+			return h.conn, h.reply, h.pid, h.err
+		default:
+			return nil, nil, 0, err
+		}
+	}
+}
+
+// TestAcceptHelperIgnoresStrangers requires a connection that does not present
+// the token to be closed and ignored, and one that says nothing to hold up no
+// other. Every wait is for an event: no timer decides.
+func TestAcceptHelperIgnoresStrangers(t *testing.T) {
+	for _, tt := range []struct{ name, says string }{
+		{"a process ID alone", "4242\n"},
+		{"another token", "not-the-token 4242\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			dial := func(says string) net.Conn {
+				c, err := net.Dial("tcp", listener.Addr().String())
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = c.Close() })
+				if _, err := io.WriteString(c, says); err != nil {
+					t.Fatal(err)
+				}
+				return c
+			}
+			type result struct {
+				conn net.Conn
+				pid  int
+				err  error
+			}
+			accepted := make(chan result, 1)
+			go func() {
+				conn, _, pid, err := acceptHelper(listener, "the-token")
+				accepted <- result{conn, pid, err}
+			}()
+			t.Cleanup(func() { _ = listener.Close() })
+
+			dial("") // says nothing.
+			stranger := dial(tt.says)
+			closed := make(chan struct{})
+			go func() {
+				_, _ = io.Copy(io.Discard, stranger)
+				close(closed)
+			}()
+			select {
+			case <-closed:
+			case r := <-accepted:
+				if r.conn != nil {
+					_ = r.conn.Close()
+				}
+				t.Fatalf("a connection without the token was accepted, with process ID %d, %v", r.pid, r.err)
+			}
+			dial("the-token 77\n")
+			r := <-accepted
+			if r.conn != nil {
+				defer r.conn.Close()
+			}
+			if r.err != nil || r.pid != 77 {
+				t.Errorf("accepted process ID %d, %v; want the token's 77", r.pid, r.err)
+			}
+		})
+	}
+}
+
 // cancelWithHeldPipe cancels Check while a helper of the stub go, which
 // outlives it, holds the pipe Check reads the go command's output from. The
 // helper connects to the test once it runs and lives until the release file is
@@ -262,7 +479,8 @@ func cancelWithHeldPipe(t *testing.T) {
 		t.Fatal(err)
 	}
 	release := filepath.Join(t.TempDir(), "release")
-	bin := newStubGo(t, "helper\n\n"+release+"\n"+listener.Addr().String()+"\n")
+	token := rand.Text()
+	bin := newStubGo(t, "helper\n\n"+release+"\n"+listener.Addr().String()+"\n"+token+"\n")
 	built := recordCommands(t, nil)
 	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
 		t.Setenv(name, scratch)
@@ -296,18 +514,17 @@ func cancelWithHeldPipe(t *testing.T) {
 		_ = listener.Close() // ends an Accept no helper will reach.
 	}()
 
-	if conn, err = listener.Accept(); err != nil {
+	var reply *bufio.Reader
+	var pid int
+	conn, reply, pid, err = acceptHelper(listener, token)
+	if conn == nil {
 		<-done
 		t.Fatalf("Check returned before the helper started: %v (accept: %v)", checkErr, err)
 	}
-	reply := bufio.NewReader(conn)
-	line, err := reply.ReadString('\n')
 	if err != nil {
-		t.Fatalf("the helper's process ID could not be read: %q, %v", line, err)
+		t.Fatal(err)
 	}
-	if helper, err = strconv.Atoi(strings.TrimSpace(line)); err != nil || helper <= 0 {
-		t.Fatalf("the helper's process ID is unreadable: %q", line)
-	}
+	helper = pid
 	select {
 	case <-done:
 		t.Fatalf("Check returned before the cancellation: %v", checkErr)

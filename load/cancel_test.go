@@ -2,6 +2,7 @@ package load
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -109,6 +110,28 @@ func (c *chunks) Read(p []byte) (int, error) {
 	return c.r.Read(p[:min(len(p), c.size)])
 }
 
+// parseCanceledBeforeDecode cancels ParseSchema after its walk, at the check
+// before the decode, which a registered extension counts.
+func parseCanceledBeforeDecode(t *testing.T) {
+	doc := []byte(`{"$defs":{"A":{"type":"string","x-count":1}}}`)
+	decoded := 0
+	ext := Extensions{"x-count": func(*Definition, json.RawMessage) error { decoded++; return nil }}
+	if _, err := ParseSchema(context.Background(), doc, ext); err != nil || decoded != 1 {
+		t.Fatalf("control: ParseSchema error %v with %d decodes, want none and 1", err, decoded)
+	}
+	decoded = 0
+	ctx, at := cancelAt("decode", 1)
+	seen := hookCheckpoints(t, at)
+	s, err := ParseSchema(ctx, doc, ext)
+	if !errors.Is(err, context.Canceled) || s != nil {
+		t.Errorf("ParseSchema = %v, %v; want no schema and context.Canceled", s, err)
+	}
+	if decoded != 0 {
+		t.Errorf("the input was decoded %d times after the cancellation before the decode", decoded)
+	}
+	requireStopsAt(t, *seen, "decode", 1)
+}
+
 // TestParseCancel requires ParseSchema and a Loader's Acquire and DecodeSchema
 // to stop on a context canceled at entry, at a token of the walk and at a read
 // of the acquisition, returning no result and an error that wraps the context's
@@ -147,6 +170,7 @@ func TestParseCancel(t *testing.T) {
 		}
 		requireStopsAt(t, *seen, "token", 3)
 	})
+	t.Run("ParseSchema before the decode", parseCanceledBeforeDecode)
 	t.Run("Acquire entry", func(t *testing.T) {
 		seen := hookCheckpoints(t, nil)
 		l := mustLoader(t, Limits{})
