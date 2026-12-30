@@ -1,6 +1,7 @@
 package acpload
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -43,7 +44,7 @@ func promoteDir(t *testing.T, stable, manifest string) string {
 func TestPromoteStable(t *testing.T) {
 	t.Parallel()
 	dir := promoteDir(t, promoteStable, promoteManifest)
-	done, err := PromoteStable(dir)
+	done, err := PromoteStable(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +90,7 @@ func TestPromoteStable(t *testing.T) {
 		t.Errorf("fragments %v, want %v", defs, want)
 	}
 	// The promoted manifest merges to the stable shapes exactly.
-	stable, err := ReadSchema(dir)
+	stable, err := ReadSchema(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +101,7 @@ func TestPromoteStable(t *testing.T) {
 	if merged.Defs["B"].Properties["p"] != nil || len(merged.Defs["U"].OneOf) != 1 {
 		t.Errorf("merged B %v, U %d entries; want the stable shapes", merged.Defs["B"].Properties, len(merged.Defs["U"].OneOf))
 	}
-	if _, err := PromoteStable(dir); err != nil {
+	if _, err := PromoteStable(context.Background(), dir); err != nil {
 		t.Fatal(err)
 	}
 	second, err := os.ReadFile(filepath.Join(dir, ManifestFile))
@@ -135,7 +136,7 @@ func TestPromoteStableRefuses(t *testing.T) {
 			`definition "C": the stable schema defines it another way`},
 	} {
 		dir := promoteDir(t, tt.stable, tt.manifest)
-		_, err := PromoteStable(dir)
+		_, err := PromoteStable(context.Background(), dir)
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: err = %v, want %q", tt.name, err, tt.want)
 		}

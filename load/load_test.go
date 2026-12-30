@@ -1,6 +1,7 @@
 package load
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,7 +36,7 @@ func TestParseSchemaRejectsUnknownKeywords(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := ParseSchema([]byte(tt.schema), nil)
+			_, err := ParseSchema(context.Background(), []byte(tt.schema), nil)
 			if err == nil {
 				t.Fatal("parsed a schema with an unknown keyword")
 			}
@@ -50,7 +51,7 @@ func TestParseSchemaRejectsUnknownKeywords(t *testing.T) {
 
 func TestParseSchemaKeepsModeledKeywords(t *testing.T) {
 	t.Parallel()
-	s, err := ParseSchema([]byte(`{"$schema":"x","$defs":{"N":{"type":"integer","format":"uint64","minimum":0,"maximum":9},
+	s, err := ParseSchema(context.Background(), []byte(`{"$schema":"x","$defs":{"N":{"type":"integer","format":"uint64","minimum":0,"maximum":9},
 		"M":{"type":"object","additionalProperties":{"type":"string"},"not":{"required":["a"]},"unevaluatedProperties":false},
 		"S":{"type":"string","minLength":1}}}`), nil)
 	if err != nil {
@@ -88,7 +89,7 @@ func TestExtensionsRegistered(t *testing.T) {
 		},
 		"x-fail": func(*Definition, json.RawMessage) error { return errors.New("planted") },
 	}
-	s, err := ParseSchema([]byte(`{"$defs":{"T":{"type":"object","x-lenient": [ 1 , 2 ],"x-drop":true,
+	s, err := ParseSchema(context.Background(), []byte(`{"$defs":{"T":{"type":"object","x-lenient": [ 1 , 2 ],"x-drop":true,
 		"properties":{"p":{"type":"string","x-lenient":"a"},"q":{"type":"string"}}}}}`), ext)
 	if err != nil {
 		t.Fatal(err)
@@ -114,7 +115,7 @@ func TestExtensionsRegistered(t *testing.T) {
 		{`{"$defs":{"V":{"type":"array","items":{"type":"string","x-other":1}}}}`, `definition "V": json: unknown field "x-other"`},
 		{`{"$defs":{"W":{"type":"string","x-fail":1}}}`, `definition "W": x-fail: planted`},
 	} {
-		if _, err := ParseSchema([]byte(tt.schema), ext); err == nil || err.Error() != tt.want {
+		if _, err := ParseSchema(context.Background(), []byte(tt.schema), ext); err == nil || err.Error() != tt.want {
 			t.Errorf("ParseSchema(%s) = %v, want %q", tt.schema, err, tt.want)
 		}
 	}
@@ -125,7 +126,7 @@ func TestExtensionsRegistered(t *testing.T) {
 // default.
 func TestDefaultKeepsDigits(t *testing.T) {
 	t.Parallel()
-	s, err := ParseSchema([]byte(`{"$defs":{"T":{"type":"object","properties":{
+	s, err := ParseSchema(context.Background(), []byte(`{"$defs":{"T":{"type":"object","properties":{
 		"big":{"type":"integer","format":"uint64","default":9223372036854775808},
 		"list":{"type":"array","items":{"type":"integer"},"default":[9007199254740993,1.5e300]},
 		"null":{"type":["string","null"],"default":null}}}}}`), nil)
@@ -161,7 +162,7 @@ func TestDefaultKeepsDigits(t *testing.T) {
 // of the 0005 MADR), and that a copy keeps the presence (row F12).
 func TestConstPresence(t *testing.T) {
 	t.Parallel()
-	s, err := ParseSchema([]byte(`{"$defs":{"U":{"anyOf":[
+	s, err := ParseSchema(context.Background(), []byte(`{"$defs":{"U":{"anyOf":[
 		{"title":"None","const":null},{"title":"Typed","type":"null","const":null},
 		{"title":"Str","const":"a"},{"title":"Free","type":"string"}]}}}`), nil)
 	if err != nil {
@@ -228,7 +229,7 @@ func TestPresenceEscapedKeys(t *testing.T) {
 		}},
 	} {
 		for form, in := range map[string]string{"plain": tt.plain, "escaped": tt.escaped} {
-			s, err := ParseSchema([]byte(`{"$defs":`+in+`}`), ext)
+			s, err := ParseSchema(context.Background(), []byte(`{"$defs":`+in+`}`), ext)
 			if err != nil {
 				t.Errorf("%s, %s: %v", tt.name, form, err)
 				continue

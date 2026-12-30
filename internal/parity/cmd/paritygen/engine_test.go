@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"flag"
 	"go/build"
@@ -75,7 +76,7 @@ func runEngineCase(t *testing.T, path string) {
 		t.Fatal(err)
 	}
 	before := snapshot(t, out)
-	runErr := runWith([]string{"-schema", schemaDir, "-out", out}, caseProtocol(t, a))
+	runErr := runWith(context.Background(), []string{"-schema", schemaDir, "-out", out}, caseProtocol(t, a))
 
 	wantErr, refuse := a.File("want.err")
 	wantAPI, accept := a.File("want.api")

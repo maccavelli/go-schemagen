@@ -2,6 +2,7 @@ package output
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/maccavelli/go-schemagen/emit"
 )
@@ -79,13 +81,29 @@ const maxReported = 10
 // -overlay, since the in-process importer reads the standard library for the
 // host alone (G9, as amended by 0049-PLAN-generator-fixes.md's phase 3,
 // deviation 1).
-func Check(dir, root string, files []emit.File, layout emit.Layout) error {
-	return checkWith("go", dir, root, files, layout)
+//
+// ctx must not be nil: a nil one is refused before any work (row B18). Check
+// checks it on entry, before the host check and each package it type-checks,
+// and before each compile for another platform; the go command runs under
+// ctx, so a cancellation kills it, and Check waits for it to exit and drains
+// its output for at most two seconds more before it removes its scratch
+// directory and returns (rows B4 and B5). A cancellation returns an error that
+// wraps ctx's, with the go command's output when there is some. The type
+// checker and a file system call in progress are not interrupted, and the go
+// command's own children are not waited for.
+func Check(ctx context.Context, dir, root string, files []emit.File, layout emit.Layout) error {
+	return checkWith(ctx, "go", dir, root, files, layout)
 }
 
 // checkWith is Check with the name of the go command, so a test can put a
 // recording stand-in in its place.
-func checkWith(goBin, dir, root string, files []emit.File, layout emit.Layout) error {
+func checkWith(ctx context.Context, goBin, dir, root string, files []emit.File, layout emit.Layout) error {
+	if ctx == nil {
+		return errors.New("output: Check: nil context")
+	}
+	if err := checkCtx(ctx, "entry"); err != nil {
+		return err
+	}
 	if err := validatePaths(files, layout); err != nil {
 		return err
 	}
@@ -120,7 +138,10 @@ func checkWith(goBin, dir, root string, files []emit.File, layout emit.Layout) e
 	if err != nil {
 		return err
 	}
-	if err := checkHost(t, sub, root, version, rootFiles, underFiles, host); err != nil {
+	if err := checkCtx(ctx, "host"); err != nil {
+		return err
+	}
+	if err := checkHost(ctx, t, sub, root, version, rootFiles, underFiles, host); err != nil {
 		return err
 	}
 	seen := []fileLists{host}
@@ -133,7 +154,10 @@ func checkWith(goBin, dir, root string, files []emit.File, layout emit.Layout) e
 			continue
 		}
 		seen = append(seen, l)
-		if err := compileFor(goBin, dir, sub, files, stale, p, l.under); err != nil {
+		if err := checkCtx(ctx, "compile"); err != nil {
+			return err
+		}
+		if err := compileFor(ctx, goBin, dir, sub, files, stale, p, l.under); err != nil {
 			return err
 		}
 	}
@@ -142,23 +166,32 @@ func checkWith(goBin, dir, root string, files []emit.File, layout emit.Layout) e
 
 // checkHost type-checks the package for the host in process, as Check says:
 // as built, as tested, its external tests, and the package under the root.
-func checkHost(t tree, sub, root, version string, rootFiles, underFiles []emit.File, l fileLists) error {
+func checkHost(ctx context.Context, t tree, sub, root, version string, rootFiles, underFiles []emit.File, l fileLists) error {
 	imp := sharedImporter()
 	// The root imports the module's other packages, never itself: mod serves
 	// none for root.
 	mod := &moduleImporter{t: t, root: root, version: version, next: imp, done: map[string]*types.Package{}}
 	built := slices.DeleteFunc(slices.Clone(rootFiles), func(f emit.File) bool { return strings.HasSuffix(f.Name, "_test.go") })
+	if err := checkCtx(ctx, "package"); err != nil {
+		return err
+	}
 	pkg, err := checkPackage(t, "", version, l.hand, built, mod)
 	if err != nil {
 		return err
 	}
 	tested := pkg
 	if len(built) != len(rootFiles) || len(l.tests) > 0 {
+		if err := checkCtx(ctx, "package"); err != nil {
+			return err
+		}
 		if tested, err = checkPackage(t, "", version, slices.Concat(l.hand, l.tests), rootFiles, mod); err != nil {
 			return err
 		}
 	}
 	if len(l.xtests) > 0 {
+		if err := checkCtx(ctx, "package"); err != nil {
+			return err
+		}
 		mi := &moduleImporter{t: t, root: root, version: version, pkg: tested, next: imp, done: map[string]*types.Package{}}
 		if _, err := checkPackage(t, "", version, l.xtests, nil, mi); err != nil {
 			return err
@@ -166,6 +199,9 @@ func checkHost(t tree, sub, root, version string, rootFiles, underFiles []emit.F
 	}
 	if !l.under {
 		return nil
+	}
+	if err := checkCtx(ctx, "package"); err != nil {
+		return err
 	}
 	_, err = checkPackage(t, sub, version, l.uhand, underFiles, servingImporter{path: root, pkg: pkg, next: imp})
 	return err
@@ -228,7 +264,7 @@ func listFor(t tree, sub string, rootFiles, underFiles []emit.File, stale []stri
 // them, files in place of what dir holds by -overlay: the generated files
 // with their rendered bytes, and the stale files as deleted. Nothing under
 // dir is written.
-func compileFor(goBin, dir, sub string, files []emit.File, stale []string, p platform, under bool) error {
+func compileFor(ctx context.Context, goBin, dir, sub string, files []emit.File, stale []string, p platform, under bool) error {
 	tmp, err := os.MkdirTemp("", "schemagen-check-*")
 	if err != nil {
 		return err
@@ -271,12 +307,54 @@ func compileFor(goBin, dir, sub string, files []emit.File, stale []string, p pla
 	if under {
 		pkgs = append(pkgs, "./"+sub)
 	}
-	cmd := exec.Command(goBin, slices.Concat([]string{"test", "-c", "-o", bin, "-overlay", overlayPath}, pkgs)...) //nolint:gosec // G204: the go command, with paths Check makes.
+	cmd := newCrossCompileCommand(ctx, goBin, overlayPath, bin, pkgs)
 	cmd.Dir = abs
 	cmd.Env = append(os.Environ(), "GOOS="+p.goos, "GOARCH="+p.goarch, "CGO_ENABLED=0")
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("generated code does not compile for %s with %s: %w:\n\t%s", p, dir, err,
-			strings.ReplaceAll(strings.TrimSpace(string(out)), "\n", "\n\t"))
+		text := strings.ReplaceAll(strings.TrimSpace(string(out)), "\n", "\n\t")
+		// A killed go command exits with a signal, not ctx's error: a
+		// cancellation is named and wrapped, beside what the command said.
+		if cerr := ctx.Err(); cerr != nil {
+			return fmt.Errorf("output: compiling for %s with %s stopped: %w (%w):\n\t%s", p, dir, cerr, err, text)
+		}
+		return fmt.Errorf("generated code does not compile for %s with %s: %w:\n\t%s", p, dir, err, text)
+	}
+	return nil
+}
+
+// waitDelay is how long the go command's output pipes are drained after it
+// exits or is killed (row B5 of
+// docs/decisions/0005-MADR-public-engine-fidelity-confinement-and-bounds.md).
+// It is cleanup, not a compile timeout. Only a test that is not parallel
+// changes it, restoring it when it ends.
+var waitDelay = 2 * time.Second
+
+// newCrossCompileCommand is the go command compileFor runs: `go test -c`
+// writing into binDir, with the overlay at overlayPath, for pkgs. It is bound
+// to ctx, which kills it when canceled, and its output pipes are drained for
+// at most waitDelay after it exits or is killed, so a child of it that holds
+// them cannot keep Check waiting (row B5).
+func newCrossCompileCommand(ctx context.Context, goBin, overlayPath, binDir string, pkgs []string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, goBin, slices.Concat([]string{"test", "-c", "-o", binDir, "-overlay", overlayPath}, pkgs)...) //nolint:gosec // G204: the go command, with paths Check makes.
+	cmd.WaitDelay = waitDelay
+	return cmd
+}
+
+// checkpoint is the cancellation seam of row B4 of
+// docs/decisions/0005-MADR-public-engine-fidelity-confinement-and-bounds.md:
+// when an in-package test that is not parallel sets it, it is called with the
+// name of each point where Check or Write checks its context, just before the
+// check.
+var checkpoint func(name string)
+
+// checkCtx is one point where Check or Write checks ctx, named for the
+// checkpoint seam.
+func checkCtx(ctx context.Context, name string) error {
+	if checkpoint != nil {
+		checkpoint(name)
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("output: stopped at %s: %w", name, err)
 	}
 	return nil
 }

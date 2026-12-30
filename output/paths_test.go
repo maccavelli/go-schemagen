@@ -1,6 +1,7 @@
 package output
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -60,8 +61,8 @@ func requireRefusal(t *testing.T, dir string, r refusal) {
 		before = snapshot(t, dir)
 	}
 	rec := newRecordingGo(t)
-	_, werr := Write(dir, r.files, r.l)
-	cerr := checkWith(rec.bin, dir, "widgets", r.files, r.l)
+	_, werr := Write(context.Background(), dir, r.files, r.l)
+	cerr := checkWith(context.Background(), rec.bin, dir, "widgets", r.files, r.l)
 	for name, err := range map[string]error{"Write": werr, "Check": cerr} {
 		if !errors.Is(err, r.want) {
 			t.Errorf("%s: error = %v, want one wrapping %v", name, err, r.want)
@@ -153,7 +154,7 @@ func TestPathContract(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 		files := []emit.File{gen("", "types_gen.go"), gen("inner", "sub_gen.go"), gen("a/b", "deep_gen.go")}
-		if _, err := Write(dir, files, layoutOf("", "inner", "a/b")); err != nil {
+		if _, err := Write(context.Background(), dir, files, layoutOf("", "inner", "a/b")); err != nil {
 			t.Fatal(err)
 		}
 		for _, f := range files {
@@ -230,7 +231,7 @@ func TestUndeclaredFileDir(t *testing.T) {
 		t.Parallel()
 		for _, l := range []emit.Layout{layoutOf(), layoutOf("inner")} {
 			dir := t.TempDir()
-			if _, err := Write(dir, []emit.File{gen("", "types_gen.go")}, l); err != nil {
+			if _, err := Write(context.Background(), dir, []emit.File{gen("", "types_gen.go")}, l); err != nil {
 				t.Errorf("Write with Dirs %q: %v", l.Dirs, err)
 			}
 		}
@@ -304,7 +305,7 @@ func TestPathCollisions(t *testing.T) {
 				return
 			}
 			rooted := newFakeRoot(t, dir)
-			if _, err := writeRoot(rooted, c.files, c.l); !errors.Is(err, c.want) {
+			if _, err := writeRoot(context.Background(), rooted, c.files, c.l); !errors.Is(err, c.want) {
 				t.Fatalf("writeRoot error = %v, want one wrapping %v", err, c.want)
 			}
 			if got := rooted.mutations(); len(got) != 0 {
@@ -335,7 +336,7 @@ func TestPathCollisions(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			writeTree(t, dir, c.existing)
-			if _, err := Write(dir, c.files, c.l); err != nil {
+			if _, err := Write(context.Background(), dir, c.files, c.l); err != nil {
 				t.Errorf("Write: %v", err)
 			}
 		})
@@ -350,7 +351,7 @@ func TestPathCollisions(t *testing.T) {
 		writeTree(t, dir, map[string]string{"a/b/keep.txt": "x"})
 		f := newFakeRoot(t, dir)
 		f.listing = map[string][]string{"a": {"B", "b"}}
-		_, err := writeRoot(f, nil, layoutOf("", "a/b"))
+		_, err := writeRoot(context.Background(), f, nil, layoutOf("", "a/b"))
 		if !errors.Is(err, ErrPathCollision) || err.Error() != collisionMsg("a/B", "a/b") {
 			t.Errorf("writeRoot error = %v, want %s", err, collisionMsg("a/B", "a/b"))
 		}
@@ -362,7 +363,7 @@ func TestPathCollisions(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 		writeTree(t, dir, map[string]string{"a/old_gen.go": owned, "a/b/keep.txt": "x"})
-		if _, err := Write(dir, []emit.File{gen("a/b", "x_gen.go")}, layoutOf("", "a/b")); err != nil {
+		if _, err := Write(context.Background(), dir, []emit.File{gen("a/b", "x_gen.go")}, layoutOf("", "a/b")); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := os.Stat(filepath.Join(dir, "a", "old_gen.go")); err != nil {
@@ -374,14 +375,14 @@ func TestPathCollisions(t *testing.T) {
 		dir := t.TempDir()
 		writeTree(t, dir, map[string]string{"tÿpes_gen.go": owned})
 		files := []emit.File{gen("inner", "x_gen.go")}
-		if _, err := Write(dir, files, layoutOf("inner")); err != nil {
+		if _, err := Write(context.Background(), dir, files, layoutOf("inner")); err != nil {
 			t.Errorf("Write with the root not in Dirs: %v", err)
 		}
 		if b, err := os.ReadFile(filepath.Join(dir, "tÿpes_gen.go")); err != nil || string(b) != owned {
 			t.Errorf("the root file was touched: %q, %v", b, err)
 		}
 		rec := newRecordingGo(t)
-		if err := checkWith(rec.bin, dir, "widgets", files, layoutOf("inner")); errors.Is(err, ErrInvalidPath) {
+		if err := checkWith(context.Background(), rec.bin, dir, "widgets", files, layoutOf("inner")); errors.Is(err, ErrInvalidPath) {
 			t.Errorf("Check: %v", err)
 		}
 	})
@@ -394,7 +395,7 @@ func TestPathCollisions(t *testing.T) {
 		dir := t.TempDir()
 		f := newFakeRoot(t, dir)
 		f.listing = map[string][]string{".": {"Notes.txt", "notes.txt"}}
-		if _, err := writeRoot(f, []emit.File{gen("", "types_gen.go")}, root); err != nil {
+		if _, err := writeRoot(context.Background(), f, []emit.File{gen("", "types_gen.go")}, root); err != nil {
 			t.Errorf("writeRoot: %v", err)
 		}
 	})
@@ -405,11 +406,11 @@ func TestPathCollisions(t *testing.T) {
 			t.Skip("this file system keeps one of two names that differ in case")
 		}
 		writeTree(t, dir, map[string]string{"Notes.txt": "a", "notes.txt": "b", "Other_gen.go": "package widgets\n", "other_gen.go": "package widgets\n"})
-		if _, err := Write(dir, []emit.File{gen("", "types_gen.go")}, root); err != nil {
+		if _, err := Write(context.Background(), dir, []emit.File{gen("", "types_gen.go")}, root); err != nil {
 			t.Errorf("Write: %v", err)
 		}
 		rec := newRecordingGo(t)
-		if err := checkWith(rec.bin, dir, "widgets", []emit.File{{Name: "types_gen.go", Src: []byte("package widgets\n")}}, root); err != nil {
+		if err := checkWith(context.Background(), rec.bin, dir, "widgets", []emit.File{{Name: "types_gen.go", Src: []byte("package widgets\n")}}, root); err != nil {
 			t.Errorf("Check: %v", err)
 		}
 	})
@@ -429,14 +430,14 @@ func TestLayoutDirsAllValidated(t *testing.T) {
 	}
 	t.Run("two legal subdirectories keep the selection", func(t *testing.T) {
 		t.Parallel()
-		if err := checkWith(rec.bin, t.TempDir(), "widgets", files, layoutOf("", "a", "b")); err != nil {
+		if err := checkWith(context.Background(), rec.bin, t.TempDir(), "widgets", files, layoutOf("", "a", "b")); err != nil {
 			t.Errorf("Check: %v", err)
 		}
 	})
 	t.Run("the first subdirectory is still type-checked", func(t *testing.T) {
 		t.Parallel()
 		bad := append([]emit.File{{Dir: "a", Name: "x_gen.go", Src: []byte("package a\n\nvar _ = undefinedInA\n")}}, files[0], files[2])
-		err := checkWith(rec.bin, t.TempDir(), "widgets", bad, layoutOf("", "a", "b"))
+		err := checkWith(context.Background(), rec.bin, t.TempDir(), "widgets", bad, layoutOf("", "a", "b"))
 		if err == nil || !strings.Contains(err.Error(), "undefined: undefinedInA") {
 			t.Errorf("Check = %v, want it to refuse undefined: undefinedInA", err)
 		}
@@ -452,8 +453,13 @@ func TestLayoutDirsAllValidated(t *testing.T) {
 		writeTree(t, dir, map[string]string{"real/keep.txt": "x"})
 		linkOrSkip(t, "real", filepath.Join(dir, "b"))
 		for name, run := range map[string]func() error{
-			"Write": func() error { _, err := Write(dir, files[:2], layoutOf("", "a", "b")); return err },
-			"Check": func() error { return checkWith(rec.bin, dir, "widgets", files[:2], layoutOf("", "a", "b")) },
+			"Write": func() error {
+				_, err := Write(context.Background(), dir, files[:2], layoutOf("", "a", "b"))
+				return err
+			},
+			"Check": func() error {
+				return checkWith(context.Background(), rec.bin, dir, "widgets", files[:2], layoutOf("", "a", "b"))
+			},
 		} {
 			err := run()
 			if err == nil || !strings.Contains(err.Error(), "b") || !strings.Contains(err.Error(), "symbolic link") {

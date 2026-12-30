@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"strings"
@@ -57,7 +58,7 @@ func TestTypeRefs(t *testing.T) {
 // objectModel builds a model whose Obj covers each field rule.
 func objectModel(t *testing.T) *Model {
 	t.Helper()
-	m, err := Build(Input{Schema: schemaOf(t, `{
+	m, err := Build(context.Background(), Input{Schema: schemaOf(t, `{
 		"Foo":{"type":"string"},
 		"Obj":{"type":"object","required":["name","list","ref","inner"],"properties":{
 			"name":{"type":"string","description":"The name."},
@@ -167,7 +168,7 @@ func TestInlineVariants(t *testing.T) {
 	// V's titled, untyped variants cannot be told apart, which the lifted generator's
 	// engine accepts by design; the engine accepts them under the plug-in's
 	// rule (0001-MADR, S3 and SM13).
-	m, err := Build(Input{Plugin: &Plugin{AcceptIndistinguishableVariants: true}, Schema: schemaOf(t, `{
+	m, err := Build(context.Background(), Input{Plugin: &Plugin{AcceptIndistinguishableVariants: true}, Schema: schemaOf(t, `{
 		"Ref":{"type":"object","properties":{"a":{"type":"string"}}},
 		"V":{"required":["shared"],"properties":{"shared":{"type":"string"}},"anyOf":[
 			{"type":"object","description":"Object.","required":["kind"],"properties":{"kind":{"type":"string"},"opt":{"type":"array","items":{"type":"string"}}}},
@@ -217,7 +218,7 @@ func TestInlineVariants(t *testing.T) {
 func TestDefaultsChecked(t *testing.T) {
 	t.Parallel()
 	build := func(prop string) error {
-		_, err := Build(Input{Schema: schemaOf(t, `{"S":{"type":"string"},
+		_, err := Build(context.Background(), Input{Schema: schemaOf(t, `{"S":{"type":"string"},
 			"T":{"type":"object","properties":{"p":`+prop+`}}}`)})
 		return err
 	}
@@ -255,7 +256,7 @@ func TestDefaultsChecked(t *testing.T) {
 // (0012-MADR-schema-fidelity-framework.md, amendment of 2026-10-11).
 func TestNullIsAbsent(t *testing.T) {
 	t.Parallel()
-	m, err := Build(Input{Schema: schemaOf(t, `{
+	m, err := Build(context.Background(), Input{Schema: schemaOf(t, `{
 		"Obj":{"type":"object","required":["req"],"properties":{"req":{},"opt":{},"s":{"type":"string"},
 			"nested":{"type":"object","properties":{"deep":{}}}}},
 		"U":{"anyOf":[{"type":"object","required":["kind"],"properties":{"kind":{"type":"string"},"raw":{}}}]}}`)})

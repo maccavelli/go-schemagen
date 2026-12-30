@@ -1,6 +1,7 @@
 package emit
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -15,11 +16,11 @@ import (
 
 func buildModel(t *testing.T, defs string) *model.Model {
 	t.Helper()
-	s, err := load.ParseSchema([]byte(`{"$defs":`+defs+`}`), nil)
+	s, err := load.ParseSchema(context.Background(), []byte(`{"$defs":`+defs+`}`), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := model.Build(model.Input{Schema: s})
+	m, err := model.Build(context.Background(), model.Input{Schema: s})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +39,7 @@ func TestRenderWithLayout(t *testing.T) {
 			return f
 		}
 	}
-	files, err := Render(nil, l, []FileBuild{{Name: "b_gen.go", Build: decl("B")}, {Name: "a_gen.go", Build: decl("A")}})
+	files, err := Render(context.Background(), nil, l, []FileBuild{{Name: "b_gen.go", Build: decl("B")}, {Name: "a_gen.go", Build: decl("A")}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +53,7 @@ func TestRenderWithLayout(t *testing.T) {
 		}
 	}
 	bad := func(*model.Model) *GoFile { f := NewFile(); f.Fail(errors.New("boom")); return f }
-	files, err = Render(nil, l, []FileBuild{{Name: "a_gen.go", Build: decl("A")}, {Name: "b_gen.go", Build: bad}})
+	files, err = Render(context.Background(), nil, l, []FileBuild{{Name: "a_gen.go", Build: decl("A")}, {Name: "b_gen.go", Build: bad}})
 	if err == nil || err.Error() != "b_gen.go: boom" || files != nil {
 		t.Errorf("Render = %d files, %v; want none and b_gen.go: boom", len(files), err)
 	}

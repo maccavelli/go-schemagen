@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -50,7 +51,7 @@ func BenchmarkRegenerateACP(b *testing.B) {
 	dir := copySDK(b)
 	args := []string{"-schema", filepath.Join(dir, "schema"), "-out", dir}
 	for b.Loop() {
-		if err := run(args); err != nil {
+		if err := run(context.Background(), args); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -63,15 +64,15 @@ func BenchmarkGeneratePerDefinition(b *testing.B) {
 	dir := filepath.Join(repoRoot, "schema")
 	defs := 0
 	for b.Loop() {
-		meta, schema, prov, err := acpload.Committed(dir)
+		meta, schema, prov, err := acpload.Committed(context.Background(), dir)
 		if err != nil {
 			b.Fatal(err)
 		}
-		m, err := acpmodel.Build(acpmodel.Input{Meta: meta, Schema: schema, Provenance: prov, Protocol: &acpmodel.ACP})
+		m, err := acpmodel.Build(context.Background(), acpmodel.Input{Meta: meta, Schema: schema, Provenance: prov, Protocol: &acpmodel.ACP})
 		if err != nil {
 			b.Fatal(err)
 		}
-		if _, err := acpemit.Render(m); err != nil {
+		if _, err := acpemit.Render(context.Background(), m); err != nil {
 			b.Fatal(err)
 		}
 		defs = len(schema.Defs)

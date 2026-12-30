@@ -1,6 +1,7 @@
 package acpload
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,7 +18,7 @@ import (
 func TestWriteUnstableManifest(t *testing.T) {
 	t.Parallel()
 	dir := writeSchemaDir(t, manifestInputs)
-	if err := WriteUnstableManifest(dir); err != nil {
+	if err := WriteUnstableManifest(context.Background(), dir); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(filepath.Join(dir, ManifestFile))
@@ -27,7 +28,7 @@ func TestWriteUnstableManifest(t *testing.T) {
 	if !strings.Contains(string(b), "Only <unstable> & new.") {
 		t.Errorf("the manifest escapes its fragments' text:\n%s", b)
 	}
-	m, found, err := ReadUnstableManifest(dir)
+	m, found, err := ReadUnstableManifest(context.Background(), dir)
 	if err != nil || !found {
 		t.Fatalf("read: found %v, %v", found, err)
 	}
@@ -43,8 +44,8 @@ func TestWriteUnstableManifest(t *testing.T) {
 		t.Errorf("Caps's change: %+v", c)
 	}
 	sm, ss := mustStable(t, dir)
-	um, _, _ := ReadMetaUnstable(dir)
-	us, _, _ := ReadSchemaUnstable(dir)
+	um, _, _ := ReadMetaUnstable(context.Background(), dir)
+	us, _, _ := ReadSchemaUnstable(context.Background(), dir)
 	meta, schema, prov, err := MergeStableAndUnstable(sm, ss, um, us)
 	if err != nil {
 		t.Fatal(err)
@@ -57,11 +58,11 @@ func TestWriteUnstableManifest(t *testing.T) {
 		t.Error(err)
 	}
 
-	if err := WriteUnstableManifest(dir); err == nil || !strings.Contains(err.Error(), "frozen once") {
+	if err := WriteUnstableManifest(context.Background(), dir); err == nil || !strings.Contains(err.Error(), "frozen once") {
 		t.Errorf("second write: %v, want a refusal", err)
 	}
 	stableOnly := writeSchemaDir(t, map[string]string{"meta.json": manifestInputs["meta.json"], "schema.json": manifestInputs["schema.json"]})
-	if err := WriteUnstableManifest(stableOnly); err == nil || !strings.Contains(err.Error(), "one is missing") {
+	if err := WriteUnstableManifest(context.Background(), stableOnly); err == nil || !strings.Contains(err.Error(), "one is missing") {
 		t.Errorf("write without unstable files: %v, want a refusal", err)
 	}
 	if _, err := os.Stat(filepath.Join(stableOnly, ManifestFile)); !os.IsNotExist(err) {
@@ -71,11 +72,11 @@ func TestWriteUnstableManifest(t *testing.T) {
 
 func mustStable(t *testing.T, dir string) (*Meta, *load.Schema) {
 	t.Helper()
-	sm, err := ReadMeta(dir)
+	sm, err := ReadMeta(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ss, err := ReadSchema(dir)
+	ss, err := ReadSchema(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}

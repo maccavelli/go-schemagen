@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -9,7 +10,7 @@ import (
 // counts as the catch-all.
 func TestCatchAllNeedsNot(t *testing.T) {
 	t.Parallel()
-	m, err := Build(Input{Schema: schemaOf(t, `{"U":{"anyOf":[
+	m, err := Build(context.Background(), Input{Schema: schemaOf(t, `{"U":{"anyOf":[
 		{"type":"object","required":["type"],"properties":{"type":{"const":"a","type":"string"}}},
 		{"title":"loose","type":"object","required":["type"],"properties":{"type":{"type":"string"}}}]}}`)})
 	if err != nil {
@@ -42,7 +43,7 @@ func TestUnionClassRefusals(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := Build(Input{Schema: schemaOf(t, tt.defs)})
+			_, err := Build(context.Background(), Input{Schema: schemaOf(t, tt.defs)})
 			if err == nil {
 				t.Fatal("Build accepted the schema")
 			}

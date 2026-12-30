@@ -1,6 +1,7 @@
 package acpmodel
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -19,7 +20,7 @@ func TestAbsolutePathRules(t *testing.T) {
 		pathRule("Req", "cwd"), pathRule("Req", "dirs"), pathRule("Req", "opt"), pathRule("Diff", "path"),
 		pathRule("Absent", "x"), pathRule("Req", "missing"),
 	}}
-	m, err := Build(Input{Meta: &acpload.Meta{}, Schema: schemaOf(t, pathDefs), Protocol: p})
+	m, err := Build(context.Background(), Input{Meta: &acpload.Meta{}, Schema: schemaOf(t, pathDefs), Protocol: p})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +67,7 @@ func TestAbsolutePathRuleRefusals(t *testing.T) {
 		{"no property", []model.PathRule{{Definition: "Req", Source: "s"}}, []string{"needs a definition, a property, and a source"}},
 		{"two rules", []model.PathRule{pathRule("Req", "cwd"), pathRule("Req", "cwd")}, []string{"absolute-path rule Req.cwd", "two rules"}},
 	} {
-		_, err := Build(Input{Meta: &acpload.Meta{}, Schema: schemaOf(t, pathDefs), Protocol: &Protocol{AbsolutePaths: tt.rules}})
+		_, err := Build(context.Background(), Input{Meta: &acpload.Meta{}, Schema: schemaOf(t, pathDefs), Protocol: &Protocol{AbsolutePaths: tt.rules}})
 		if err == nil {
 			t.Errorf("%s: Build accepted the table", tt.name)
 			continue

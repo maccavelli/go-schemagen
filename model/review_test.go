@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -35,7 +36,7 @@ func TestUnionCycleNoIndirectionFails(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := Build(Input{Schema: schemaOf(t, tt.defs), Plugin: &Plugin{AcceptIndistinguishableVariants: true}})
+			_, err := Build(context.Background(), Input{Schema: schemaOf(t, tt.defs), Plugin: &Plugin{AcceptIndistinguishableVariants: true}})
 			if err == nil || err.Error() != tt.want {
 				t.Errorf("Build = %v, want %q", err, tt.want)
 			}
@@ -53,7 +54,7 @@ func TestUnionCycleIndirection(t *testing.T) {
 		`{"A":{"oneOf":[{"$ref":"#/$defs/O"},{"type":"string","title":"s"}]},` +
 			`"O":{"type":"object","properties":{"next":{"$ref":"#/$defs/A"}},"required":["next"]}}`,
 	} {
-		if _, err := Build(Input{Schema: schemaOf(t, defs)}); err != nil {
+		if _, err := Build(context.Background(), Input{Schema: schemaOf(t, defs)}); err != nil {
 			t.Errorf("%s: %v", defs, err)
 		}
 	}
@@ -72,7 +73,7 @@ func valueTexts(v Value) []string {
 // field.
 func defaultOf(t *testing.T, prop string) (*Field, error) {
 	t.Helper()
-	m, err := Build(Input{Schema: schemaOf(t, `{"T":{"type":"object","properties":{"p":`+prop+`}}}`)})
+	m, err := Build(context.Background(), Input{Schema: schemaOf(t, `{"T":{"type":"object","properties":{"p":`+prop+`}}}`)})
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +156,7 @@ func TestNumberDefaultRange(t *testing.T) {
 func TestRuntimeNamesReserved(t *testing.T) {
 	t.Parallel()
 	for _, name := range RuntimeNames {
-		_, err := Build(Input{Schema: schemaOf(t, `{"`+name+`":{"type":"string"}}`)})
+		_, err := Build(context.Background(), Input{Schema: schemaOf(t, `{"`+name+`":{"type":"string"}}`)})
 		if want := "the validation runtime: " + name + " is already declared by definition " + name; err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: Build = %v, want %q", name, err, want)
 		}
@@ -167,7 +168,7 @@ func TestRuntimeNamesReserved(t *testing.T) {
 func TestBuildWithoutSchema(t *testing.T) {
 	t.Parallel()
 	for _, in := range []Input{{}, {Plugin: &Plugin{}, File: "schema.json"}} {
-		if m, err := Build(in); m != nil || err == nil || err.Error() != "model: no schema" {
+		if m, err := Build(context.Background(), in); m != nil || err == nil || err.Error() != "model: no schema" {
 			t.Errorf("Build(%+v) = %v, %v; want model: no schema", in, m, err)
 		}
 	}
@@ -182,7 +183,7 @@ func TestNamedPrimitiveBoundError(t *testing.T) {
 		{`{"N":{"type":"integer","format":"int32","minimum":1e30}}`, "model: N: minimum 1e30 is out of range for int32"},
 		{`{"N":{"type":"integer","format":"int32","minimum":5}}`, "model: N: a bound on a named primitive type is not checked"},
 	} {
-		if _, err := Build(Input{Schema: schemaOf(t, tt.defs)}); err == nil || err.Error() != tt.want {
+		if _, err := Build(context.Background(), Input{Schema: schemaOf(t, tt.defs)}); err == nil || err.Error() != tt.want {
 			t.Errorf("%s: Build = %v, want %q", tt.defs, err, tt.want)
 		}
 	}
@@ -216,7 +217,7 @@ func TestAbsolutePathTypeRefused(t *testing.T) {
 		{`{"type":"array","items":{"type":"string","allOf":[{"$ref":"#/$defs/P"}]}}`,
 			"model: T: a: an absolute path must be a string, a pointer to one, or a slice of them, not []P"},
 	} {
-		_, err := Build(Input{Plugin: p, Schema: schemaOf(t, `{"P":{"type":"string"},"T":{"type":"object","properties":{"a":`+tt.prop+`}}}`)})
+		_, err := Build(context.Background(), Input{Plugin: p, Schema: schemaOf(t, `{"P":{"type":"string"},"T":{"type":"object","properties":{"a":`+tt.prop+`}}}`)})
 		if err == nil || err.Error() != tt.want {
 			t.Errorf("%s: Build = %v, want %q", tt.prop, err, tt.want)
 		}
@@ -241,7 +242,7 @@ func TestPluginBuiltHook(t *testing.T) {
 		},
 		Resolve: func(*Model, *Namer) error { order = append(order, "resolve"); return nil },
 	}
-	m, err := Build(Input{Plugin: p, Schema: schemaOf(t, `{"Obj":{"type":"object","description":"src","properties":{"s":{"type":"string","minLength":1}}},
+	m, err := Build(context.Background(), Input{Plugin: p, Schema: schemaOf(t, `{"Obj":{"type":"object","description":"src","properties":{"s":{"type":"string","minLength":1}}},
 		"U":{"oneOf":[{"type":"string","title":"s"},{"type":"integer","title":"i"}]}}`)})
 	if err != nil {
 		t.Fatal(err)
@@ -254,7 +255,7 @@ func TestPluginBuiltHook(t *testing.T) {
 	}
 	planted := errors.New("planted")
 	p.Built = func(*Model) error { return planted }
-	if _, err := Build(Input{Plugin: p, Schema: schemaOf(t, `{"Obj":{"type":"string"}}`)}); !errors.Is(err, planted) || err.Error() != "model: planted" {
+	if _, err := Build(context.Background(), Input{Plugin: p, Schema: schemaOf(t, `{"Obj":{"type":"string"}}`)}); !errors.Is(err, planted) || err.Error() != "model: planted" {
 		t.Errorf("Build = %v, want model: planted", err)
 	}
 }
@@ -277,7 +278,7 @@ func TestNameSuffixes(t *testing.T) {
 		{"the shed name taken", &Plugin{NameSuffixes: []string{"Params"}},
 			strings.Replace(defs, "{", `{"GetItemFilter":{"type":"string"},`, 1), "GetItemParamsFilter", false},
 	} {
-		m, err := Build(Input{Plugin: tt.plugin, Schema: schemaOf(t, tt.defs)})
+		m, err := Build(context.Background(), Input{Plugin: tt.plugin, Schema: schemaOf(t, tt.defs)})
 		if err != nil {
 			t.Errorf("%s: %v", tt.name, err)
 			continue
@@ -294,7 +295,7 @@ func TestSkipConstructors(t *testing.T) {
 	t.Parallel()
 	defs := `{"A":{"oneOf":[{"type":"string","title":"s"},{"type":"integer","title":"i"}]},"B":{"oneOf":[{"type":"string","title":"s"},{"type":"integer","title":"i"}]}}`
 	p := &Plugin{SkipConstructors: func(name string, d *load.Definition) bool { return name == "A" && d != nil }}
-	m, err := Build(Input{Plugin: p, Schema: schemaOf(t, defs)})
+	m, err := Build(context.Background(), Input{Plugin: p, Schema: schemaOf(t, defs)})
 	if err != nil {
 		t.Fatal(err)
 	}

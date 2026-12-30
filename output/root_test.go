@@ -1,6 +1,7 @@
 package output
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,8 +32,8 @@ func refusedEntry(t *testing.T, dir string, files []emit.File, l emit.Layout, ms
 	t.Helper()
 	before := snapshot(t, dir)
 	rec := newRecordingGo(t)
-	_, werr := Write(dir, files, l)
-	cerr := checkWith(rec.bin, dir, "widgets", files, l)
+	_, werr := Write(context.Background(), dir, files, l)
+	cerr := checkWith(context.Background(), rec.bin, dir, "widgets", files, l)
 	for name, err := range map[string]error{"Write": werr, "Check": cerr} {
 		if err == nil || !strings.Contains(err.Error(), msg) {
 			t.Errorf("%s error = %v, want one holding %q", name, err, msg)
@@ -59,10 +60,10 @@ func TestRootPreflight(t *testing.T) {
 		dir := filepath.Join(t.TempDir(), "missing")
 		rec := newRecordingGo(t)
 		want := "output directory " + dir + ": does not exist"
-		if _, err := Write(dir, types, inner); err == nil || err.Error() != want {
+		if _, err := Write(context.Background(), dir, types, inner); err == nil || err.Error() != want {
 			t.Errorf("Write error = %v, want %q", err, want)
 		}
-		if err := checkWith(rec.bin, dir, "widgets", types, inner); err == nil || err.Error() != want {
+		if err := checkWith(context.Background(), rec.bin, dir, "widgets", types, inner); err == nil || err.Error() != want {
 			t.Errorf("Check error = %v, want %q", err, want)
 		}
 	})
@@ -71,10 +72,10 @@ func TestRootPreflight(t *testing.T) {
 		dir := filepath.Join(t.TempDir(), "file")
 		writeTree(t, filepath.Dir(dir), map[string]string{"file": "x"})
 		rec := newRecordingGo(t)
-		if _, err := Write(dir, types, inner); err == nil || !strings.Contains(err.Error(), "output directory "+dir) {
+		if _, err := Write(context.Background(), dir, types, inner); err == nil || !strings.Contains(err.Error(), "output directory "+dir) {
 			t.Errorf("Write error = %v, want one naming the root", err)
 		}
-		if err := checkWith(rec.bin, dir, "widgets", types, inner); err == nil || !strings.Contains(err.Error(), "output directory "+dir) {
+		if err := checkWith(context.Background(), rec.bin, dir, "widgets", types, inner); err == nil || !strings.Contains(err.Error(), "output directory "+dir) {
 			t.Errorf("Check error = %v, want one naming the root", err)
 		}
 	})
@@ -85,10 +86,10 @@ func TestRootPreflight(t *testing.T) {
 		link := filepath.Join(parent, "link")
 		linkOrSkip(t, "real", link)
 		rec := newRecordingGo(t)
-		if err := checkWith(rec.bin, link, "widgets", uses, testLayout); err != nil {
+		if err := checkWith(context.Background(), rec.bin, link, "widgets", uses, testLayout); err != nil {
 			t.Errorf("Check: %v", err)
 		}
-		if _, err := Write(link, uses, testLayout); err != nil {
+		if _, err := Write(context.Background(), link, uses, testLayout); err != nil {
 			t.Fatalf("Write: %v", err)
 		}
 		if b, err := os.ReadFile(filepath.Join(parent, "real", "types_gen.go")); err != nil || string(b) != string(uses[0].Src) {
@@ -165,7 +166,7 @@ func TestRootPreflight(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 		files := []emit.File{gen("", "types_gen.go"), gen("a/b", "deep_gen.go")}
-		if _, err := Write(dir, files, layoutOf("", "a/b", "c")); err != nil {
+		if _, err := Write(context.Background(), dir, files, layoutOf("", "a/b", "c")); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := os.Stat(filepath.Join(dir, "a", "b", "deep_gen.go")); err != nil {
@@ -178,11 +179,11 @@ func TestRootPreflight(t *testing.T) {
 		dir := t.TempDir()
 		writeTree(t, dir, map[string]string{"real.go.txt": stub})
 		linkOrSkip(t, "real.go.txt", filepath.Join(dir, "hand.go"))
-		if _, err := Write(dir, uses, testLayout); err != nil {
+		if _, err := Write(context.Background(), dir, uses, testLayout); err != nil {
 			t.Errorf("Write refused a tree whose hand-written file is a link: %v", err)
 		}
 		rec := newRecordingGo(t)
-		err := checkWith(rec.bin, dir, "widgets", uses, testLayout)
+		err := checkWith(context.Background(), rec.bin, dir, "widgets", uses, testLayout)
 		if err == nil || !strings.Contains(err.Error(), unsafeMsg("hand.go", "is a symbolic link")) {
 			t.Errorf("Check error = %v, want it to refuse the linked source file", err)
 		}
@@ -254,7 +255,7 @@ func TestRootPreflightSeam(t *testing.T) {
 			before := snapshot(t, dir)
 			f := newFakeRoot(t, dir)
 			c.setup(f)
-			_, err := writeRoot(f, types, inner)
+			_, err := writeRoot(context.Background(), f, types, inner)
 			if err == nil || !strings.Contains(err.Error(), c.msg) {
 				t.Fatalf("writeRoot error = %v, want one holding %q", err, c.msg)
 			}
@@ -286,7 +287,7 @@ func TestRootPreflightModulePackage(t *testing.T) {
 		_, dir := tree(t)
 		writeTree(t, dir, map[string]string{"internal/.keep": ""})
 		linkOrSkip(t, filepath.Join("..", "..", "elsewhere"), filepath.Join(dir, "internal", "buf"))
-		err := checkWith(rec.bin, dir, "example.com/m", uses, testLayout)
+		err := checkWith(context.Background(), rec.bin, dir, "example.com/m", uses, testLayout)
 		if err == nil || !strings.Contains(err.Error(), unsafeMsg("internal/buf", "is a symbolic link")) {
 			t.Errorf("Check error = %v, want it to refuse the linked package directory", err)
 		}
@@ -296,7 +297,7 @@ func TestRootPreflightModulePackage(t *testing.T) {
 		_, dir := tree(t)
 		writeTree(t, dir, map[string]string{"internal/buf/real.txt": "package buf\n\nconst N = 1\n"})
 		linkOrSkip(t, "real.txt", filepath.Join(dir, "internal", "buf", "buf.go"))
-		err := checkWith(rec.bin, dir, "example.com/m", uses, testLayout)
+		err := checkWith(context.Background(), rec.bin, dir, "example.com/m", uses, testLayout)
 		if err == nil || !strings.Contains(err.Error(), unsafeMsg("internal/buf/buf.go", "is a symbolic link")) {
 			t.Errorf("Check error = %v, want it to refuse the linked source file", err)
 		}
@@ -305,7 +306,7 @@ func TestRootPreflightModulePackage(t *testing.T) {
 		t.Parallel()
 		_, dir := tree(t)
 		writeTree(t, dir, map[string]string{"uses.go": "package widgets\n\nimport \"example.com/m/../x\"\n\nvar Limit = x.N\n"})
-		err := checkWith(rec.bin, dir, "example.com/m", uses, testLayout)
+		err := checkWith(context.Background(), rec.bin, dir, "example.com/m", uses, testLayout)
 		if err == nil || !strings.Contains(err.Error(), "../x") {
 			t.Errorf("Check error = %v, want it to refuse the import path ../x", err)
 		}
@@ -334,7 +335,7 @@ func TestWriteRooted(t *testing.T) {
 		{Name: "types_gen.go", Src: []byte(header + "package widgets\n\n// v2\n")},
 		gen("inner", "sub_gen.go"),
 	}
-	removed, err := writeRoot(f, files, testLayout)
+	removed, err := writeRoot(context.Background(), f, files, testLayout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -404,7 +405,7 @@ func (d decoyName) Name() string { return d.name }
 func evidence(t *testing.T, dir string, files []emit.File, l emit.Layout) (recordingGo, error) {
 	t.Helper()
 	rec := newRecordingGo(t)
-	return rec, checkWith(rec.bin, dir, "widgets", files, l)
+	return rec, checkWith(context.Background(), rec.bin, dir, "widgets", files, l)
 }
 
 // TestCheckPreflightNoToolLaunch requires every path refusal to come before the

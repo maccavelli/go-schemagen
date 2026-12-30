@@ -1,6 +1,7 @@
 package acpemit
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -115,7 +116,7 @@ func TestVariantDocsNameTheDiscriminator(t *testing.T) {
 			{"title":"plain","type":"object","properties":{"kind":{"type":"null"}}}]}}}`), &schema); err != nil {
 		t.Fatal(err)
 	}
-	m, err := acpmodel.Build(acpmodel.Input{Meta: &acpload.Meta{}, Schema: &schema})
+	m, err := acpmodel.Build(context.Background(), acpmodel.Input{Meta: &acpload.Meta{}, Schema: &schema})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,7 @@
 package acpemit
 
 import (
+	"context"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -20,7 +21,7 @@ import (
 // 0054-PLAN-adopt-acp-schema-1-31-0-and-client-system-prompts.md, deviation 2).
 func TestUnknownKindWithoutRawKeyGate(t *testing.T) {
 	t.Parallel()
-	meta, schema, prov, err := acpload.Committed(filepath.Join("..", "testdata", "sdk", "schema"))
+	meta, schema, prov, err := acpload.Committed(context.Background(), filepath.Join("..", "testdata", "sdk", "schema"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +29,7 @@ func TestUnknownKindWithoutRawKeyGate(t *testing.T) {
 	p.CapabilityRules = slices.DeleteFunc(slices.Clone(acpmodel.ACP.CapabilityRules), func(r acpmodel.CapabilityRule) bool {
 		return r.Kind == acpmodel.GateUndeclaredVariant || r.Kind == acpmodel.GateOnlyVariants
 	})
-	m, err := acpmodel.Build(acpmodel.Input{Meta: meta, Schema: schema, Provenance: prov, Protocol: &p})
+	m, err := acpmodel.Build(context.Background(), acpmodel.Input{Meta: meta, Schema: schema, Provenance: prov, Protocol: &p})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +41,7 @@ func TestUnknownKindWithoutRawKeyGate(t *testing.T) {
 			}
 		}
 	}
-	files, err := Render(m)
+	files, err := Render(context.Background(), m)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -35,9 +35,9 @@ import (
 // It refuses a kept or changed item the stable schema defines another way,
 // and leaves the methods, the version and the schema the manifest was frozen
 // from as they are. Writing the result twice gives the same file.
-func PromoteStable(schemaDir string) ([]string, error) {
+func PromoteStable(ctx context.Context, schemaDir string) ([]string, error) {
 	path := filepath.Join(schemaDir, ManifestFile)
-	ctx, in := context.Background(), oneCall(schemaDir)
+	in := oneCall(schemaDir)
 	b, _, err := in.file(ctx, ManifestFile, false)
 	if err != nil {
 		return nil, err

@@ -1,6 +1,7 @@
 package acpemit
 
 import (
+	"context"
 	"encoding/json"
 	"go/importer"
 	"go/parser"
@@ -26,7 +27,7 @@ func TestRequiredMapFilledOnEncode(t *testing.T) {
 			"env": {Type: "object"},
 		},
 	}}}
-	m, err := acpmodel.Build(acpmodel.Input{Meta: &acpload.Meta{}, Schema: schema})
+	m, err := acpmodel.Build(context.Background(), acpmodel.Input{Meta: &acpload.Meta{}, Schema: schema})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +59,7 @@ func TestDefaultedNullablePropertyCompiles(t *testing.T) {
 			"mode": {Type: []any{"string", "null"}, Default: "auto"},
 		},
 	}}}
-	m, err := acpmodel.Build(acpmodel.Input{Meta: &acpload.Meta{}, Schema: schema})
+	m, err := acpmodel.Build(context.Background(), acpmodel.Input{Meta: &acpload.Meta{}, Schema: schema})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +94,7 @@ func TestRequiredKeysDecoder(t *testing.T) {
 			"opt":   {Type: "boolean"},
 		},
 	}}}
-	m, err := acpmodel.Build(acpmodel.Input{Meta: &acpload.Meta{}, Schema: schema})
+	m, err := acpmodel.Build(context.Background(), acpmodel.Input{Meta: &acpload.Meta{}, Schema: schema})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +102,7 @@ func TestRequiredKeysDecoder(t *testing.T) {
 	emit.ObjectSchema(f, m.Type("Options"))
 	// An inline variant of a discriminated union does not require the
 	// discriminator: the union placed the payload.
-	u, err := acpmodel.Build(acpmodel.Input{Meta: &acpload.Meta{}, Schema: &load.Schema{Defs: map[string]*load.Definition{"U": {OneOf: []*load.Definition{{
+	u, err := acpmodel.Build(context.Background(), acpmodel.Input{Meta: &acpload.Meta{}, Schema: &load.Schema{Defs: map[string]*load.Definition{"U": {OneOf: []*load.Definition{{
 		Type: "object", Required: []string{"type", "text"},
 		Properties: map[string]*load.Definition{"type": {Type: "string", Const: "text"}, "text": {Type: "string"}},
 	}}}}}})
@@ -154,7 +155,7 @@ func TestLenientDecoder(t *testing.T) {
 			"on":    {Type: "boolean", Default: false, Decoding: load.Decoding{DefaultOnError: true}},
 		},
 	}}}
-	m, err := acpmodel.Build(acpmodel.Input{Meta: &acpload.Meta{}, Schema: schema})
+	m, err := acpmodel.Build(context.Background(), acpmodel.Input{Meta: &acpload.Meta{}, Schema: schema})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +210,7 @@ func TestValidateMethods(t *testing.T) {
 			"m":{"type":"object","additionalProperties":{"$ref":"#/$defs/U"}}}}}}`), &schema); err != nil {
 		t.Fatal(err)
 	}
-	m, err := acpmodel.Build(acpmodel.Input{Meta: &acpload.Meta{}, Schema: &schema})
+	m, err := acpmodel.Build(context.Background(), acpmodel.Input{Meta: &acpload.Meta{}, Schema: &schema})
 	if err != nil {
 		t.Fatal(err)
 	}

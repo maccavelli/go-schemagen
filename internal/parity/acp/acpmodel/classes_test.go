@@ -1,6 +1,7 @@
 package acpmodel
 
 import (
+	"context"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,7 +17,7 @@ import (
 // (0049-MADR-remediate-the-2026-11-01-debugging-pass.md, G18).
 func committedInput(t *testing.T) Input {
 	t.Helper()
-	meta, schema, prov, err := acpload.Committed(filepath.Join("..", "testdata", "sdk", "schema"))
+	meta, schema, prov, err := acpload.Committed(context.Background(), filepath.Join("..", "testdata", "sdk", "schema"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +28,7 @@ func committedInput(t *testing.T) Input {
 func committedModel(t *testing.T) *Model {
 	t.Helper()
 	in := committedInput(t)
-	m, err := Build(in)
+	m, err := Build(context.Background(), in)
 	if err != nil {
 		t.Fatal(err)
 	}

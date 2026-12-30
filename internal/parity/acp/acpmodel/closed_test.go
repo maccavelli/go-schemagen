@@ -1,6 +1,7 @@
 package acpmodel
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -16,7 +17,7 @@ import (
 func TestClosedEnumChecks(t *testing.T) {
 	t.Parallel()
 	build := func(defs string) (*Model, error) {
-		return Build(Input{Meta: protocolMeta(), Schema: schemaOf(t, strings.Replace(protocolDefs, `"Update":`, defs+`"Update":`, 1)),
+		return Build(context.Background(), Input{Meta: protocolMeta(), Schema: schemaOf(t, strings.Replace(protocolDefs, `"Update":`, defs+`"Update":`, 1)),
 			Protocol: testProtocol()})
 	}
 	m, err := build(closedDefs)

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -33,7 +34,7 @@ func FuzzBuild(f *testing.F) {
 		if err != nil {
 			return
 		}
-		if _, err := acpemit.Render(m); err != nil {
+		if _, err := acpemit.Render(context.Background(), m); err != nil {
 			t.Fatalf("the model accepted %s with %s, but rendering failed: %v", data, metaData, err)
 		}
 	})
@@ -91,7 +92,7 @@ func buildSeed(metaData, data []byte) (*acpmodel.Model, error) {
 			return nil, fmt.Errorf("schema: %w", err)
 		}
 	}
-	return acpmodel.Build(acpmodel.Input{Meta: &meta, Schema: &schema, Protocol: &acpmodel.ACP})
+	return acpmodel.Build(context.Background(), acpmodel.Input{Meta: &meta, Schema: &schema, Protocol: &acpmodel.ACP})
 }
 
 // TestFuzzSeedsBuild requires the fuzzer's seeds to start where the engine
@@ -110,7 +111,7 @@ func TestFuzzSeedsBuild(t *testing.T) {
 			t.Errorf("%s: Build: %v", s.name, err)
 			continue
 		}
-		if _, err := acpemit.Render(m); err != nil {
+		if _, err := acpemit.Render(context.Background(), m); err != nil {
 			t.Errorf("%s: Render: %v", s.name, err)
 			continue
 		}

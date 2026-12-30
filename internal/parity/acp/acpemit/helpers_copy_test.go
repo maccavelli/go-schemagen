@@ -1,6 +1,7 @@
 package acpemit
 
 import (
+	"context"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -13,7 +14,7 @@ import (
 
 func mustRender(t *testing.T, f *emit.GoFile) string {
 	t.Helper()
-	out, err := emit.RenderFile(f, Layout)
+	out, err := emit.RenderFile(context.Background(), f, Layout)
 	if err != nil {
 		t.Fatal(err)
 	}

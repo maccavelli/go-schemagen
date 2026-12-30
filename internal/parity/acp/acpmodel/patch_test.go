@@ -1,6 +1,7 @@
 package acpmodel
 
 import (
+	"context"
 	"regexp"
 	"slices"
 	"strings"
@@ -19,7 +20,7 @@ func TestPatchRules(t *testing.T) {
 	build := func(rules ...model.PatchRule) (*Model, error) {
 		p := testProtocol()
 		p.PatchFields = rules
-		return Build(Input{Meta: protocolMeta(), Schema: schemaOf(t, defs), Protocol: p})
+		return Build(context.Background(), Input{Meta: protocolMeta(), Schema: schemaOf(t, defs), Protocol: p})
 	}
 	m, err := build(model.PatchRule{Definition: "Patched", Property: "title", Source: "s"}, model.PatchRule{Definition: "Patched", Property: "items", Source: "s"}, model.PatchRule{Definition: "Patched", Property: "nope", Source: "s"},
 		model.PatchRule{Definition: "Nope", Property: "title", Source: "s"})
@@ -87,7 +88,7 @@ func TestNullRetainedRules(t *testing.T) {
 	build := func(rules ...model.PatchRule) (*Model, error) {
 		p := testProtocol()
 		p.NullRetained = rules
-		return Build(Input{Meta: protocolMeta(), Schema: schemaOf(t, defs), Protocol: p})
+		return Build(context.Background(), Input{Meta: protocolMeta(), Schema: schemaOf(t, defs), Protocol: p})
 	}
 	m, err := build(model.PatchRule{Definition: "Held", Property: "data", Source: src}, model.PatchRule{Definition: "Held", Property: "nope", Source: src}, model.PatchRule{Definition: "Nope", Property: "data", Source: src})
 	if err != nil {
@@ -134,7 +135,7 @@ func TestKeyOrderRules(t *testing.T) {
 	build := func(rules ...model.OrderRule) (*Model, error) {
 		p := testProtocol()
 		p.KeyOrders = rules
-		return Build(Input{Meta: protocolMeta(), Schema: schemaOf(t, defs), Protocol: p})
+		return Build(context.Background(), Input{Meta: protocolMeta(), Schema: schemaOf(t, defs), Protocol: p})
 	}
 	m, err := build(model.OrderRule{Definition: "Ordered", Property: "props", Field: "PropsOrder", Source: "s"}, model.OrderRule{Definition: "Nope", Property: "props", Field: "X", Source: "s"},
 		model.OrderRule{Definition: "Ordered", Property: "nope", Field: "Y", Source: "s"})
@@ -197,7 +198,7 @@ func TestDocNotes(t *testing.T) {
 	build := func(notes ...model.DocNote) (*Model, error) {
 		p := testProtocol()
 		p.DocNotes = notes
-		return Build(Input{Meta: protocolMeta(), Schema: schemaOf(t, defs), Protocol: p})
+		return Build(context.Background(), Input{Meta: protocolMeta(), Schema: schemaOf(t, defs), Protocol: p})
 	}
 	plain, err := build()
 	if err != nil {
@@ -395,7 +396,7 @@ func TestEmptyClearsRules(t *testing.T) {
 	build := func(rules ...model.PatchRule) (*Model, error) {
 		p := testProtocol()
 		p.EmptyClears = rules
-		return Build(Input{Meta: protocolMeta(), Schema: schemaOf(t, defs), Protocol: p})
+		return Build(context.Background(), Input{Meta: protocolMeta(), Schema: schemaOf(t, defs), Protocol: p})
 	}
 	m, err := build(model.PatchRule{Definition: "Cleared", Property: "items", Source: src}, model.PatchRule{Definition: "Cleared", Property: "nope", Source: src}, model.PatchRule{Definition: "Nope", Property: "items", Source: src})
 	if err != nil {

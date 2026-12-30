@@ -1,6 +1,7 @@
 package acpmodel
 
 import (
+	"context"
 	"slices"
 	"strconv"
 	"testing"
@@ -19,7 +20,7 @@ func TestUnstableEntries(t *testing.T) {
 		"Caps":   {AddedProperties: []string{"n"}, ChangedProperties: []string{"b"}},
 		"Update": {AddedEntries: []int{1}, ChangedEntries: []int{2}},
 	}}
-	m, err := Build(Input{Schema: schemaOf(t, `{
+	m, err := Build(context.Background(), Input{Schema: schemaOf(t, `{
 		"Caps":{"type":"object","properties":{"a":{"type":"string"},"b":{"type":"string"},"n":{"type":"string"}}},
 		"Other":{"type":"object","properties":{"n":{"type":"string"}}},
 		"Update":{"discriminator":{"propertyName":"kind"},"oneOf":[
@@ -49,7 +50,7 @@ func TestUnstableEntries(t *testing.T) {
 func TestHalfLinkedDefinitionIgnored(t *testing.T) {
 	t.Parallel()
 	for _, defs := range []string{`{"Thing":{"type":"object","x-method":"a/b"}}`, `{"Thing":{"type":"object","x-side":"agent"}}`} {
-		if _, err := Build(Input{Schema: schemaOf(t, defs)}); err != nil {
+		if _, err := Build(context.Background(), Input{Schema: schemaOf(t, defs)}); err != nil {
 			t.Errorf("%s: %v", defs, err)
 		}
 	}
@@ -62,7 +63,7 @@ func TestUnstableMarking(t *testing.T) {
 		UnstableDefs:  map[string]bool{"Fresh": true, "Described": true, "Marked": true, "NewRequest": true, "NewResponse": true},
 		UnstableWires: map[string]bool{"x/new": true},
 	}
-	m, err := Build(Input{
+	m, err := Build(context.Background(), Input{
 		Meta: &acpload.Meta{AgentMethods: map[string]string{"new": "x/new", "old": "x/old"}},
 		Schema: schemaOf(t, `{
 			"Fresh":{"type":"string"},
@@ -117,7 +118,7 @@ func TestUnstableMarking(t *testing.T) {
 func TestUnstableEntriesOfCommittedSchema(t *testing.T) {
 	t.Parallel()
 	in := committedInput(t)
-	m, err := Build(in)
+	m, err := Build(context.Background(), in)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,7 @@
 package acpmodel
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -24,7 +25,7 @@ func interfaceDoc(m *Model, b Binding) string {
 // (0024-PLAN-behaviour-fixes.md, step 3 deviation).
 func TestAnsweredCancelledNotes(t *testing.T) {
 	t.Parallel()
-	m, err := Build(Input{Meta: protocolMeta(), Schema: schemaOf(t, protocolDefs), Protocol: testProtocol()})
+	m, err := Build(context.Background(), Input{Meta: protocolMeta(), Schema: schemaOf(t, protocolDefs), Protocol: testProtocol()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +51,7 @@ func TestAnsweredCancelledNotes(t *testing.T) {
 		}
 	}
 
-	bare, err := Build(Input{Meta: protocolMeta(), Schema: schemaOf(t, protocolDefs), Protocol: &Protocol{}})
+	bare, err := Build(context.Background(), Input{Meta: protocolMeta(), Schema: schemaOf(t, protocolDefs), Protocol: &Protocol{}})
 	if err != nil {
 		t.Fatal(err)
 	}

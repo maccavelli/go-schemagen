@@ -7,6 +7,16 @@ which titles the section below `v0.1.0`.
 
 ### Changed
 
+- Every public operation takes a `context.Context` first, a v0 signature change row S40 of
+  `docs/decisions/0001-MADR-shared-go-stdlib-schema-generator.md` allows: `load.ParseSchema(ctx, b, ext)`,
+  `model.Build(ctx, in)`, `emit.Render(ctx, m, l, builds)`, `emit.RenderFile(ctx, f, l)`,
+  `output.Check(ctx, dir, root, files, layout)` and `output.Write(ctx, dir, files, layout)`; `load.Loader`'s methods
+  already did. A nil context is refused with an error naming the operation, never a panic. Each operation stops at
+  its next check once the context is done and returns an error wrapping the context's, with no partial result;
+  `Check` runs the go command under the context and drains its output for at most two seconds after it exits or is
+  killed; `Write` stops between publication steps and names the files replaced, pending and not yet removed (rows
+  B4 to B6, B14, B18 and B19 of `docs/decisions/0005-MADR-public-engine-fidelity-confinement-and-bounds.md`; see
+  `docs/architecture.md`, "Cancellation"). `load.DuplicateKey` keeps its signature and takes no context.
 - `model.Build` refuses the boolean schema `false` at a value-schema position (a definition, property, `items`, or
   `anyOf`, `oneOf` or `allOf` member, at any depth and under `not`), naming the position. It was read as a permissive
   shape, which generated code that accepted values the schema excludes (row F2 of

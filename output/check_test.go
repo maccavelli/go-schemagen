@@ -1,6 +1,7 @@
 package output
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -31,7 +32,7 @@ func dirWith(t *testing.T, files map[string]string) string {
 
 func TestCheckAcceptsHandWrittenPackage(t *testing.T) {
 	t.Parallel()
-	if err := Check(dirWith(t, map[string]string{"hand.go": stub}), "widgets", uses, testLayout); err != nil {
+	if err := Check(context.Background(), dirWith(t, map[string]string{"hand.go": stub}), "widgets", uses, testLayout); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -94,7 +95,7 @@ func TestCheckRefuses(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			err := Check(tt.dir(t), "widgets", tt.files, testLayout)
+			err := Check(context.Background(), tt.dir(t), "widgets", tt.files, testLayout)
 			if err == nil {
 				t.Fatal("Check accepted the output")
 			}
@@ -124,7 +125,7 @@ func TestCheckSelectsLikeTheGoCommand(t *testing.T) {
 		".types_gen.go.1": "package widgets\n\nvar _ = undefinedInDotFile\n",
 		"other_plan9.go":  "package widgets\n\nvar _ = undefinedOnPlan9\n",
 	})
-	if err := Check(dir, "widgets", uses, testLayout); err != nil {
+	if err := Check(context.Background(), dir, "widgets", uses, testLayout); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -136,7 +137,7 @@ func TestCheckReportsAtMostTen(t *testing.T) {
 	for i := range 12 {
 		src.WriteString("\nvar _ = undefined" + string(rune('A'+i)) + "\n")
 	}
-	err := Check(t.TempDir(), "widgets", []emit.File{{Name: "types_gen.go", Src: []byte(src.String())}}, testLayout)
+	err := Check(context.Background(), t.TempDir(), "widgets", []emit.File{{Name: "types_gen.go", Src: []byte(src.String())}}, testLayout)
 	if err == nil {
 		t.Fatal("Check accepted the output")
 	}
@@ -163,7 +164,7 @@ func TestCheckConcurrently(t *testing.T) {
 	errs := make(chan error, 8)
 	for range 8 {
 		dir := dirWith(t, map[string]string{"hand.go": stub})
-		go func() { errs <- Check(dir, "widgets", importing, testLayout) }()
+		go func() { errs <- Check(context.Background(), dir, "widgets", importing, testLayout) }()
 	}
 	for range 8 {
 		if err := <-errs; err != nil {
@@ -180,7 +181,7 @@ func TestCheckIncludesHandWrittenTestFiles(t *testing.T) {
 	t.Parallel()
 	gen := append(slices.Clone(uses), emit.File{Name: "schema_gen_test.go", Src: []byte("package widgets\n\ntype recordingProbe struct{}\n")})
 	dir := dirWith(t, map[string]string{"hand.go": stub, "probe_test.go": "package widgets\n\ntype recordingProbe struct{}\n"})
-	err := Check(dir, "widgets", gen, testLayout)
+	err := Check(context.Background(), dir, "widgets", gen, testLayout)
 	if err == nil || !strings.Contains(err.Error(), "recordingProbe redeclared") {
 		t.Errorf("Check = %v, want it to refuse recordingProbe redeclared", err)
 	}
@@ -191,7 +192,7 @@ func TestCheckIncludesHandWrittenTestFiles(t *testing.T) {
 		{Name: "types_gen.go", Src: []byte("package widgets\n\nvar _ = helperInTests\n")},
 		{Name: "schema_gen_test.go", Src: []byte("package widgets\n\nvar helperInTests int\n")},
 	}
-	if err := Check(dirWith(t, map[string]string{"hand.go": stub}), "widgets", onlyInTests, testLayout); err == nil || !strings.Contains(err.Error(), "undefined: helperInTests") {
+	if err := Check(context.Background(), dirWith(t, map[string]string{"hand.go": stub}), "widgets", onlyInTests, testLayout); err == nil || !strings.Contains(err.Error(), "undefined: helperInTests") {
 		t.Errorf("Check = %v, want it to refuse a built file that needs a test file's name", err)
 	}
 }
@@ -203,11 +204,11 @@ func TestCheckIncludesGeneratedTestFiles(t *testing.T) {
 	t.Parallel()
 	dir := dirWith(t, map[string]string{"hand.go": stub})
 	bad := append(slices.Clone(uses), emit.File{Name: "schema_gen_test.go", Src: []byte("package widgets\n\nvar _ = missingName\n")})
-	if err := Check(dir, "widgets", bad, testLayout); err == nil || !strings.Contains(err.Error(), "schema_gen_test.go") || !strings.Contains(err.Error(), "undefined: missingName") {
+	if err := Check(context.Background(), dir, "widgets", bad, testLayout); err == nil || !strings.Contains(err.Error(), "schema_gen_test.go") || !strings.Contains(err.Error(), "undefined: missingName") {
 		t.Errorf("Check = %v, want it to refuse undefined: missingName in schema_gen_test.go", err)
 	}
 	good := append(slices.Clone(uses), emit.File{Name: "schema_gen_test.go", Src: []byte("package widgets\n\nvar _ = F\n\nvar _ U\n")})
-	if err := Check(dir, "widgets", good, testLayout); err != nil {
+	if err := Check(context.Background(), dir, "widgets", good, testLayout); err != nil {
 		t.Errorf("Check refused a test file that uses the package: %v", err)
 	}
 }
@@ -227,14 +228,14 @@ func TestCheckSeesTheTreeWriteLeaves(t *testing.T) {
 			"uses_stale.go": "package widgets\n\nvar _ = staleHelper()\n",
 			"old_gen.go":    header + "package widgets\n\nfunc staleHelper() int { return 1 }\n",
 		})
-		if err := Check(dir, "widgets", uses, testLayout); err == nil || !strings.Contains(err.Error(), "undefined: staleHelper") {
+		if err := Check(context.Background(), dir, "widgets", uses, testLayout); err == nil || !strings.Contains(err.Error(), "undefined: staleHelper") {
 			t.Errorf("Check = %v, want it to refuse undefined: staleHelper", err)
 		}
 	})
 	t.Run("a stale generated file that collides with the render", func(t *testing.T) {
 		t.Parallel()
 		dir := dirWith(t, map[string]string{"hand.go": stub, "old_gen.go": header + "package widgets\n\ntype U struct{}\n"})
-		if err := Check(dir, "widgets", uses, testLayout); err != nil {
+		if err := Check(context.Background(), dir, "widgets", uses, testLayout); err != nil {
 			t.Errorf("Check refused a stale file that Write removes: %v", err)
 		}
 	})
@@ -253,7 +254,7 @@ func TestCheckSeesTheTreeWriteLeaves(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if err := Check(dir, "widgets", uses, testLayout); err == nil || !strings.Contains(err.Error(), "undefined: staleInner") {
+		if err := Check(context.Background(), dir, "widgets", uses, testLayout); err == nil || !strings.Contains(err.Error(), "undefined: staleInner") {
 			t.Errorf("Check = %v, want it to refuse undefined: staleInner in package inner", err)
 		}
 	})
@@ -286,7 +287,7 @@ func TestCheckOtherPlatforms(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 		writeTree(t, dir, map[string]string{"go.mod": module, "hand.go": stub, "x_windows.go": "package widgets\n\ntype U int\n"})
-		err := Check(dir, "widgets", uses, testLayout)
+		err := Check(context.Background(), dir, "widgets", uses, testLayout)
 		if err == nil || !strings.Contains(err.Error(), "redeclared") {
 			t.Fatalf("Check = %v, want it to refuse U redeclared", err)
 		}
@@ -299,7 +300,7 @@ func TestCheckOtherPlatforms(t *testing.T) {
 		dir := t.TempDir()
 		writeTree(t, dir, map[string]string{"go.mod": module, "hand.go": stub,
 			"x_windows.go": "package widgets\n\nimport \"syscall\"\n\nvar _ syscall.Handle\n"})
-		if err := Check(dir, "widgets", uses, testLayout); err != nil {
+		if err := Check(context.Background(), dir, "widgets", uses, testLayout); err != nil {
 			t.Errorf("Check refused a correct windows-only file: %v", err)
 		}
 	})
@@ -323,10 +324,10 @@ func TestCheckExternalTests(t *testing.T) {
 		})
 		return dir
 	}
-	if err := Check(tree("_ = widgets.F"), "example.com/m", uses, testLayout); err != nil {
+	if err := Check(context.Background(), tree("_ = widgets.F"), "example.com/m", uses, testLayout); err != nil {
 		t.Errorf("Check refused an external test that uses the render: %v", err)
 	}
-	if err := Check(tree("_ = widgets.ToolKindSearch"), "example.com/m", uses, testLayout); err == nil || !strings.Contains(err.Error(), "undefined: widgets.ToolKindSearch") {
+	if err := Check(context.Background(), tree("_ = widgets.ToolKindSearch"), "example.com/m", uses, testLayout); err == nil || !strings.Contains(err.Error(), "undefined: widgets.ToolKindSearch") {
 		t.Errorf("Check = %v, want it to refuse undefined: widgets.ToolKindSearch", err)
 	}
 }
@@ -350,10 +351,10 @@ func TestCheckRootImportsModulePackage(t *testing.T) {
 		})
 		return dir
 	}
-	if err := Check(tree("package buf\n\nconst N = 1\n"), "example.com/m", uses, testLayout); err != nil {
+	if err := Check(context.Background(), tree("package buf\n\nconst N = 1\n"), "example.com/m", uses, testLayout); err != nil {
 		t.Errorf("Check refused a root that imports a package of its module: %v", err)
 	}
-	err := Check(tree("package buf\n\nconst N = undefinedName\n"), "example.com/m", uses, testLayout)
+	err := Check(context.Background(), tree("package buf\n\nconst N = undefinedName\n"), "example.com/m", uses, testLayout)
 	if err == nil || !strings.Contains(err.Error(), "example.com/m/internal/buf") || !strings.Contains(err.Error(), "undefinedName") {
 		t.Errorf("Check = %v, want it to refuse the module package that does not check, naming it", err)
 	}
@@ -371,7 +372,7 @@ func TestCheckVersionFromEnclosingModule(t *testing.T) {
 		"sub/hand.go": stub,
 		"sub/loop.go": "package widgets\n\nfunc L() {\n\tfor range 3 {\n\t}\n}\n",
 	})
-	err := Check(filepath.Join(parent, "sub"), "m/sub", uses, testLayout)
+	err := Check(context.Background(), filepath.Join(parent, "sub"), "m/sub", uses, testLayout)
 	if err == nil || !strings.Contains(err.Error(), "requires go1.22 or later") {
 		t.Errorf("Check = %v, want it to refuse the range over an int under go 1.21", err)
 	}

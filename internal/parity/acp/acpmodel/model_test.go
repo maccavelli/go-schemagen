@@ -1,6 +1,7 @@
 package acpmodel
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -84,7 +85,7 @@ func TestBuildRefuses(t *testing.T) {
 			if meta == nil {
 				meta = &acpload.Meta{}
 			}
-			_, err := Build(Input{Meta: meta, Schema: schemaOf(t, tt.defs)})
+			_, err := Build(context.Background(), Input{Meta: meta, Schema: schemaOf(t, tt.defs)})
 			if err == nil {
 				t.Fatal("Build accepted the schema")
 			}
@@ -110,7 +111,7 @@ func TestBuildNames(t *testing.T) {
 		"Kind":{"type":"string","enum":["one_two"]},
 		"NewSessionRequest":{"type":"object","x-side":"agent","x-method":"session/new"},
 		"NewSessionResponse":{"type":"object","x-side":"agent","x-method":"session/new"}}`)
-	m, err := Build(Input{Meta: &acpload.Meta{AgentMethods: map[string]string{"session_new": "session/new"}}, Schema: schema})
+	m, err := Build(context.Background(), Input{Meta: &acpload.Meta{AgentMethods: map[string]string{"session_new": "session/new"}}, Schema: schema})
 	if err != nil {
 		t.Fatal(err)
 	}

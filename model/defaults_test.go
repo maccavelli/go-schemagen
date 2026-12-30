@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"reflect"
 	"strings"
 	"testing"
@@ -13,7 +14,7 @@ import (
 // default is no default, so null is tested as an item.
 func TestRenderDefaults(t *testing.T) {
 	t.Parallel()
-	m, err := Build(Input{Schema: schemaOf(t, `{
+	m, err := Build(context.Background(), Input{Schema: schemaOf(t, `{
 		"Mode":{"type":"string","enum":["auto","manual"]},
 		"Inner":{"type":"object","properties":{"x":{"type":"boolean","default":false},"n":{"type":["integer","null"],"format":"int32"}}},
 		"Opts":{"type":"object","properties":{
@@ -96,7 +97,7 @@ func TestRenderDefaultsRefuses(t *testing.T) {
 		{"a field's non-zero default", `{"allOf":[{"$ref":"#/$defs/Loose"}],"default":{}}`, "Opts.p: default {}: Loose.x is not the zero struct"},
 		{"no required key", `{"allOf":[{"$ref":"#/$defs/Inner"}],"default":{"x":false}}`, `Opts.p: default {"x":false}: Inner lacks the required key "id"`},
 	} {
-		_, err := Build(Input{Schema: schemaOf(t, `{`+defs+`"Opts":{"type":"object","properties":{"p":`+tt.prop+`}}}`)})
+		_, err := Build(context.Background(), Input{Schema: schemaOf(t, `{`+defs+`"Opts":{"type":"object","properties":{"p":`+tt.prop+`}}}`)})
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: error %v, want one containing %q", tt.name, err, tt.want)
 		}
@@ -111,7 +112,7 @@ func TestPointerScalarDefaultOfGoFloat(t *testing.T) {
 	t.Parallel()
 	s := schemaOf(t, `{"Opts":{"type":"object","properties":{"f":{"type":"number","format":"double","default":1.5}}}}`)
 	s.Defs["Opts"].Properties["f"].Default = 1.5
-	m, err := Build(Input{Schema: s})
+	m, err := Build(context.Background(), Input{Schema: s})
 	if err != nil {
 		t.Fatal(err)
 	}

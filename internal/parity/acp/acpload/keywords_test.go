@@ -1,6 +1,7 @@
 package acpload
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"os"
@@ -77,7 +78,7 @@ func TestCommittedSchemaKeywordsRegistered(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := load.ParseSchema(b, Extensions); err != nil {
+		if _, err := load.ParseSchema(context.Background(), b, Extensions); err != nil {
 			t.Errorf("%s does not parse with ACP's keywords: %v", file, err)
 		}
 		var doc struct {

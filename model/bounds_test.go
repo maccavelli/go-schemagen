@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"strings"
@@ -154,7 +155,7 @@ func arrays(n int) *load.Definition {
 // buildHops builds defs with the cap hops, 0 being the default.
 func buildHops(t *testing.T, defs map[string]string, hops int) error {
 	t.Helper()
-	_, err := Build(Input{Schema: fragmentOf(t, defs), MaxRefHops: hops})
+	_, err := Build(context.Background(), Input{Schema: fragmentOf(t, defs), MaxRefHops: hops})
 	return err
 }
 
@@ -163,7 +164,7 @@ func buildHops(t *testing.T, defs map[string]string, hops int) error {
 func buildCounted(t *testing.T, defs map[string]string) (int, error) {
 	t.Helper()
 	built := 0
-	_, err := Build(Input{Schema: fragmentOf(t, defs), Plugin: &Plugin{Built: func(*Model) error {
+	_, err := Build(context.Background(), Input{Schema: fragmentOf(t, defs), Plugin: &Plugin{Built: func(*Model) error {
 		built++
 		return nil
 	}}})
@@ -377,7 +378,7 @@ func TestEscapePointerAllocations(t *testing.T) {
 func TestBuildInputBounds(t *testing.T) {
 	t.Parallel()
 	build := func(defs map[string]*load.Definition) error {
-		_, err := Build(Input{Schema: &load.Schema{Defs: defs}})
+		_, err := Build(context.Background(), Input{Schema: &load.Schema{Defs: defs}})
 		return err
 	}
 	t.Run("a cycle through each subschema keyword", func(t *testing.T) {
@@ -485,11 +486,11 @@ func TestBuildInputBounds(t *testing.T) {
 			inner = `{"type":"array","items":` + inner + `}`
 		}
 		doc := `{"$defs":{"S":{"type":"object","properties":{"p":` + inner + `}}}}`
-		s, err := load.ParseSchema([]byte(doc), nil)
+		s, err := load.ParseSchema(context.Background(), []byte(doc), nil)
 		if err != nil {
 			t.Fatalf("a document at the loader's depth cap: %v", err)
 		}
-		if _, err := Build(Input{Schema: s}); err != nil {
+		if _, err := Build(context.Background(), Input{Schema: s}); err != nil {
 			t.Errorf("Build of a 125-level loaded chain: %v", err)
 		}
 	})

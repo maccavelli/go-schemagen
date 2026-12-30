@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -143,7 +144,7 @@ func writeBehaviourCase(t *testing.T, c behaviourCase, mod string) {
 	if err := enginetest.CopyRuntime(repoRoot, out, runtimeFiles); err != nil {
 		t.Fatal(err)
 	}
-	if err := runWith([]string{"-schema", schemaDir, "-out", out}, caseProtocol(t, c.archive)); err != nil {
+	if err := runWith(context.Background(), []string{"-schema", schemaDir, "-out", out}, caseProtocol(t, c.archive)); err != nil {
 		t.Fatal(err)
 	}
 	behaviour, _ := c.archive.File("behaviour_test.go")

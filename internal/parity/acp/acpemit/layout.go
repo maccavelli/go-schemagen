@@ -1,6 +1,8 @@
 package acpemit
 
 import (
+	"context"
+
 	"github.com/maccavelli/go-schemagen/emit"
 	"github.com/maccavelli/go-schemagen/internal/parity/acp/acpmodel"
 	"github.com/maccavelli/go-schemagen/model"
@@ -70,5 +72,7 @@ func acp(build func(*acpmodel.Model) *emit.GoFile) func(*model.Model) *emit.GoFi
 
 // Render builds and formats every generated file of the root, in the order
 // the generator writes them. It returns the first failure, prefixed with the
-// file's name.
-func Render(m *acpmodel.Model) ([]emit.File, error) { return emit.Render(m.Model, Layout, Files) }
+// file's name. ctx is the engine's (emit.Render).
+func Render(ctx context.Context, m *acpmodel.Model) ([]emit.File, error) {
+	return emit.Render(ctx, m.Model, Layout, Files)
+}

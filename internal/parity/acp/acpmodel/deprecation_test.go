@@ -1,6 +1,7 @@
 package acpmodel
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -62,7 +63,7 @@ func TestDeprecationNotes(t *testing.T) {
 	build := func(notes ...model.DeprecationNote) (*Model, error) {
 		p := testProtocol()
 		p.DeprecationNotes = notes
-		return Build(Input{Meta: protocolMeta(), Schema: schemaOf(t, deprecationDefs), Protocol: p})
+		return Build(context.Background(), Input{Meta: protocolMeta(), Schema: schemaOf(t, deprecationDefs), Protocol: p})
 	}
 	plain, err := build()
 	if err != nil {
@@ -156,7 +157,7 @@ func TestDeprecationNoteReachesCopies(t *testing.T) {
 		{"title":"Plain","type":"object","properties":{"kind":{"type":"string","const":"p"}},"required":["kind"]}]},"Update":`, 1)
 	p := testProtocol()
 	p.DeprecationNotes = []model.DeprecationNote{{Definition: "Base", Property: "old", Note: "Use new."}}
-	m, err := Build(Input{Meta: protocolMeta(), Schema: schemaOf(t, defs), Protocol: p})
+	m, err := Build(context.Background(), Input{Meta: protocolMeta(), Schema: schemaOf(t, defs), Protocol: p})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +186,7 @@ func TestDeprecationNoteVariantWithoutDiscriminator(t *testing.T) {
 		{"title":"Count","type":"integer","format":"int64","deprecated":true}]},"Update":`, 1)
 	p := testProtocol()
 	p.DeprecationNotes = []model.DeprecationNote{{Definition: "V", Variant: "Text", Note: "Use Count."}}
-	m, err := Build(Input{Meta: protocolMeta(), Schema: schemaOf(t, defs), Protocol: p})
+	m, err := Build(context.Background(), Input{Meta: protocolMeta(), Schema: schemaOf(t, defs), Protocol: p})
 	if err != nil {
 		t.Fatal(err)
 	}

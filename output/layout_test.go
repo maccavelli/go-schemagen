@@ -1,6 +1,7 @@
 package output
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -35,7 +36,7 @@ func TestWriteFollowsTheLayout(t *testing.T) {
 		}
 	}
 	keep := []emit.File{{Name: "types_gen.go", Src: []byte(ours + "\ntype A int\n")}}
-	removed, err := Write(dir, keep, l)
+	removed, err := Write(context.Background(), dir, keep, l)
 	if err != nil {
 		t.Fatal(err)
 	}

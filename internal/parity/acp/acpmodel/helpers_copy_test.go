@@ -1,6 +1,7 @@
 package acpmodel
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -20,7 +21,7 @@ import (
 // keywords registered, as acpload reads the schema files (0001-MADR, SM16).
 func schemaOf(t *testing.T, defs string) *load.Schema {
 	t.Helper()
-	s, err := load.ParseSchema([]byte(`{"$defs":`+defs+`}`), acpload.Extensions)
+	s, err := load.ParseSchema(context.Background(), []byte(`{"$defs":`+defs+`}`), acpload.Extensions)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +307,7 @@ func capabilityDoc(t *testing.T, m *Model, side, path string) string {
 
 func buildDefs(t *testing.T, defs string) (*Model, error) {
 	t.Helper()
-	return Build(Input{Schema: schemaOf(t, defs)})
+	return Build(context.Background(), Input{Schema: schemaOf(t, defs)})
 }
 
 // patchWording is how the schema says that null differs from omission, and

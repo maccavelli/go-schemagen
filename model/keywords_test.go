@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"maps"
 	"reflect"
 	"slices"
@@ -46,14 +47,14 @@ func TestUnknownNumericFormat(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := Build(Input{Schema: schemaOf(t, `{"T":{"type":"object","properties":{"n":`+tt.prop+`}}}`)})
+			_, err := Build(context.Background(), Input{Schema: schemaOf(t, `{"T":{"type":"object","properties":{"n":`+tt.prop+`}}}`)})
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("error %v, want one containing %q", err, tt.want)
 			}
 		})
 	}
 	// A string format is an annotation.
-	if _, err := Build(Input{Schema: schemaOf(t, `{"T":{"type":"object","properties":{"n":{"type":"string","format":"email"}}}}`)}); err != nil {
+	if _, err := Build(context.Background(), Input{Schema: schemaOf(t, `{"T":{"type":"object","properties":{"n":{"type":"string","format":"email"}}}}`)}); err != nil {
 		t.Errorf("string format refused: %v", err)
 	}
 }
@@ -75,7 +76,7 @@ func TestNumericFormatTypes(t *testing.T) {
 			node += `,"format":"` + c.format + `"`
 		}
 		node += "}"
-		m, err := Build(Input{Schema: schemaOf(t, `{
+		m, err := Build(context.Background(), Input{Schema: schemaOf(t, `{
 			"N":`+node+`,
 			"T":{"type":"object","required":["r"],"properties":{"r":`+node+`,"o":`+node+`,
 				"n":{"type":["`+c.typ+`","null"]`+strings.TrimPrefix(strings.TrimSuffix(node, "}"), `{"type":"`+c.typ+`"`)+`},
@@ -109,12 +110,12 @@ func TestNumericFormatTypes(t *testing.T) {
 // node that is not an array to be refused.
 func TestSkipInvalidItemsNeedsAnArray(t *testing.T) {
 	t.Parallel()
-	_, err := Build(Input{Schema: schemaOf(t, `{"T":{"type":"object","properties":{
+	_, err := Build(context.Background(), Input{Schema: schemaOf(t, `{"T":{"type":"object","properties":{
 		"n":{"type":"string","x-skip-invalid-items":true}}}}`)})
 	if want := `T.properties.n: skip-invalid-items decoding on string, not an array`; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("error %v, want one containing %q", err, want)
 	}
-	if _, err := Build(Input{Schema: schemaOf(t, `{"T":{"type":"object","properties":{
+	if _, err := Build(context.Background(), Input{Schema: schemaOf(t, `{"T":{"type":"object","properties":{
 		"n":{"type":["array","null"],"items":{"type":"string"},"x-skip-invalid-items":true}}}}`)}); err != nil {
 		t.Errorf("nullable array refused: %v", err)
 	}

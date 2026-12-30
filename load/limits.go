@@ -166,15 +166,45 @@ func (l *Loader) fail(err error) error {
 // Loader.
 func (l *Loader) enter(ctx context.Context, op string) error {
 	if ctx == nil {
-		return fmt.Errorf("load: %s: nil context", op)
+		return nilContext(op)
 	}
 	if l.failed {
 		return l.failErr
 	}
-	if err := ctx.Err(); err != nil {
+	if err := check(ctx, "entry"); err != nil {
 		return l.fail(fmt.Errorf("load: %s: %w", op, err))
 	}
 	return nil
+}
+
+// nilContext is the refusal of a nil context by the operation op (row B18 of
+// docs/decisions/0005-MADR-public-engine-fidelity-confinement-and-bounds.md).
+func nilContext(op string) error { return fmt.Errorf("load: %s: nil context", op) }
+
+// check is one point where the load checks ctx: it names the point to the
+// checkpoint seam and returns ctx's error. A nil ctx is a walk with no
+// context, DuplicateKey's, which nothing cancels.
+func check(ctx context.Context, name string) error {
+	if checkpoint != nil {
+		checkpoint(name)
+	}
+	if ctx == nil {
+		return nil
+	}
+	return ctx.Err()
+}
+
+// checkedReader checks its context before each read of r.
+type checkedReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c checkedReader) Read(p []byte) (int, error) {
+	if err := check(c.ctx, "read"); err != nil {
+		return 0, err
+	}
+	return c.r.Read(p)
 }
 
 // Acquire reads the whole of r, which is the input labeled label, and walks
@@ -183,11 +213,15 @@ func (l *Loader) enter(ctx context.Context, op string) error {
 // past MaxEnum. At most one byte more than the least of FileBytes and the
 // budget left is read from r, whatever r reports of its size. JSON that does
 // not parse is returned as read, for the decoder to refuse.
+//
+// ctx is checked on entry, before each read of r and at each token of the
+// walk; a cancellation returns an error wrapping ctx's, no bytes, and fails
+// the Loader. A read in progress is not interrupted.
 func (l *Loader) Acquire(ctx context.Context, label string, r io.Reader) ([]byte, error) {
 	if err := l.enter(ctx, "Acquire"); err != nil {
 		return nil, err
 	}
-	b, err := io.ReadAll(io.LimitReader(r, min(l.limits.FileBytes, l.rem)+1))
+	b, err := io.ReadAll(io.LimitReader(checkedReader{ctx: ctx, r: r}, min(l.limits.FileBytes, l.rem)+1))
 	if err != nil {
 		return nil, l.fail(fmt.Errorf("read %s: %w", label, err))
 	}
@@ -214,7 +248,8 @@ func (l *Loader) admit(ctx context.Context, label string, b []byte) ([]byte, err
 
 // DecodeSchema decodes raw, which Acquire returned, as ParseSchema does: it
 // walks nothing and charges nothing, and each call returns a Schema of its
-// own. A failure fails the Loader.
+// own. A failure fails the Loader. ctx is checked on entry; the decode itself
+// is not interrupted.
 func (l *Loader) DecodeSchema(ctx context.Context, raw []byte, ext Extensions) (*Schema, error) {
 	if err := l.enter(ctx, "DecodeSchema"); err != nil {
 		return nil, err
@@ -232,9 +267,10 @@ func (l *Loader) DecodeSchema(ctx context.Context, raw []byte, ext Extensions) (
 // nesting past DefaultMaxDepth and an enum array past DefaultMaxEnum, naming
 // the JSON Pointer. It reads the bytes it is given and caps neither their
 // size nor a run's: the caller owns them. JSON that does not parse is left to
-// the decoder, which reports it.
+// the decoder, which reports it. It keeps its signature for any caller, and
+// takes no context: nothing cancels its walk (row B14).
 func DuplicateKey(b []byte) error {
-	return walk(context.Background(), b, Limits{
+	return walk(nil, b, Limits{ //nolint:staticcheck // SA1012: walk reads a nil context as none (check).
 		MaxDepth: DefaultMaxDepth, MaxEnum: DefaultMaxEnum,
 	})
 }
@@ -244,13 +280,33 @@ func DuplicateKey(b []byte) error {
 // plug-in's Extension of it, refusing one ext does not register (SM16). Other
 // top-level keys are ignored. It is the single-input form of a Loader: b is
 // checked against the default limits and walked once, in place.
-func ParseSchema(b []byte, ext Extensions) (*Schema, error) {
+//
+// ctx must not be nil: a nil one is refused before any work (row B18). It is
+// checked on entry, at each token of the walk and before the decode; a
+// cancellation returns no schema and an error wrapping ctx's (row B4). The
+// decode in progress is not interrupted.
+func ParseSchema(ctx context.Context, b []byte, ext Extensions) (*Schema, error) {
+	if ctx == nil {
+		return nil, nilContext("ParseSchema")
+	}
 	l, err := NewLoader(Limits{})
 	if err != nil {
 		return nil, err
 	}
-	if _, err := l.admit(context.Background(), "", b); err != nil {
+	if err := l.enter(ctx, "ParseSchema"); err != nil {
 		return nil, err
+	}
+	if _, err := l.admit(ctx, "", b); err != nil {
+		return nil, err
+	}
+	if err := check(ctx, "decode"); err != nil {
+		return nil, fmt.Errorf("load: ParseSchema: %w", err)
 	}
 	return decodeSchema(b, ext)
 }
+
+// checkpoint is the cancellation seam of row B4 of
+// docs/decisions/0005-MADR-public-engine-fidelity-confinement-and-bounds.md:
+// when an in-package test that is not parallel sets it, it is called with the
+// name of each point where the load checks its context, just before the check.
+var checkpoint func(name string)

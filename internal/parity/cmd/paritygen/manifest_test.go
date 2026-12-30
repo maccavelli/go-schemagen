@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"maps"
 	"os"
 	"path/filepath"
@@ -22,15 +23,15 @@ import (
 func TestUnstableManifestComplete(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(repoRoot, "schema")
-	man, found, err := acpload.ReadUnstableManifest(dir)
+	man, found, err := acpload.ReadUnstableManifest(context.Background(), dir)
 	if err != nil || !found {
 		t.Fatalf("the repository's manifest: found %v, %v", found, err)
 	}
-	stable, err := acpload.ReadSchema(dir)
+	stable, err := acpload.ReadSchema(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, merged, _, err := loadSchema(dir)
+	_, merged, _, err := loadSchema(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +76,7 @@ func TestUnstableManifestComplete(t *testing.T) {
 		t.Logf("schema %s, manifest frozen from %s: the manifest is not compared with the live merge", v, man.Schema)
 		return
 	}
-	if err := acpload.ManifestReproduces(dir, man); err != nil {
+	if err := acpload.ManifestReproduces(context.Background(), dir, man); err != nil {
 		t.Errorf("the manifest is not what schema %s's merge gives: %v", man.Schema, err)
 	}
 }

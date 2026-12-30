@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -21,13 +22,13 @@ func TestRefCycleNoIndirectionFails(t *testing.T) {
 		{"three", `{"C":{"allOf":[{"$ref":"#/$defs/A"}]},"B":{"allOf":[{"$ref":"#/$defs/C"}]},"A":{"allOf":[{"$ref":"#/$defs/B"}]},` +
 			`"Z":{"allOf":[{"$ref":"#/$defs/A"}]}}`, "model: allOf cycle with no indirection: A -> B -> C -> A"},
 	} {
-		_, err := Build(Input{Schema: schemaOf(t, tt.defs)})
+		_, err := Build(context.Background(), Input{Schema: schemaOf(t, tt.defs)})
 		if err == nil || err.Error() != tt.want {
 			t.Errorf("%s: Build = %v, want %s", tt.name, err, tt.want)
 		}
 	}
 	// Outside a cycle, an allOf on a definition keeps its refusal.
-	_, err := Build(Input{Schema: schemaOf(t, `{"A":{"allOf":[{"$ref":"#/$defs/B"}]},"B":{"type":"object","properties":{"x":{"type":"string"}}}}`)})
+	_, err := Build(context.Background(), Input{Schema: schemaOf(t, `{"A":{"allOf":[{"$ref":"#/$defs/B"}]},"B":{"type":"object","properties":{"x":{"type":"string"}}}}`)})
 	if err == nil || !strings.Contains(err.Error(), "A: allOf on a definition is not supported") {
 		t.Errorf("acyclic allOf on a definition: Build = %v, want it refused as before", err)
 	}
@@ -40,7 +41,7 @@ func TestRefCycleNoIndirectionFails(t *testing.T) {
 // go/types check fails naming the cycle.
 func TestRefCycleIndirection(t *testing.T) {
 	t.Parallel()
-	m, err := Build(Input{Schema: schemaOf(t, `{"Node":{"type":"object","properties":{
+	m, err := Build(context.Background(), Input{Schema: schemaOf(t, `{"Node":{"type":"object","properties":{
 "next":{"anyOf":[{"$ref":"#/$defs/Node"},{"type":"null"}]},
 "children":{"type":"array","items":{"$ref":"#/$defs/Node"}},
 "named":{"type":"object","additionalProperties":{"$ref":"#/$defs/Node"}}}}}`)})
@@ -78,7 +79,7 @@ func TestUnionSignatures(t *testing.T) {
 			`"B":{"type":"object","properties":{"b":{"type":"string"}},"required":["b"]},` +
 			`"U":{"anyOf":[{"$ref":"#/$defs/A"},{"$ref":"#/$defs/B"}]}}`},
 	} {
-		m, err := Build(Input{Schema: schemaOf(t, tt.defs)})
+		m, err := Build(context.Background(), Input{Schema: schemaOf(t, tt.defs)})
 		if err != nil {
 			t.Errorf("%s: Build = %v, want the variants told apart", tt.name, err)
 			continue
@@ -101,11 +102,11 @@ func TestUnionSignatures(t *testing.T) {
 			"model: #/$defs/U/anyOf/1: variants 1 and 2 cannot be told apart"},
 	} {
 		for _, p := range []*Plugin{nil, {}} {
-			if _, err := Build(Input{Schema: schemaOf(t, tt.defs), Plugin: p}); err == nil || !strings.HasPrefix(err.Error(), tt.want) {
+			if _, err := Build(context.Background(), Input{Schema: schemaOf(t, tt.defs), Plugin: p}); err == nil || !strings.HasPrefix(err.Error(), tt.want) {
 				t.Errorf("%s, plug-in %v: Build = %v, want %s", tt.name, p != nil, err, tt.want)
 			}
 		}
-		m, err := Build(Input{Schema: schemaOf(t, tt.defs), Plugin: &Plugin{AcceptIndistinguishableVariants: true}})
+		m, err := Build(context.Background(), Input{Schema: schemaOf(t, tt.defs), Plugin: &Plugin{AcceptIndistinguishableVariants: true}})
 		if err != nil {
 			t.Errorf("%s, accepted by the rule: Build = %v", tt.name, err)
 			continue
@@ -121,7 +122,7 @@ func TestUnionSignatures(t *testing.T) {
 		`{"title":"Plain","type":"object","description":"Any other kind decodes as Plain.","properties":{"k":{"type":"string"},"x":{"type":"string"}},"required":["x"]}]}}`
 	rule := &Plugin{Rules: Rules{KeyLessFallbacks: []FallbackRule{{Definition: "U", Source: "Any other kind decodes as Plain."}}}}
 	for _, p := range []*Plugin{nil, rule} {
-		m, err := Build(Input{Schema: schemaOf(t, keyless), Plugin: p})
+		m, err := Build(context.Background(), Input{Schema: schemaOf(t, keyless), Plugin: p})
 		if err != nil {
 			t.Fatalf("plug-in rule %v: %v", p != nil, err)
 		}
@@ -138,7 +139,7 @@ func TestUnionSignatures(t *testing.T) {
 func TestEnumClosedByDefault(t *testing.T) {
 	t.Parallel()
 	for _, marker := range []string{"", `,"x-open-enum":false`} {
-		m, err := Build(Input{Schema: schemaOf(t, `{"E":{"type":"string","enum":["a","b"]`+marker+`},`+
+		m, err := Build(context.Background(), Input{Schema: schemaOf(t, `{"E":{"type":"string","enum":["a","b"]`+marker+`},`+
 			`"S":{"type":"object","properties":{"e":{"$ref":"#/$defs/E"}}}}`)})
 		if err != nil {
 			t.Fatal(err)
@@ -157,7 +158,7 @@ func TestEnumClosedByDefault(t *testing.T) {
 // refused (S46).
 func TestOpenEnumMarked(t *testing.T) {
 	t.Parallel()
-	m, err := Build(Input{Schema: schemaOf(t, `{"E":{"type":"string","enum":["a","b"],"x-open-enum":true},`+
+	m, err := Build(context.Background(), Input{Schema: schemaOf(t, `{"E":{"type":"string","enum":["a","b"],"x-open-enum":true},`+
 		`"S":{"type":"object","properties":{"e":{"$ref":"#/$defs/E"}}}}`)})
 	if err != nil {
 		t.Fatal(err)
@@ -173,7 +174,7 @@ func TestOpenEnumMarked(t *testing.T) {
 		`{"E":{"type":"string","x-open-enum":true}}`,
 		`{"S":{"type":"object","properties":{"e":{"type":"string","enum":["a"],"x-open-enum":true}}}}`,
 	} {
-		if _, err := Build(Input{Schema: schemaOf(t, defs)}); err == nil || !strings.Contains(err.Error(), "x-open-enum opens the enum of a definition") {
+		if _, err := Build(context.Background(), Input{Schema: schemaOf(t, defs)}); err == nil || !strings.Contains(err.Error(), "x-open-enum opens the enum of a definition") {
 			t.Errorf("%s: Build = %v, want x-open-enum refused", defs, err)
 		}
 	}
@@ -185,7 +186,7 @@ func TestOpenEnumMarked(t *testing.T) {
 // where it stands, and never lowered to the same permissive shape.
 func TestBooleanSchema(t *testing.T) {
 	t.Parallel()
-	m, err := Build(Input{Schema: schemaOf(t, `{"B":true,"S":{"type":"object","properties":{"v":true}}}`)})
+	m, err := Build(context.Background(), Input{Schema: schemaOf(t, `{"B":true,"S":{"type":"object","properties":{"v":true}}}`)})
 	if err != nil {
 		t.Fatalf("true: %v", err)
 	}
@@ -196,7 +197,7 @@ func TestBooleanSchema(t *testing.T) {
 		t.Errorf("true: S.v is %+v, want raw JSON", f.Type)
 	}
 	for _, defs := range []string{`{"B":false}`, `{"S":{"type":"object","properties":{"v":false}}}`} {
-		if _, err := Build(Input{Schema: schemaOf(t, defs)}); err == nil || !strings.Contains(err.Error(), "boolean schema false") {
+		if _, err := Build(context.Background(), Input{Schema: schemaOf(t, defs)}); err == nil || !strings.Contains(err.Error(), "boolean schema false") {
 			t.Errorf("%s: Build = %v, want the boolean schema false refused", defs, err)
 		}
 	}

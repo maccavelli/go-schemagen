@@ -1,6 +1,7 @@
 package acpload
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -91,7 +92,7 @@ func TestCommittedFollowsTheManifest(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	meta, schema, _, err := Committed(dir)
+	meta, schema, _, err := Committed(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +113,7 @@ func TestCommittedFollowsTheManifest(t *testing.T) {
 
 func mustMeta(t *testing.T, dir string) *Meta {
 	t.Helper()
-	m, err := ReadMeta(dir)
+	m, err := ReadMeta(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +122,7 @@ func mustMeta(t *testing.T, dir string) *Meta {
 
 func mustSchema(t *testing.T, dir string) *load.Schema {
 	t.Helper()
-	s, err := ReadSchema(dir)
+	s, err := ReadSchema(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +131,7 @@ func mustSchema(t *testing.T, dir string) *load.Schema {
 
 func mustUnstableMeta(t *testing.T, dir string) *Meta {
 	t.Helper()
-	m, _, err := ReadMetaUnstable(dir)
+	m, _, err := ReadMetaUnstable(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +140,7 @@ func mustUnstableMeta(t *testing.T, dir string) *Meta {
 
 func mustUnstableSchema(t *testing.T, dir string) *load.Schema {
 	t.Helper()
-	s, _, err := ReadSchemaUnstable(dir)
+	s, _, err := ReadSchemaUnstable(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}

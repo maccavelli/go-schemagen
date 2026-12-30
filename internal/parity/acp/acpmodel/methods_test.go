@@ -1,6 +1,7 @@
 package acpmodel
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -31,7 +32,7 @@ func methodMeta() *acpload.Meta {
 func TestBuildMethods(t *testing.T) {
 	t.Parallel()
 	prov := &acpload.Provenance{UnstableWires: map[string]bool{"unstable/foo": true}}
-	m, err := Build(Input{Meta: methodMeta(), Schema: schemaOf(t, methodDefs), Provenance: prov, Protocol: methodProtocol()})
+	m, err := Build(context.Background(), Input{Meta: methodMeta(), Schema: schemaOf(t, methodDefs), Provenance: prov, Protocol: methodProtocol()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +77,7 @@ func TestBuildMethods(t *testing.T) {
 	}
 
 	// Without provenance nothing is unstable, so foo binds to Agent.
-	plain, err := Build(Input{Meta: methodMeta(), Schema: schemaOf(t, methodDefs), Protocol: methodProtocol()})
+	plain, err := Build(context.Background(), Input{Meta: methodMeta(), Schema: schemaOf(t, methodDefs), Protocol: methodProtocol()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +144,7 @@ func TestBuildMethodsRefuses(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := Build(Input{Meta: tt.meta, Schema: schemaOf(t, tt.defs), Protocol: methodProtocol()})
+			_, err := Build(context.Background(), Input{Meta: tt.meta, Schema: schemaOf(t, tt.defs), Protocol: methodProtocol()})
 			if err == nil {
 				t.Fatal("Build accepted the schema")
 			}

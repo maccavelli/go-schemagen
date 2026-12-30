@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"go/ast"
 	"go/importer"
@@ -151,7 +152,7 @@ func TestRunRefusesBeforeWriting(t *testing.T) {
 			if err := os.WriteFile(sentinel, []byte("sentinel\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			err := run([]string{"-schema", writeSchema(t, tt.defs), "-out", out})
+			err := run(context.Background(), []string{"-schema", writeSchema(t, tt.defs), "-out", out})
 			if err == nil {
 				t.Fatal("run accepted the schema")
 			}
@@ -273,7 +274,7 @@ func TestRunGeneratesRecasedUnion(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(out, "hand_written.go"), []byte(handWritten), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err := run([]string{"-schema", writeSchema(t, recasedUnion), "-out", out})
+	err := run(context.Background(), []string{"-schema", writeSchema(t, recasedUnion), "-out", out})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +312,7 @@ func TestRunRefusesOutputThatDoesNotTypeCheck(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(out, "keep.txt"), []byte("sentinel\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err := run([]string{"-schema", writeSchema(t, recasedUnion), "-out", out})
+	err := run(context.Background(), []string{"-schema", writeSchema(t, recasedUnion), "-out", out})
 	if err == nil || !strings.Contains(err.Error(), "undefined: Connection") {
 		t.Fatalf("run error = %v, want one naming undefined: Connection", err)
 	}
@@ -330,7 +331,7 @@ func TestRunRefusesOutputThatDoesNotTypeCheck(t *testing.T) {
 func TestRunRefusesMissingOutputDirectory(t *testing.T) {
 	t.Parallel()
 	out := filepath.Join(t.TempDir(), "missing")
-	err := run([]string{"-schema", writeSchema(t, recasedUnion), "-out", out})
+	err := run(context.Background(), []string{"-schema", writeSchema(t, recasedUnion), "-out", out})
 	if err == nil || !strings.Contains(err.Error(), "missing: does not exist") {
 		t.Fatalf("run error = %v, want one saying the output directory does not exist", err)
 	}
@@ -345,7 +346,7 @@ func TestRunRefusesMissingOutputDirectory(t *testing.T) {
 func TestCheckAcceptsRepository(t *testing.T) {
 	t.Parallel()
 	files, root := repositoryFiles(t)
-	if err := output.Check(repoRoot, root, files, acpemit.Layout); err != nil {
+	if err := output.Check(context.Background(), repoRoot, root, files, acpemit.Layout); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -356,15 +357,15 @@ func TestCheckAcceptsRepository(t *testing.T) {
 func repositoryFiles(t *testing.T) ([]emit.File, string) {
 	t.Helper()
 	dir := filepath.Join(repoRoot, "schema")
-	meta, schema, prov, err := loadSchema(dir)
+	meta, schema, prov, err := loadSchema(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := acpmodel.Build(acpmodel.Input{Meta: meta, Schema: schema, Provenance: prov, Protocol: &acpmodel.ACP})
+	m, err := acpmodel.Build(context.Background(), acpmodel.Input{Meta: meta, Schema: schema, Provenance: prov, Protocol: &acpmodel.ACP})
 	if err != nil {
 		t.Fatal(err)
 	}
-	files, err := acpemit.Render(m)
+	files, err := acpemit.Render(context.Background(), m)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -372,7 +373,7 @@ func repositoryFiles(t *testing.T) ([]emit.File, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	unstable, _, err := renderUnstable(dir, root, meta, schema, prov, &acpmodel.ACP)
+	unstable, _, err := renderUnstable(context.Background(), dir, root, meta, schema, prov, &acpmodel.ACP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -387,7 +388,7 @@ func repositoryFiles(t *testing.T) ([]emit.File, string) {
 func TestUnstableSkipsAtThePin(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(repoRoot, "schema")
-	meta, schema, prov, err := loadSchema(dir)
+	meta, schema, prov, err := loadSchema(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -395,7 +396,7 @@ func TestUnstableSkipsAtThePin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, skipped, err := renderUnstable(dir, root, meta, schema, prov, &acpmodel.ACP)
+	_, skipped, err := renderUnstable(context.Background(), dir, root, meta, schema, prov, &acpmodel.ACP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,7 +461,7 @@ func TestFindRepoRoot(t *testing.T) {
 		t.Errorf("findRepoRoot = %s, want %s", root, want)
 	}
 	t.Chdir(t.TempDir())
-	if err := run(nil); err == nil || !strings.Contains(err.Error(), "could not locate repository root") {
+	if err := run(context.Background(), nil); err == nil || !strings.Contains(err.Error(), "could not locate repository root") {
 		t.Errorf("run without flags = %v, want could not locate repository root", err)
 	}
 }
@@ -469,7 +470,7 @@ func TestFindRepoRoot(t *testing.T) {
 // two error sites no test ran (0019-PLAN-generator-hardening.md, G19).
 func TestRunRefusesUnknownFlag(t *testing.T) {
 	t.Parallel()
-	if err := run([]string{"-nope"}); err == nil || !strings.Contains(err.Error(), "flag provided but not defined: -nope") {
+	if err := run(context.Background(), []string{"-nope"}); err == nil || !strings.Contains(err.Error(), "flag provided but not defined: -nope") {
 		t.Errorf("run -nope = %v, want the flag refused", err)
 	}
 }
@@ -493,7 +494,7 @@ func TestFindRepoRootWithoutWorkingDirectory(t *testing.T) {
 func TestRunRefusesArguments(t *testing.T) {
 	t.Parallel()
 	for _, args := range [][]string{{"stray"}, {"-out", "x", "stray"}} {
-		if err := run(args); err == nil || !strings.Contains(err.Error(), `unexpected argument "stray"; use -schema and -out`) {
+		if err := run(context.Background(), args); err == nil || !strings.Contains(err.Error(), `unexpected argument "stray"; use -schema and -out`) {
 			t.Errorf("run(%q) = %v, want the argument refused", args, err)
 		}
 	}
@@ -504,7 +505,7 @@ func TestRunRefusesArguments(t *testing.T) {
 func TestRunHelp(t *testing.T) {
 	t.Parallel()
 	for _, h := range []string{"-h", "-help", "--help"} {
-		if err := run([]string{h}); err != nil {
+		if err := run(context.Background(), []string{h}); err != nil {
 			t.Errorf("run(%s) = %v, want nil", h, err)
 		}
 	}

@@ -1,6 +1,7 @@
 package acpload
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,10 +16,10 @@ import (
 func TestReadErrors(t *testing.T) {
 	t.Parallel()
 	read := map[string]func(dir string) error{
-		"meta.json":            func(dir string) error { _, err := ReadMeta(dir); return err },
-		"schema.json":          func(dir string) error { _, err := ReadSchema(dir); return err },
-		"meta.unstable.json":   func(dir string) error { _, _, err := ReadMetaUnstable(dir); return err },
-		"schema.unstable.json": func(dir string) error { _, _, err := ReadSchemaUnstable(dir); return err },
+		"meta.json":            func(dir string) error { _, err := ReadMeta(context.Background(), dir); return err },
+		"schema.json":          func(dir string) error { _, err := ReadSchema(context.Background(), dir); return err },
+		"meta.unstable.json":   func(dir string) error { _, _, err := ReadMetaUnstable(context.Background(), dir); return err },
+		"schema.unstable.json": func(dir string) error { _, _, err := ReadSchemaUnstable(context.Background(), dir); return err },
 	}
 	for name, fn := range read {
 		t.Run(name, func(t *testing.T) {

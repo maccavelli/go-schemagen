@@ -1,6 +1,7 @@
 package acpmodel
 
 import (
+	"context"
 	"testing"
 )
 
@@ -11,7 +12,7 @@ func TestNoOmitemptyOnStructValues(t *testing.T) {
 	if got := structValueFields(committedModel(t)); len(got) != 0 {
 		t.Errorf("struct-valued fields with omitempty: %v", got)
 	}
-	m, err := Build(Input{Schema: schemaOf(t, `{
+	m, err := Build(context.Background(), Input{Schema: schemaOf(t, `{
 		"Obj":{"type":"object","properties":{"a":{"type":"string"}}},
 		"Uni":{"oneOf":[{"title":"S","type":"string"},{"title":"I","type":"integer"}]},
 		"T":{"type":"object","properties":{

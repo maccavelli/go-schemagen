@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -18,7 +19,7 @@ import (
 // of its own, and every type's origin cites Input.File (SM01).
 func TestBuildWithoutPlugin(t *testing.T) {
 	t.Parallel()
-	m, err := Build(Input{File: "types.json", Schema: schemaOf(t, `{
+	m, err := Build(context.Background(), Input{File: "types.json", Schema: schemaOf(t, `{
 "PingMessage":{"type":"object","properties":{"id":{"type":"string"}}},
 "Color":{"type":"string","enum":["red","blue"]}}`)})
 	if err != nil {
@@ -45,7 +46,7 @@ func TestBuildWithoutPlugin(t *testing.T) {
 func TestValidateAlways(t *testing.T) {
 	t.Parallel()
 	p := &Plugin{ValidateAlways: func(name string) bool { return strings.HasSuffix(name, "Message") }}
-	m, err := Build(Input{Plugin: p, Schema: schemaOf(t, `{
+	m, err := Build(context.Background(), Input{Plugin: p, Schema: schemaOf(t, `{
 "PingMessage":{"type":"object","properties":{"id":{"type":"string"}}},
 "Pong":{"type":"object","properties":{"id":{"type":"string"}}}}`)})
 	if err != nil {
@@ -84,7 +85,7 @@ func TestPluginHookOrder(t *testing.T) {
 			return nil
 		},
 	}
-	if _, err := Build(Input{Plugin: p, Schema: schemaOf(t, `{"A":{"type":"string","deprecated":true}}`)}); err != nil {
+	if _, err := Build(context.Background(), Input{Plugin: p, Schema: schemaOf(t, `{"A":{"type":"string","deprecated":true}}`)}); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(order, []string{"resolve", "finish"}) {
@@ -97,11 +98,11 @@ func TestPluginHookOrder(t *testing.T) {
 func TestPluginReservedClash(t *testing.T) {
 	t.Parallel()
 	p := &Plugin{Reserved: []string{"Widget"}}
-	_, err := Build(Input{Plugin: p, Schema: schemaOf(t, `{"Widget":{"type":"string"}}`)})
+	_, err := Build(context.Background(), Input{Plugin: p, Schema: schemaOf(t, `{"Widget":{"type":"string"}}`)})
 	if err == nil || !strings.Contains(err.Error(), "Widget is already declared by definition Widget") {
 		t.Errorf("Build = %v, want the reserved name refused naming the definition", err)
 	}
-	if _, err := Build(Input{Plugin: p, Schema: schemaOf(t, `{"Gadget":{"type":"string"}}`)}); err != nil {
+	if _, err := Build(context.Background(), Input{Plugin: p, Schema: schemaOf(t, `{"Gadget":{"type":"string"}}`)}); err != nil {
 		t.Errorf("Build without a clash = %v", err)
 	}
 }
@@ -119,7 +120,7 @@ func TestPluginHookError(t *testing.T) {
 			Finish: func(*Model, *Namer) error { t.Error("Finish ran after Resolve failed"); return nil }}},
 		{"finish", &Plugin{Finish: func(*Model, *Namer) error { return boom }}},
 	} {
-		m, err := Build(Input{Plugin: tt.p, Schema: schemaOf(t, `{"A":{"type":"string"}}`)})
+		m, err := Build(context.Background(), Input{Plugin: tt.p, Schema: schemaOf(t, `{"A":{"type":"string"}}`)})
 		if !errors.Is(err, boom) || err.Error() != "model: plug-in: boom" || m != nil {
 			t.Errorf("%s: Build = %v, %v; want nil and model: plug-in: boom", tt.name, m, err)
 		}
@@ -151,7 +152,7 @@ func TestPluginExtension(t *testing.T) {
 		m.Ext = pm
 		return nil
 	}}
-	m, err := Build(Input{Plugin: p, Schema: schemaOf(t, `{"A":{"type":"string"},"B":{"type":"integer"}}`)})
+	m, err := Build(context.Background(), Input{Plugin: p, Schema: schemaOf(t, `{"A":{"type":"string"},"B":{"type":"integer"}}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +175,7 @@ func TestEmptyTableRulePassesReturnNil(t *testing.T) {
 	if err != nil || r == nil || r.table == nil || len(r.helpers) != 0 {
 		t.Fatalf("newRules(empty) = %+v, %v; want a rules value holding the table, no helpers, no error", r, err)
 	}
-	built, err := Build(Input{File: "types.json", Schema: schemaOf(t, `{
+	built, err := Build(context.Background(), Input{File: "types.json", Schema: schemaOf(t, `{
 "Item":{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}},"extra":{},"opts":{"type":"object","additionalProperties":{"type":"string"}}}},
 "Pick":{"oneOf":[{"type":"object","properties":{"kind":{"const":"a"}}},{"type":"object","properties":{"kind":{"const":"b"}}}]}}`)})
 	if err != nil {
@@ -275,7 +276,7 @@ func TestNamerDeclare(t *testing.T) {
 		}
 		return nil
 	}}
-	if _, err := Build(Input{Plugin: p, Schema: schemaOf(t, `{"A":{"type":"string"}}`)}); err != nil {
+	if _, err := Build(context.Background(), Input{Plugin: p, Schema: schemaOf(t, `{"A":{"type":"string"}}`)}); err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 4 || got[0] != "ok" || got[1] != "method other: MethodPing is already declared by method ping" ||

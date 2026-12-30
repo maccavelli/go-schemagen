@@ -2359,3 +2359,119 @@ committed 436,535,000 ns/op bound from `scripts/bench_bounds.json`, not `1.10 * 
 
 **Files.** Pass 4's list, `scripts/bench_runs.py`, `scripts/test_bench_runs.py` and `scripts/bench_bounds.json`.
 Nothing staged, nothing committed.
+
+### EH4, pass 1 (2026-12-30)
+
+**Approval.** The PLAN, approved 2026-12-28 ("approved to start go-schemagen 0005 plan whenever possible"), and the
+owner's order of 2026-12-30: "Recorded order: EH4–EH6, then P4 (Recommended)". Built in a scratch clone at `5b89101`;
+the phase host for every heavy run was this macOS machine (`run-heavy`), besides the three-OS leg below.
+
+**Result.** Every EH4 row is built and tested but one case: B5's behavioral subtest `helper-pipe-closed-on-cancel`,
+which a wall clock decides as written. It is not built; OPEN-1 below asks for a ruling, so EH4 is not closed.
+
+**Re-ground at `5b89101`.** No decided row is contradicted. Moved facts, read at `5b89101`: `load.ParseSchema` is
+defined at `load/limits.go` 247 (EH0's list: `load/load.go` 386), with `context.Background()` at 252 and in
+`DuplicateKey` at 237; `acpload/meta.go` no longer calls `ParseSchema` (it decodes through `Inputs`, EH3) and holds
+EH3's temporary `context.Background()` wrappers at 54, 59, 65, 71 and 81, as do `manifest.go` 126, 302 and 404,
+`promote.go` 40 and `paritygen/main.go` 98 and 195; `model.Build` is called at `acpmodel/plugin.go` 81 (was 79) and
+`acpmodel.Build` at `paritygen/main.go` 108 and 228 (were 92 and 202); `output.Check` and `output.Write` at
+`paritygen/main.go` 130 and 135 (were 114 and 119); the go command at `output/check.go` 274 (was 238); `writeWith`
+is EH2's `writeRoot`; the importer cited by B19 is at `output/check.go` 448 to 470 (was 396 to 418). Step 9's
+`MkdirAll` is at `output/write.go` 102, as cited, and `emit/file.go` 256, 272 and 284, `acpemit/layout.go` 74 and
+`acpemit/unstable.go` 93 stand. B5's `os/exec` lines 944 to 968 stand in go1.27.5. Call sites in tests: 19 in
+`output/check_test.go`, as EH0 counted.
+
+**OPEN-1: B5's behavioral subtest is decided by a wall clock.** Step 4 passes it iff `!timedOut` against a real 4 s
+timer, and fails it by `t.Fatal` after a 10 s poll for the started file. Neither is only a safety net: the timer's
+expiry is the failing verdict, so a correct `Check` that takes over 4 s from `cancel()` to return (kill, reap, the
+50 ms drain, removing scratch, under `-race -count=50` with `GOMAXPROCS=2` on a loaded host, or on a Windows laptop)
+fails; and the host type check that precedes the compile (the first `Check` of a process imports the standard
+library from source, about 1 s unloaded, EH0) can exceed the 10 s poll. That is the stop rule's "a test that only a
+wall clock can decide". Options:
+
+1. *Event order, no timer (Recommended).* A poller goroutine reports the started file; the test selects between it and
+   `Check`'s return (returning first is a named failure); after `cancel()` it receives `Check`'s result with no timer
+   and passes when `Check` returned while the release file was still unwritten and the helper still alive (its own
+   exit marker absent), with `context.Canceled` and scratch removed. The subtest runs only after
+   `wait-delay-configured` passed (the parent fails by name otherwise), so EH4-06 is still caught at once, and a seam
+   shows `compileFor` builds its command through `newCrossCompileCommand`. Cost: the `helper` stub mode and about 150
+   lines; a regression outside those two pins that defeats `WaitDelay` would hang until `go test -timeout`; B5's test
+   column and step 4 amended.
+2. *No grandchild.* The stub blocks until it is killed; the same event-ordered verdict. Cost: simpler, no hang path,
+   but a child that holds the output pipe, B5's own case, is covered only by the configuration pin; B5 amended.
+3. *As written.* Keep the 4 s timer and the 10 s poll with an owner exception to the no-wall-clock rule. Cost: a
+   correct build can fail under load, the race50 run and the Windows laptops above all.
+
+Doing nothing leaves cancellation during a compile (the kill, `compileFor`'s wrapping of the context's error, scratch
+removal) with no executing test, and EH4's exit unmet ("B5 tested").
+
+**Cases the PLAN leaves implicit, decided before code.** "Derived" cases follow from the row named; a reviewer may
+object.
+
+| # | Input or state | Where decided | Outcome | Pinned by |
+| :--- | :--- | :--- | :--- | :--- |
+| 1 | A nil context to `ParseSchema`, `Build`, `Render`, `RenderFile`, `Check`, `Write` (`Acquire`, `DecodeSchema` since EH3) | B18 | `<package>: <Operation>: nil context`, before any checkpoint, read, walk, callback, build, toolchain call or file change; no panic | `TestNilContext` in the four packages; EH4-09 |
+| 2 | A context canceled before the call, or past its deadline | B4 | only the entry checkpoint runs; `errors.Is` `context.Canceled` or `context.DeadlineExceeded` | each B4 test's entry cases |
+| 3 | Where each operation checks | B4, derived | `load`: entry, before each read, at each token, before the decode; `model`: entry, after the bounds checks and between passes (`pass`), before each definition, before and after `Built`, `Resolve` and `Finish` (`callback`); `emit`: entry, before each file, before and after each build function; `Check`: entry, `host`, before each type-checked package, before each compile; `Write`: entry, before each stage, rename and stale removal | the control cases, which list them |
+| 4 | `DuplicateKey`, whose signature B14 keeps | B14, derived | walks with no context (an internal nil, never canceled); no `context.Background()` | existing duplicate-key tests |
+| 5 | A cancellation seen inside a `Loader` | B8 (EH3 case 30) | fails the `Loader` for good | `TestParseCancel` `Acquire entry` |
+| 6 | A callback that cancels and returns success | B4 | the check after it returns the context's error; no later callback | `TestBuildCancel` `after a callback`; `TestRenderCancel` `after a build callback` |
+| 7 | A callback that fails while the context is done | B4, derived | the callback's error, the earlier event | reading |
+| 8 | A cancellation during `link` while a grouped hop refusal is pending (EH3 delta ruling) | B4 over B13, derived | the cancellation is returned | reading |
+| 9 | Cancellation after the last file of `Render` | B4, derived | no check after the last file; the result stands | `TestRenderCancel` control |
+| 10 | `Write` canceled before or between stages | B6 | staged temporary files removed, nothing replaced; made directories may remain | `TestWriteCancel` `before stage 1` and `3` |
+| 11 | `Write` canceled before the first rename; after a rename; after a stale removal; after the last step | B6 | as the row says; the error is `<context error>; replaced: …; pending: …; not yet removed: …`, the removed list beside it | `TestWriteCancelPublication`; EH4-07 |
+| 12 | `Write`'s entry checkpoint and "before any `rootOps` call" | B4, step 3 | the check is `Write`'s first act, before path validation and the root's opening; the hook records only `entry` | `TestWriteCancel` entry cases; EH4-05 |
+| 13 | A go command killed by cancellation (its `Wait` returns an `*exec.ExitError`, not the context's error) | B5 | `compileFor` wraps the context's error and the exit error with `%w`, beside the output | reading; its executing test is OPEN-1 |
+| 14 | `exec.ErrWaitDelay` with no cancellation | B5 | the existing "does not compile" check error | reading |
+| 15 | `newCrossCompileCommand`'s signature | step 4, derived | it takes `goBin` too, the stub seam `checkWith` already has | `TestCheckCancelReapsGo` |
+| 16 | `acpload`'s exported wrappers (`ReadMeta` to `PromoteStable`) | B4 "no Background wrapper", step 2 | each takes a context first; their tests pass `context.Background()` (the Scope line's "keep their signatures" was EH3's) | the step 2 grep |
+| 17 | The ACP command's `main` | step 2, derived | the one root context, `context.Background()` in `main`, passed to `run`; no signal handling (no row decides it) | the step 2 grep |
+| 18 | Concurrent `Build` calls | B19 | allowed; no package state written | `TestBuildConcurrent` under `-race`; EH4-10 |
+| 19 | The checkpoint seams and parallel tests | EH0 step 4 | set only by tests that are not parallel, restored on cleanup | the race50 run |
+| 20 | A failed `MkdirAll` after another file was staged | step 9 (C3) | its temporary file removed, nothing replaced | `TestWriteMkdirAllFailureRemovesTemps`; EH4-11 |
+
+**Red first.** Signatures and call sites changed first with no check behind them (stubs), then each new test was run
+and failed on behaviour: `TestParseCancel` (no checkpoints; mid-walk and mid-read returned the schema and the bytes),
+`load.TestNilContext` (`ParseSchema` panicked; `Acquire` and `DecodeSchema` already refused, EH3), `TestBuildCancel`
+and `model.TestNilContext` (a model returned), `TestRenderCancel`, `TestRenderFileCancel`, `emit.TestNilContext`
+(files returned), `TestCheckCancel` (nil error), `TestCheckCancelReapsGo` (`cmd.WaitDelay is 0s, want 1.234s`),
+`TestWriteCancel`, `TestWriteCancelPublication` (both stale files removed, nil error) and `output.TestNilContext`.
+Already green and pinned by their plants: `TestBuildConcurrent` (EH4-10), the "after the last step" case (EH4-07's
+neighbours) and `TestWriteMkdirAllFailureRemovesTemps` (EH4-11). Each was then green with the implementation.
+
+**Plants** (`make plants PHASE=EH4`, this macOS machine): 11 plants, 11 caught, 0 failed. EH4-01 to EH4-10 as listed
+under "Plants" and EH4-11 (row C3, step 9: the temporary files are not removed when `MkdirAll` fails); each `expect`
+is the failure seen: `--- FAIL: TestParseCancel/ParseSchema_mid-walk`, `--- FAIL: TestBuildCancel/between_definitions`,
+`--- FAIL: TestRenderCancel/between_files`, `--- FAIL: TestCheckCancel/before_the_compile_phase`,
+`--- FAIL: TestWriteCancel/entry_canceled`, `cmd.WaitDelay is 0s, want 1.234s`,
+`--- FAIL: TestWriteCancelPublication/after_the_first_rename`, `--- FAIL: TestRenderFileCancel/canceled`,
+`Build panicked on a nil context`, `race detected during execution of test`,
+`--- FAIL: TestWriteMkdirAllFailureRemovesTemps`.
+
+**Step 2's grep.** Non-test `.go` files of `load`, `model`, `emit`, `output` and `internal/parity` (outside
+`testdata`): one `context.Background()`, the root in `paritygen`'s `main` (case 17). None in an engine package or a
+wrapper.
+
+**Verification.** The logs are in the pass's scratch directory.
+
+* `make test` on this macOS machine: exit 0, 11 packages ok.
+* Race50, `GOMAXPROCS=2 go test -race -count=50 -run '^(TestCheckCancel|TestCheckCancelReapsGo|TestWriteCancelPublication|TestBuildConcurrent)$' ./output ./model`: exit 0. No B4 hook runs on another goroutine.
+* The four parity checks: `make test` holds `TestGeneratedFilesUpToDate` and `TestGoldenDeterministic`; `make parity`
+  against a scratch clone at `10a80569eb84`: `920 files compared, identical`; no `*_gen.go` or engine case changed;
+  EH1-08 stands.
+* `CGO_ENABLED=0 golangci-lint run ./...` for darwin, linux and windows: 0 issues each.
+* `python3 scripts/check_goos_tests.py`: 4 gated, 4 listed, 0 FAIL; EH4 adds no OS-conditional test.
+* Step 7, `go test -count=1 -run '^(TestCheckCancelReapsGo|TestCheckPreflightNoToolLaunch)$' ./output` on both
+  Windows laptops and the Linux machine: ok on each, every subtest passed.
+* Benchmark bounds, `run-heavy`, this macOS machine: exit 0, E1 warm median 408,410,958.5 ns/op (bound 436,535,000),
+  spread 4.0%, B/op 251,149,880 (bound 263,062,374), 31 iterations.
+
+**Deviations of the pass.**
+
+1. B5's behavioral subtest is not built (OPEN-1); the `helper` stub mode with it.
+2. The call-site rewrite used a scratch Python tool, `addctx.py`, outside the tree; its offline tests were written
+   after its first draft and shown red against a stub that rewrites nothing (7 of 12 failing), then a raw-string
+   import case was added red first. No tool is committed.
+3. The 0001 MADR's rows SM01, SM07, SM11, SM12 and SM16 still state the signatures without a context. They are
+   0001's records, outside EH4's files; EH6 step 3 or FM4 carries a dated pointer.

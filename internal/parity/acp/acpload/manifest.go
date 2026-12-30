@@ -122,8 +122,8 @@ func decodeManifest(b []byte) (*Manifest, error) {
 
 // ReadUnstableManifest loads the manifest of schemaDir when present. The
 // boolean reports whether the file was found.
-func ReadUnstableManifest(schemaDir string) (*Manifest, bool, error) {
-	return oneCall(schemaDir).Manifest(context.Background())
+func ReadUnstableManifest(ctx context.Context, schemaDir string) (*Manifest, bool, error) {
+	return oneCall(schemaDir).Manifest(ctx)
 }
 
 // MergeManifest combines the stable inputs with the manifest: the stable
@@ -292,14 +292,14 @@ func applyChange(s, u *load.Definition, c *ManifestChange) (*load.Definition, er
 // manifest exists, which is frozen once, and unless merging through the
 // manifest gives exactly what MergeStableAndUnstable gives, but for the file
 // the origins name.
-func WriteUnstableManifest(schemaDir string) error {
+func WriteUnstableManifest(ctx context.Context, schemaDir string) error {
 	path := filepath.Join(schemaDir, ManifestFile)
 	if _, err := os.Stat(path); err == nil {
 		return fmt.Errorf("%s exists; the manifest is frozen once and never rewritten", path)
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	b, err := buildManifest(context.Background(), oneCall(schemaDir), schemaDir)
+	b, err := buildManifest(ctx, oneCall(schemaDir), schemaDir)
 	if err != nil {
 		return fmt.Errorf("write %s: %w", ManifestFile, err)
 	}
@@ -400,8 +400,8 @@ func buildManifest(ctx context.Context, in *Inputs, schemaDir string) ([]byte, e
 // through m differs from MergeStableAndUnstable over its stable and unstable
 // files, but for the file the origins name: nil when m is what
 // WriteUnstableManifest would freeze from them.
-func ManifestReproduces(schemaDir string, m *Manifest) error {
-	return manifestReproducesFrom(context.Background(), oneCall(schemaDir), m)
+func ManifestReproduces(ctx context.Context, schemaDir string, m *Manifest) error {
+	return manifestReproducesFrom(ctx, oneCall(schemaDir), m)
 }
 
 // manifestReproducesFrom is ManifestReproduces over the run input object in,

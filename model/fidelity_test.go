@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -82,18 +83,18 @@ func TestFalseSchemaRefused(t *testing.T) {
 			"/$defs/S/properties/m/additionalProperties/properties/v:"},
 		{"under not", underNot, "/$defs/U/anyOf/1/not/properties/z:"},
 	} {
-		_, err := Build(Input{Schema: schemaOf(t, tt.defs)})
+		_, err := Build(context.Background(), Input{Schema: schemaOf(t, tt.defs)})
 		if err == nil || !strings.Contains(err.Error(), tt.where) || !strings.Contains(err.Error(), "boolean schema false") {
 			t.Errorf("%s: Build = %v, want the boolean schema false refused at %s", tt.name, err, tt.where)
 		}
 	}
 	// A fragment supplied straight to Build takes the same refusal.
-	_, err := Build(Input{Schema: fragmentOf(t, map[string]string{"S": `{"type":"object","properties":{"v":false}}`})})
+	_, err := Build(context.Background(), Input{Schema: fragmentOf(t, map[string]string{"S": `{"type":"object","properties":{"v":false}}`})})
 	if err == nil || !strings.Contains(err.Error(), "/$defs/S/properties/v:") || !strings.Contains(err.Error(), "boolean schema false") {
 		t.Errorf("fragment: Build = %v, want the boolean schema false refused", err)
 	}
 	// Literal false in instance data is not a schema.
-	m, err := Build(Input{Schema: schemaOf(t, `{"S":{"type":"object","properties":{"b":{"type":"boolean","default":false},`+
+	m, err := Build(context.Background(), Input{Schema: schemaOf(t, `{"S":{"type":"object","properties":{"b":{"type":"boolean","default":false},`+
 		`"c":{"type":"boolean","const":false},"o":{"type":"object","additionalProperties":{"type":"boolean"},"default":{"x":false}}}}}`)})
 	if err != nil {
 		t.Fatalf("literal false in a default and a const: %v", err)
@@ -115,12 +116,12 @@ func TestClosedObjectContract(t *testing.T) {
 		{"union variant", `{"U":{"anyOf":[{"title":"A","type":"object","properties":{"k":{"const":"a","type":"string"}},"required":["k"]%[1]s},` +
 			`{"title":"B","type":"object","properties":{"k":{"const":"b","type":"string"}},"required":["k"]%[1]s}]}}`},
 	} {
-		closed, err := Build(Input{Schema: schemaOf(t, fmt.Sprintf(tt.tmpl, `,"additionalProperties":false`))})
+		closed, err := Build(context.Background(), Input{Schema: schemaOf(t, fmt.Sprintf(tt.tmpl, `,"additionalProperties":false`))})
 		if err != nil {
 			t.Errorf("%s: closed: %v", tt.name, err)
 			continue
 		}
-		plain, err := Build(Input{Schema: schemaOf(t, fmt.Sprintf(tt.tmpl, ""))})
+		plain, err := Build(context.Background(), Input{Schema: schemaOf(t, fmt.Sprintf(tt.tmpl, ""))})
 		if err != nil {
 			t.Errorf("%s: plain: %v", tt.name, err)
 			continue
@@ -135,7 +136,7 @@ func TestClosedObjectContract(t *testing.T) {
 		}
 	}
 	// true keeps them (row F1's other half).
-	m, err := Build(Input{Schema: schemaOf(t, `{"D":{"type":"object","properties":{"a":{"type":"string"}},"additionalProperties":true}}`)})
+	m, err := Build(context.Background(), Input{Schema: schemaOf(t, `{"D":{"type":"object","properties":{"a":{"type":"string"}},"additionalProperties":true}}`)})
 	if err != nil || !m.Type("D").KeepExtra {
 		t.Errorf("additionalProperties true: err %v, want KeepExtra", err)
 	}
@@ -151,12 +152,12 @@ func TestNotFalseRefused(t *testing.T) {
 		{"on a definition", `{"D":{"type":"object","properties":{"a":{"type":"string"}},"not":false}}`, "/$defs/D/not:"},
 		{"on a catch-all", `{"U":{"anyOf":[` + catchKnown + `,` + fmt.Sprintf(other, "false") + `]}}`, "/$defs/U/anyOf/1/not:"},
 	} {
-		_, err := Build(Input{Schema: schemaOf(t, tt.defs)})
+		_, err := Build(context.Background(), Input{Schema: schemaOf(t, tt.defs)})
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: Build = %v, want a refusal naming %s", tt.name, err, tt.want)
 		}
 	}
-	m, err := Build(Input{Schema: schemaOf(t, `{"U":{"anyOf":[`+catchKnown+`,`+fmt.Sprintf(other, fmt.Sprintf(catchNot, ""))+`]}}`)})
+	m, err := Build(context.Background(), Input{Schema: schemaOf(t, `{"U":{"anyOf":[`+catchKnown+`,`+fmt.Sprintf(other, fmt.Sprintf(catchNot, ""))+`]}}`)})
 	if err != nil {
 		t.Fatalf("a not of discriminator values: %v", err)
 	}
@@ -176,12 +177,12 @@ func TestUnevaluatedFalseRefused(t *testing.T) {
 		{"outside one", `{"D":{"type":"object","properties":{"a":{"type":"string"}},"unevaluatedProperties":false}}`, "/$defs/D/unevaluatedProperties:"},
 		{"on a property", `{"S":{"type":"object","properties":{"o":{"type":"object","unevaluatedProperties":false}}}}`, "/$defs/S/properties/o/unevaluatedProperties:"},
 	} {
-		_, err := Build(Input{Schema: schemaOf(t, tt.defs)})
+		_, err := Build(context.Background(), Input{Schema: schemaOf(t, tt.defs)})
 		if err == nil || !strings.Contains(err.Error(), tt.want) || !strings.Contains(err.Error(), "unevaluatedProperties: false") {
 			t.Errorf("%s: Build = %v, want unevaluatedProperties false refused at %s", tt.name, err, tt.want)
 		}
 	}
-	if _, err := Build(Input{Schema: schemaOf(t, `{"U":{"anyOf":[`+catchKnown+`,`+fmt.Sprintf(catch, "true")+`]}}`)}); err != nil {
+	if _, err := Build(context.Background(), Input{Schema: schemaOf(t, `{"U":{"anyOf":[`+catchKnown+`,`+fmt.Sprintf(catch, "true")+`]}}`)}); err != nil {
 		t.Errorf("the true catch-all: %v", err)
 	}
 }
@@ -198,12 +199,12 @@ func TestClosedEmptyObjectNotMap(t *testing.T) {
 		{"items", `{"S":{"type":"object","properties":{"v":{"type":"array","items":` + closed + `}}}}`, "/$defs/S/properties/v/items:"},
 		{"map value", `{"S":{"type":"object","properties":{"v":{"type":"object","additionalProperties":` + closed + `}}}}`, "/$defs/S/properties/v/additionalProperties:"},
 	} {
-		_, err := Build(Input{Schema: schemaOf(t, tt.defs)})
+		_, err := Build(context.Background(), Input{Schema: schemaOf(t, tt.defs)})
 		if err == nil || !strings.Contains(err.Error(), tt.where) || !strings.Contains(err.Error(), "additionalProperties: false") {
 			t.Errorf("%s: Build = %v, want the closed empty object refused at %s", tt.name, err, tt.where)
 		}
 	}
-	m, err := Build(Input{Schema: schemaOf(t, `{"E":`+closed+`}`)})
+	m, err := Build(context.Background(), Input{Schema: schemaOf(t, `{"E":`+closed+`}`)})
 	if err != nil {
 		t.Fatalf("definition: %v", err)
 	}
@@ -220,7 +221,7 @@ func TestRefusalOrderDeterministic(t *testing.T) {
 	defs := `{"Z":{"type":"object","properties":{"v":false}},"A":{"type":"object","properties":{"b":false,"a":false}},"M":{"type":"object","properties":{"v":false}}}`
 	var first string
 	for i := range 20 {
-		_, err := Build(Input{Schema: schemaOf(t, defs)})
+		_, err := Build(context.Background(), Input{Schema: schemaOf(t, defs)})
 		if err == nil {
 			t.Fatal("Build accepted two violations")
 		}
@@ -247,7 +248,7 @@ const nullUnion = `{"Opt":{"anyOf":[{"title":"None","const":null%s},{"title":"Te
 func TestNullConstMember(t *testing.T) {
 	t.Parallel()
 	for _, typed := range []string{"", `,"type":"null"`} {
-		m, err := Build(Input{Schema: schemaOf(t, fmt.Sprintf(nullUnion, typed))})
+		m, err := Build(context.Background(), Input{Schema: schemaOf(t, fmt.Sprintf(nullUnion, typed))})
 		if err != nil {
 			t.Fatalf("typed %q: %v", typed, err)
 		}
@@ -286,13 +287,13 @@ func TestNullConstMember(t *testing.T) {
 		{"with an enum", `{"Opt":{"anyOf":[{"title":"None","const":null,"enum":["a"]},{"title":"Text","type":"integer"}]}}`, "/$defs/Opt/anyOf/0:"},
 		{"with a type other than null", `{"Opt":{"anyOf":[{"title":"None","const":null,"type":"string"},{"title":"Text","type":"integer"}]}}`, "/$defs/Opt/anyOf/0:"},
 	} {
-		_, err := Build(Input{Schema: schemaOf(t, tt.defs)})
+		_, err := Build(context.Background(), Input{Schema: schemaOf(t, tt.defs)})
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: Build = %v, want %q", tt.name, err, tt.want)
 		}
 	}
 	// An absent const is no constraint, and a non-null const is its own variant kind.
-	if _, err := Build(Input{Schema: schemaOf(t, `{"Opt":{"anyOf":[{"title":"Text","type":"string"},{"title":"Pair","type":"object","properties":{"a":{"type":"string"}},"required":["a"]}]}}`)}); err != nil {
+	if _, err := Build(context.Background(), Input{Schema: schemaOf(t, `{"Opt":{"anyOf":[{"title":"Text","type":"string"},{"title":"Pair","type":"object","properties":{"a":{"type":"string"}},"required":["a"]}]}}`)}); err != nil {
 		t.Errorf("no const: %v", err)
 	}
 }
@@ -303,7 +304,7 @@ func TestNullConstMember(t *testing.T) {
 // non-null const are refused (row F6).
 func TestNullDefaultPlacement(t *testing.T) {
 	t.Parallel()
-	m, err := Build(Input{Schema: schemaOf(t, `{"Opts":{"type":"object","properties":{`+
+	m, err := Build(context.Background(), Input{Schema: schemaOf(t, `{"Opts":{"type":"object","properties":{`+
 		`"note":{"type":["string","null"],"default":null},"ref":{"anyOf":[{"$ref":"#/$defs/Leaf"},{"type":"null"}],"default":null}}},`+
 		`"Leaf":{"type":"object","properties":{"x":{"type":"string"}}}}`)})
 	if err != nil {
@@ -331,7 +332,7 @@ func TestNullDefaultPlacement(t *testing.T) {
 		{"in an inline variant", `{"U":{"anyOf":[{"title":"A","type":"object","properties":{"k":{"const":"a","type":"string"},"s":{"type":["string","null"],"default":null}},"required":["k"]},` +
 			`{"title":"B","type":"object","properties":{"k":{"const":"b","type":"string"}},"required":["k"]}]}}`, "/$defs/U/anyOf/0/properties/s:"},
 	} {
-		_, err := Build(Input{Schema: schemaOf(t, tt.defs)})
+		_, err := Build(context.Background(), Input{Schema: schemaOf(t, tt.defs)})
 		if err == nil || !strings.Contains(err.Error(), tt.want) || !strings.Contains(err.Error(), "default") {
 			t.Errorf("%s: Build = %v, want a default refusal at %s", tt.name, err, tt.want)
 		}
@@ -341,7 +342,7 @@ func TestNullDefaultPlacement(t *testing.T) {
 		`{"O":{"type":"object","properties":{"s":{"type":["string","null"]}}}}`,
 		`{"O":{"type":"object","properties":{"s":{"type":"string","default":"x"}}}}`,
 	} {
-		if _, err := Build(Input{Schema: schemaOf(t, defs)}); err != nil {
+		if _, err := Build(context.Background(), Input{Schema: schemaOf(t, defs)}); err != nil {
 			t.Errorf("%s: %v", defs, err)
 		}
 	}
@@ -366,7 +367,7 @@ func TestNullPlacementsRefused(t *testing.T) {
 		{"null const with enum", `{"U":{"anyOf":[{"title":"N","const":null,"enum":["a"]},{"type":"integer","title":"I"}]}}`, "/$defs/U/anyOf/0:"},
 	}
 	for _, tt := range cases {
-		_, err := Build(Input{Schema: schemaOf(t, tt.defs)})
+		_, err := Build(context.Background(), Input{Schema: schemaOf(t, tt.defs)})
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s, loaded: Build = %v, want a refusal at %s", tt.name, err, tt.want)
 		}
@@ -380,14 +381,14 @@ func TestNullPlacementsRefused(t *testing.T) {
 		}
 		// Direct Build of a fragment, and of a deep copy of it.
 		frag := fragmentOf(t, raw)
-		if _, err := Build(Input{Schema: frag}); err == nil || !strings.Contains(err.Error(), tt.want) {
+		if _, err := Build(context.Background(), Input{Schema: frag}); err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s, direct: Build = %v, want a refusal at %s", tt.name, err, tt.want)
 		}
 		cp := &load.Schema{Defs: map[string]*load.Definition{}}
 		for name, d := range frag.Defs {
 			cp.Defs[name] = load.DeepCopyDefinition(d)
 		}
-		if _, err := Build(Input{Schema: cp}); err == nil || !strings.Contains(err.Error(), tt.want) {
+		if _, err := Build(context.Background(), Input{Schema: cp}); err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s, copied: Build = %v, want a refusal at %s (a copy lost the keyword's presence)", tt.name, err, tt.want)
 		}
 	}
@@ -396,7 +397,7 @@ func TestNullPlacementsRefused(t *testing.T) {
 		`{"S":{"type":"object","properties":{"v":{"type":"string","const":"x"}}}}`,
 		`{"S":{"type":"object","properties":{"v":{"type":"string","default":"x"}}}}`,
 	} {
-		if _, err := Build(Input{Schema: schemaOf(t, defs)}); err != nil {
+		if _, err := Build(context.Background(), Input{Schema: schemaOf(t, defs)}); err != nil {
 			t.Errorf("%s: %v", defs, err)
 		}
 	}

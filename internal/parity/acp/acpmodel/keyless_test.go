@@ -1,6 +1,7 @@
 package acpmodel
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -22,7 +23,7 @@ func TestKeyLessTitlesAndFallbacks(t *testing.T) {
 	build := func(defs string, rules ...model.FallbackRule) (*Model, error) {
 		p := testProtocol()
 		p.KeyLessFallbacks = rules
-		return Build(Input{Meta: protocolMeta(), Schema: schemaOf(t, defs), Protocol: p})
+		return Build(context.Background(), Input{Meta: protocolMeta(), Schema: schemaOf(t, defs), Protocol: p})
 	}
 	ok := keyLessDefs
 	m, err := build(withDefs(ok), model.FallbackRule{Definition: "Fits", Source: src}, model.FallbackRule{Definition: "Nope", Source: src})

@@ -1,6 +1,7 @@
 package acpmodel
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -14,7 +15,7 @@ func TestMethodNameCollisionNamesInterface(t *testing.T) {
 	t.Parallel()
 	p := testProtocol()
 	p.Methods[2].GoName = "Prompt"
-	_, err := Build(Input{Meta: protocolMeta(), Schema: schemaOf(t, protocolDefs), Protocol: p})
+	_, err := Build(context.Background(), Input{Meta: protocolMeta(), Schema: schemaOf(t, protocolDefs), Protocol: p})
 	if err == nil || !strings.Contains(err.Error(), "interface Agent:") || !strings.Contains(err.Error(), "both become Prompt") {
 		t.Errorf("error %v, want interface Agent and both become Prompt", err)
 	}

@@ -1,6 +1,7 @@
 package acpemit
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -14,7 +15,7 @@ import (
 // rendered returns the files Render builds from m, by name.
 func rendered(t *testing.T, m *acpmodel.Model) map[string]string {
 	t.Helper()
-	files, err := Render(m)
+	files, err := Render(context.Background(), m)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +57,7 @@ func renamedProtocol(t *testing.T) *acpmodel.Model {
 			"discriminator":{"propertyName":"verdict"}}}}`), &schema); err != nil {
 		t.Fatal(err)
 	}
-	m, err := acpmodel.Build(acpmodel.Input{
+	m, err := acpmodel.Build(context.Background(), acpmodel.Input{
 		Meta: &acpload.Meta{AgentMethods: map[string]string{"send": "chat/send", "stop": "chat/stop", "open": "chat/open", "hello": "chat/hello"},
 			ClientMethods: map[string]string{"ask": "chat/ask"}},
 		Schema: &schema,
@@ -202,7 +203,7 @@ func TestSideConnectionsFollowTheModel(t *testing.T) {
 		"OpenResponse":{"type":"object","x-side":"agent","x-method":"chat/open"}}}`), &schema); err != nil {
 		t.Fatal(err)
 	}
-	m, err := acpmodel.Build(acpmodel.Input{Meta: &acpload.Meta{AgentMethods: map[string]string{"open": "chat/open"}}, Schema: &schema,
+	m, err := acpmodel.Build(context.Background(), acpmodel.Input{Meta: &acpload.Meta{AgentMethods: map[string]string{"open": "chat/open"}}, Schema: &schema,
 		Protocol: &acpmodel.Protocol{}})
 	if err != nil {
 		t.Fatal(err)
@@ -326,7 +327,7 @@ func TestGatesFollowTheModel(t *testing.T) {
 		"DNotification":{"type":"object","x-side":"client","x-method":"chat/d"}}}`), &schema); err != nil {
 		t.Fatal(err)
 	}
-	m, err := acpmodel.Build(acpmodel.Input{
+	m, err := acpmodel.Build(context.Background(), acpmodel.Input{
 		Meta: &acpload.Meta{AgentMethods: map[string]string{"init": "chat/init", "a": "chat/a", "b": "chat/b", "c": "chat/c"},
 			ClientMethods: map[string]string{"d": "chat/d"}},
 		Schema: &schema,
@@ -390,7 +391,7 @@ func TestProtocolMethodConstants(t *testing.T) {
 		if err := json.Unmarshal([]byte(defs), &schema); err != nil {
 			t.Fatal(err)
 		}
-		m, err := acpmodel.Build(acpmodel.Input{Meta: &acpload.Meta{Version: 1, ProtocolMethods: tt.protocol}, Schema: &schema})
+		m, err := acpmodel.Build(context.Background(), acpmodel.Input{Meta: &acpload.Meta{Version: 1, ProtocolMethods: tt.protocol}, Schema: &schema})
 		if err != nil {
 			t.Fatal(err)
 		}

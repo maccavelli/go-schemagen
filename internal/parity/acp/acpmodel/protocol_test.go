@@ -1,6 +1,7 @@
 package acpmodel
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -107,7 +108,7 @@ func interfaceNames(m *Model) []string {
 // and a nil table to change nothing.
 func TestProtocolTableApplies(t *testing.T) {
 	t.Parallel()
-	m, err := Build(Input{Meta: protocolMeta(), Schema: schemaOf(t, protocolDefs), Protocol: testProtocol()})
+	m, err := Build(context.Background(), Input{Meta: protocolMeta(), Schema: schemaOf(t, protocolDefs), Protocol: testProtocol()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +142,7 @@ func TestProtocolTableApplies(t *testing.T) {
 		t.Errorf("Block has %d generated helpers", len(h))
 	}
 
-	plain, err := Build(Input{Meta: protocolMeta(), Schema: schemaOf(t, protocolDefs)})
+	plain, err := Build(context.Background(), Input{Meta: protocolMeta(), Schema: schemaOf(t, protocolDefs)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +174,7 @@ func TestProtocolTableApplies(t *testing.T) {
 // schema that carries none of its subjects, applying nothing.
 func TestProtocolTableSkipsAbsentSubjects(t *testing.T) {
 	t.Parallel()
-	m, err := Build(Input{Meta: &acpload.Meta{}, Protocol: &ACP, Schema: schemaOf(t, `{
+	m, err := Build(context.Background(), Input{Meta: &acpload.Meta{}, Protocol: &ACP, Schema: schemaOf(t, `{
 		"U":{"oneOf":[{"type":"object","required":["type"],"properties":{"type":{"const":"a","type":"string"}}}]}}`)})
 	if err != nil {
 		t.Fatal(err)
@@ -383,7 +384,7 @@ func TestProtocolTableRefuses(t *testing.T) {
 			if tt.meta != nil {
 				tt.meta(meta)
 			}
-			_, err := Build(Input{Meta: meta, Schema: schemaOf(t, defs), Protocol: p})
+			_, err := Build(context.Background(), Input{Meta: meta, Schema: schemaOf(t, defs), Protocol: p})
 			if err == nil {
 				t.Fatal("Build accepted the table")
 			}
@@ -520,7 +521,7 @@ func TestNonEmptyArraysRules(t *testing.T) {
 	build := func(rules ...model.PatchRule) (*Model, error) {
 		p := testProtocol()
 		p.NonEmptyArrays = rules
-		return Build(Input{Meta: protocolMeta(), Schema: schemaOf(t, defs), Protocol: p})
+		return Build(context.Background(), Input{Meta: protocolMeta(), Schema: schemaOf(t, defs), Protocol: p})
 	}
 	m, err := build(model.PatchRule{Definition: "Cleared", Property: "items", Source: src}, model.PatchRule{Definition: "Cleared", Property: "need", Source: src}, model.PatchRule{Definition: "Cleared", Property: "nope", Source: src},
 		model.PatchRule{Definition: "Nope", Property: "items", Source: src})

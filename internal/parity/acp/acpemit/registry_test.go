@@ -1,6 +1,7 @@
 package acpemit
 
 import (
+	"context"
 	"encoding/json"
 	"regexp"
 	"slices"
@@ -42,7 +43,7 @@ func registryModel(t *testing.T) *acpmodel.Model {
 		"UnstableFresh":{"type":"string"}}}`), &schema); err != nil {
 		t.Fatal(err)
 	}
-	m, err := acpmodel.Build(acpmodel.Input{
+	m, err := acpmodel.Build(context.Background(), acpmodel.Input{
 		Meta: &acpload.Meta{AgentMethods: map[string]string{"init": "init", "ping": "ping"}, ClientMethods: map[string]string{"write": "write"},
 			ProtocolMethods: map[string]string{"cancel_request": "$/cancel_request"}},
 		Schema:     &schema,
@@ -152,7 +153,7 @@ func TestRegistryEdges(t *testing.T) {
 		"Z":{"type":"string","enum":["z"]}}}`), &schema); err != nil {
 		t.Fatal(err)
 	}
-	m, err := acpmodel.Build(acpmodel.Input{Meta: &acpload.Meta{}, Schema: &schema})
+	m, err := acpmodel.Build(context.Background(), acpmodel.Input{Meta: &acpload.Meta{}, Schema: &schema})
 	if err != nil {
 		t.Fatal(err)
 	}

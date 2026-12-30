@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"testing"
 
 	"github.com/maccavelli/go-schemagen/load"
@@ -12,7 +13,7 @@ import (
 func TestTypeOrigin(t *testing.T) {
 	t.Parallel()
 	prov := &load.Provenance{Origins: map[string]load.Origin{"CopiedFresh": {File: "extra.json", Key: "Fresh"}}}
-	m, err := Build(Input{Schema: schemaOf(t, `{"CopiedFresh":{"type":"string"},"Old":{"type":"string"}}`), Provenance: prov, File: "schema.json"})
+	m, err := Build(context.Background(), Input{Schema: schemaOf(t, `{"CopiedFresh":{"type":"string"},"Old":{"type":"string"}}`), Provenance: prov, File: "schema.json"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,7 +23,7 @@ func TestTypeOrigin(t *testing.T) {
 	if got, want := m.Type("Old").Origin, (load.Origin{File: "schema.json", Key: "Old"}); got != want {
 		t.Errorf("Old: origin %+v, want %+v", got, want)
 	}
-	plain, err := Build(Input{Schema: schemaOf(t, `{"Old":{"type":"string"}}`), File: "schema.json"})
+	plain, err := Build(context.Background(), Input{Schema: schemaOf(t, `{"Old":{"type":"string"}}`), File: "schema.json"})
 	if err != nil {
 		t.Fatal(err)
 	}

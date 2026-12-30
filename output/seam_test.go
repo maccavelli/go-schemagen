@@ -109,6 +109,17 @@ type fakeRoot struct {
 	listing map[string][]string
 	// closeOnOpen makes OpenFile return a file already closed, for the names it selects.
 	closeOnOpen func(name string) bool
+	// after runs once a Rename or a Remove has succeeded, with its operation and
+	// name, so a test can cancel between two publication steps (row B6).
+	after func(op, name string)
+}
+
+// done runs after for an operation that succeeded.
+func (f *fakeRoot) done(op, name string, err error) error {
+	if err == nil && f.after != nil {
+		f.after(op, name)
+	}
+	return err
 }
 
 func newFakeRoot(t *testing.T, dir string) *fakeRoot {
@@ -247,14 +258,14 @@ func (f *fakeRoot) Rename(oldname, newname string) error {
 	if err := f.note("Rename", oldname, newname); err != nil {
 		return err
 	}
-	return f.rootFS.Rename(oldname, newname)
+	return f.done("Rename", oldname+" -> "+newname, f.rootFS.Rename(oldname, newname))
 }
 
 func (f *fakeRoot) Remove(name string) error {
 	if err := f.note("Remove", name); err != nil {
 		return err
 	}
-	return f.rootFS.Remove(name)
+	return f.done("Remove", name, f.rootFS.Remove(name))
 }
 
 // snapshot returns every entry under dir, by slash path: a regular file's

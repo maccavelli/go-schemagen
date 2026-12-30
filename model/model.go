@@ -4,6 +4,7 @@
 package model
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -350,16 +351,59 @@ type Param struct {
 // produced that has a pointer cycle among its Definition values or subschemas
 // nested past 128 levels, and a chain of local $ref hops longer than
 // Input.MaxRefHops (64 by default); see docs/architecture.md, "Load bounds".
-func Build(in Input) (*Model, error) {
-	m, err := resolve(in)
+//
+// ctx must not be nil: a nil one is refused before any work (row B18). Build
+// checks it on entry, between the bounds checks and the build, before each
+// definition, between passes, and before and after each plug-in callback
+// (Built, Resolve, Finish); a cancellation returns no model and an error
+// wrapping ctx's (row B4). A pass or a callback in progress is not
+// interrupted. Concurrent calls on distinct inputs are allowed; one Input's
+// schema is not to be shared between calls in flight (row B19).
+func Build(ctx context.Context, in Input) (*Model, error) {
+	if ctx == nil {
+		return nil, errors.New("model: Build: nil context")
+	}
+	m, err := resolve(ctx, in)
 	if err != nil {
 		return nil, fmt.Errorf("model: %w", err)
 	}
 	return m, nil
 }
 
+// checkpoint is the cancellation seam of row B4 of
+// docs/decisions/0005-MADR-public-engine-fidelity-confinement-and-bounds.md:
+// when an in-package test that is not parallel sets it, it is called with the
+// name of each point where Build checks its context, just before the check.
+var checkpoint func(name string)
+
+// check is one point where Build checks ctx, named for the checkpoint seam.
+func check(ctx context.Context, name string) error {
+	if checkpoint != nil {
+		checkpoint(name)
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("stopped at %s: %w", name, err)
+	}
+	return nil
+}
+
+// callback runs a plug-in's callback between two checks of ctx: it is not
+// interrupted, and a cancellation seen after it wins over its success.
+func callback(ctx context.Context, f func() error) error {
+	if err := check(ctx, "callback"); err != nil {
+		return err
+	}
+	if err := f(); err != nil {
+		return err
+	}
+	return check(ctx, "callback")
+}
+
 // resolve builds the model; Build adds the error prefix.
-func resolve(in Input) (*Model, error) {
+func resolve(ctx context.Context, in Input) (*Model, error) {
+	if err := check(ctx, "entry"); err != nil {
+		return nil, err
+	}
 	// A schema no loader produced is bounded before anything walks it (rows
 	// B16 and B13).
 	err := checkInput(in)
@@ -367,7 +411,14 @@ func resolve(in Input) (*Model, error) {
 	if err != nil && (!ok || !hops.grouped) {
 		return nil, err
 	}
-	l, err := link(in)
+	if err := check(ctx, "pass"); err != nil {
+		return nil, err
+	}
+	l, err := link(ctx, in)
+	if cerr := ctx.Err(); cerr != nil && errors.Is(err, cerr) {
+		// A cancellation is the caller's word, and wins over a pending refusal.
+		return nil, err
+	}
 	if hops != nil {
 		// A group of definitions that refer to one another is over-counted, and
 		// may be a cycle with no indirection: that refusal is the reason, and
@@ -380,7 +431,7 @@ func resolve(in Input) (*Model, error) {
 	if err != nil {
 		return nil, err
 	}
-	return finish(l)
+	return finish(ctx, l)
 }
 
 // linked is a model whose types and unions are built, and what finish needs of
@@ -394,7 +445,7 @@ type linked struct {
 
 // link builds the types of in and their unions, up to and including the refusal
 // of cycles with no indirection.
-func link(in Input) (linked, error) {
+func link(ctx context.Context, in Input) (linked, error) {
 	schema, prov, p := in.Schema, in.Provenance, in.Plugin
 	if p == nil {
 		p = &Plugin{}
@@ -434,6 +485,9 @@ func link(in Input) (linked, error) {
 		}
 	}
 	for _, name := range names {
+		if err := check(ctx, "definition"); err != nil {
+			return linked{}, err
+		}
 		t, err := buildType(schema, n, name, schema.Defs[name], r)
 		if err != nil {
 			return linked{}, err
@@ -450,67 +504,60 @@ func link(in Input) (linked, error) {
 	// The plug-in's hooks return their errors as they are, so a plug-in
 	// names its own table in them (SM02, SM14).
 	if p.Built != nil {
-		if err := p.Built(m); err != nil {
+		if err := callback(ctx, func() error { return p.Built(m) }); err != nil {
 			return linked{}, err
 		}
 	}
-	if err := m.flattenReferencedUnions(); err != nil {
-		return linked{}, err
-	}
-	if err := m.checkUnionCycles(); err != nil {
-		return linked{}, err
-	}
+	steps := []func() error{m.flattenReferencedUnions, m.checkUnionCycles}
 	if !p.AcceptIndistinguishableVariants {
-		if err := m.checkUnionSignatures(); err != nil {
-			return linked{}, err
-		}
+		steps = append(steps, m.checkUnionSignatures)
+	}
+	if err := passes(ctx, steps); err != nil {
+		return linked{}, err
 	}
 	return linked{m: m, r: r, n: n, p: p}, nil
 }
 
+// passes runs steps in order, checking ctx before each, and returns the first
+// error.
+func passes(ctx context.Context, steps []func() error) error {
+	for _, step := range steps {
+		if err := check(ctx, "pass"); err != nil {
+			return err
+		}
+		if err := step(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // finish resolves what follows the union graph of m.
-func finish(l linked) (*Model, error) {
+func finish(ctx context.Context, l linked) (*Model, error) {
 	m, r, n, p := l.m, l.r, l.n, l.p
-	m.dropStructOmitempty()
-	if err := m.resolveAbsolutePaths(r); err != nil {
-		return nil, err
-	}
-	if err := m.resolvePatchFields(r); err != nil {
-		return nil, err
-	}
-	if err := m.resolveNullRetained(r); err != nil {
-		return nil, err
-	}
-	if err := m.resolveKeyLessFallbacks(r); err != nil {
-		return nil, err
-	}
-	if err := m.resolveEmptyClears(r); err != nil {
-		return nil, err
-	}
-	if err := m.resolveNonEmptyArrays(r); err != nil {
-		return nil, err
-	}
-	if err := m.resolveKeyOrders(r); err != nil {
-		return nil, err
-	}
-	if err := m.checkDefaults(); err != nil {
-		return nil, err
-	}
-	m.pointerScalarDefaults()
-	if err := m.renderDefaults(); err != nil {
-		return nil, err
-	}
-	m.resolveConstFields()
-	if err := m.buildValidations(); err != nil {
-		return nil, err
-	}
-	if err := m.checkFoldedKeys(); err != nil {
+	err := passes(ctx, []func() error{
+		func() error { m.dropStructOmitempty(); return nil },
+		func() error { return m.resolveAbsolutePaths(r) },
+		func() error { return m.resolvePatchFields(r) },
+		func() error { return m.resolveNullRetained(r) },
+		func() error { return m.resolveKeyLessFallbacks(r) },
+		func() error { return m.resolveEmptyClears(r) },
+		func() error { return m.resolveNonEmptyArrays(r) },
+		func() error { return m.resolveKeyOrders(r) },
+		m.checkDefaults,
+		func() error { m.pointerScalarDefaults(); return nil },
+		m.renderDefaults,
+		func() error { m.resolveConstFields(); return nil },
+		m.buildValidations,
+		m.checkFoldedKeys,
+	})
+	if err != nil {
 		return nil, err
 	}
 	// The plug-in's hooks return their errors as they are, so a plug-in
 	// names its own table in them (SM02).
 	if p.Resolve != nil {
-		if err := p.Resolve(m, n); err != nil {
+		if err := callback(ctx, func() error { return p.Resolve(m, n) }); err != nil {
 			return nil, err
 		}
 	}
@@ -519,12 +566,15 @@ func finish(l linked) (*Model, error) {
 		func() error { m.applyDocNotes(r); return nil },
 		func() error { return m.applyDeprecations(r) },
 	} {
+		if err := check(ctx, "pass"); err != nil {
+			return nil, err
+		}
 		if err := step(); err != nil {
 			return nil, fmt.Errorf(TablePrefix+"%w", err)
 		}
 	}
 	if p.Finish != nil {
-		if err := p.Finish(m, n); err != nil {
+		if err := callback(ctx, func() error { return p.Finish(m, n) }); err != nil {
 			return nil, err
 		}
 	}

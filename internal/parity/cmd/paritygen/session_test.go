@@ -39,7 +39,7 @@ func TestSharedSession(t *testing.T) {
 
 	t.Run("a budget one byte short fails on the manifest", func(t *testing.T) {
 		t.Parallel()
-		err := runLimited(args(src), &acpmodel.ACP, load.Limits{RunBytes: sum - 1})
+		err := runLimited(context.Background(), args(src), &acpmodel.ACP, load.Limits{RunBytes: sum - 1})
 		var le *load.LimitError
 		if !errors.As(err, &le) || le.Limit != "RunBytes" || le.Source != acpload.ManifestFile {
 			t.Errorf("run = %v, want the run budget refusing %s", err, acpload.ManifestFile)
@@ -77,7 +77,7 @@ func TestSharedSession(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			err := runLimited(args(dir), &acpmodel.ACP, load.Limits{FileBytes: fileCap})
+			err := runLimited(context.Background(), args(dir), &acpmodel.ACP, load.Limits{FileBytes: fileCap})
 			var le *load.LimitError
 			if !errors.As(err, &le) || le.Limit != "FileBytes" || le.Source != name {
 				t.Errorf("run = %v, want the file cap refusing %s", err, name)
@@ -86,7 +86,7 @@ func TestSharedSession(t *testing.T) {
 	}
 	t.Run("MaxRefHops bounds the run's model", func(t *testing.T) {
 		t.Parallel()
-		err := runLimited(args(chainedSchemaDir(t, src, 6)), &acpmodel.ACP, load.Limits{MaxRefHops: 5})
+		err := runLimited(context.Background(), args(chainedSchemaDir(t, src, 6)), &acpmodel.ACP, load.Limits{MaxRefHops: 5})
 		if err == nil || !strings.Contains(err.Error(), "6 local $ref hops") || !strings.Contains(err.Error(), "cap of 5") || strings.Contains(err.Error(), "unstable:") {
 			t.Errorf("a 6-hop chain under MaxRefHops 5: %v, want it refused", err)
 		}
@@ -117,7 +117,7 @@ func TestSharedSession(t *testing.T) {
 	})
 	t.Run("an invalid limit fails before any read", func(t *testing.T) {
 		t.Parallel()
-		err := runLimited(args(t.TempDir()), &acpmodel.ACP, load.Limits{MaxDepth: load.DefaultMaxDepth + 1})
+		err := runLimited(context.Background(), args(t.TempDir()), &acpmodel.ACP, load.Limits{MaxDepth: load.DefaultMaxDepth + 1})
 		if err == nil || !strings.Contains(err.Error(), "MaxDepth") {
 			t.Errorf("run = %v, want the limit refused", err)
 		}

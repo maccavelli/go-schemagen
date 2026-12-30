@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -62,7 +63,7 @@ func TestRefusalPointers(t *testing.T) {
 	for _, tt := range cases {
 		for _, file := range []string{"", "api/schema.json"} {
 			in := Input{Schema: schemaOf(t, tt.defs), File: file}
-			_, err := Build(in)
+			_, err := Build(context.Background(), in)
 			want := file + "#" + tt.ptr + ": "
 			if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), tt.text) {
 				t.Errorf("%s, file %q: Build = %v, want %q and %q", tt.name, file, err, want, tt.text)
@@ -79,7 +80,7 @@ func TestRefusalPointers(t *testing.T) {
 func TestRefusalPointerDirectFragment(t *testing.T) {
 	t.Parallel()
 	frag := fragmentOf(t, map[string]string{"S": `{"type":"object","properties":{"v":false}}`})
-	_, err := Build(Input{Schema: frag, File: "frag.json"})
+	_, err := Build(context.Background(), Input{Schema: frag, File: "frag.json"})
 	if want := "frag.json#/$defs/S/properties/v: "; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("fragment: Build = %v, want %q", err, want)
 	}
@@ -126,7 +127,7 @@ func TestOnlyConstReadsEveryField(t *testing.T) {
 			return nil
 		},
 	}
-	s, err := load.ParseSchema([]byte(`{"$defs":{"S":{"type":"object","properties":{"k":{"const":"a","x-default-on-error":true}}}}}`), dropping)
+	s, err := load.ParseSchema(context.Background(), []byte(`{"$defs":{"S":{"type":"object","properties":{"k":{"const":"a","x-default-on-error":true}}}}}`), dropping)
 	if err != nil {
 		t.Fatal(err)
 	}

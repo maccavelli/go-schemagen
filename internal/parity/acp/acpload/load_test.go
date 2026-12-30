@@ -1,6 +1,7 @@
 package acpload
 
 import (
+	"context"
 	"maps"
 	"os"
 	"path/filepath"
@@ -33,7 +34,7 @@ func TestMetaProxyMethods(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "meta.json"), []byte(withProxy), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ReadMeta(dir); err == nil || !strings.Contains(err.Error(), want) {
+	if _, err := ReadMeta(context.Background(), dir); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("ReadMeta = %v, want an error containing %q", err, want)
 	}
 	unstable := &Meta{Version: 1}
@@ -60,19 +61,19 @@ func metaParse(b []byte) error { _, err := parseMeta(b); return err }
 func TestMergeProvenanceMatchesInputs(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join("..", "testdata", "sdk", "schema")
-	sm, err := ReadMeta(dir)
+	sm, err := ReadMeta(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ss, err := ReadSchema(dir)
+	ss, err := ReadSchema(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	um, _, err := ReadMetaUnstable(dir)
+	um, _, err := ReadMetaUnstable(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	us, _, err := ReadSchemaUnstable(dir)
+	us, _, err := ReadSchemaUnstable(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +151,7 @@ func TestDuplicateKeys(t *testing.T) {
 			t.Errorf("duplicateKey(%s) = %v, want nil", in, err)
 		}
 	}
-	if _, err := load.ParseSchema([]byte(`{"$defs":{"A":{"type":"string"},"A":{"type":"integer"}}}`), Extensions); err == nil || !strings.Contains(err.Error(), "appears twice") {
+	if _, err := load.ParseSchema(context.Background(), []byte(`{"$defs":{"A":{"type":"string"},"A":{"type":"integer"}}}`), Extensions); err == nil || !strings.Contains(err.Error(), "appears twice") {
 		t.Errorf("parseSchema = %v, want a repeated definition refused", err)
 	}
 	if _, err := parseMeta([]byte(`{"version":1,"version":2,"agentMethods":{},"clientMethods":{}}`)); err == nil || !strings.Contains(err.Error(), "appears twice") {
@@ -193,7 +194,7 @@ func TestKeywordsMatchExactly(t *testing.T) {
 // (0049-MADR-remediate-the-2026-11-01-debugging-pass.md, G32).
 func TestParseSchemaRefusesNullDefinition(t *testing.T) {
 	t.Parallel()
-	_, err := load.ParseSchema([]byte(`{"$defs":{"A":{"type":"string"},"Z":null}}`), Extensions)
+	_, err := load.ParseSchema(context.Background(), []byte(`{"$defs":{"A":{"type":"string"},"Z":null}}`), Extensions)
 	if err == nil || !strings.Contains(err.Error(), `definition "Z" is null, not a schema`) {
 		t.Errorf("parseSchema = %v, want it to refuse the null definition Z", err)
 	}

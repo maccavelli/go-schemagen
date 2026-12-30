@@ -143,6 +143,39 @@ are tried first and theirs is the one returned; without one, the chain refusal s
 In the ACP plug-in, `acpload.Inputs` is the run's input object: each JSON file of the schema directory is read once
 through one `Loader` and kept, and every reader decodes a fresh `Meta`, `Schema` or `Manifest` from those bytes.
 
+## Cancellation
+
+Every public operation takes a `context.Context` first (rows B4 to B6, B14, B18 and B19 of the 0005 MADR, built by
+phase EH4): `load.ParseSchema`, `Loader.Acquire` and `Loader.DecodeSchema`, `model.Build`, `emit.Render` and
+`emit.RenderFile`, `output.Check` and `output.Write`. A nil context is refused with an error naming the operation,
+before any work; it never panics. An operation checks its context at fixed points and, once it sees it done, stops
+there and returns an error that wraps the context's (`errors.Is` with `context.Canceled` or
+`context.DeadlineExceeded`) and no partial result.
+
+| Operation | Where it checks |
+| :--- | :--- |
+| `ParseSchema`, `Acquire`, `DecodeSchema` | on entry, before each read of the input, at each token of the walk, before the decode; a cancellation fails the `Loader` for good |
+| `Build` | on entry, after the bounds checks, before each definition, between passes, before and after each plug-in callback |
+| `Render`, `RenderFile` | on entry, before each file, before and after each file build |
+| `Check` | on entry, before the host check and each package it type-checks, before each compile for another platform; the go command runs under the context |
+| `Write` | on entry, before anything is read; before each file is staged, each rename and each stale removal |
+
+Nothing in progress is preempted or abandoned: a read, a decode, a pass, a plug-in callback, the type checker, the
+printer and formatter, and a file system call each finish, and the check after them stops the work. `Check` runs the
+go command with `exec.CommandContext`, which kills it when the context is done; it then waits for that process and
+drains its output for at most two seconds (`Cmd.WaitDelay`), so a child of the go command that holds the output open
+cannot keep `Check` waiting, removes its scratch directory, and returns the context's error beside what the command
+said. The go command's own children are not waited for.
+
+`Write` stops where it is (row B6). Before the first rename it removes its temporary files and replaces and deletes
+nothing; directories it made may remain, empty. After a rename or a stale removal, that one stands, no further one is
+made, the temporary files left are removed, and the error names the files replaced, those pending and the stale files
+not yet removed, beside the list of the files it did remove. Once the last step is done, the publication stands
+whatever the context says. Nothing is rolled back: an atomic multi-file publish is the 0001 PLAN's P3.
+
+Calls on distinct inputs may run at once (row B19); a `Loader` and a `*model.Model` are used by one goroutine at a
+time. Only the ACP command's `main` makes a root context; the engine and the plug-in take the caller's.
+
 ## Tree
 
 ```text

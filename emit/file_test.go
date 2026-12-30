@@ -1,6 +1,7 @@
 package emit
 
 import (
+	"context"
 	"go/ast"
 	"go/token"
 	"strings"
@@ -9,7 +10,7 @@ import (
 
 func mustRender(t *testing.T, f *GoFile) string {
 	t.Helper()
-	out, err := RenderFile(f, testLayout)
+	out, err := RenderFile(context.Background(), f, testLayout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +284,7 @@ func TestRenderErrors(t *testing.T) {
 			t.Parallel()
 			f := NewFile()
 			tt.build(f)
-			_, err := RenderFile(f, testLayout)
+			_, err := RenderFile(context.Background(), f, testLayout)
 			if err == nil {
 				t.Fatal("render succeeded")
 			}

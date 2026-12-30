@@ -1,6 +1,7 @@
 package acpmodel
 
 import (
+	"context"
 	"maps"
 	"slices"
 	"strings"
@@ -37,7 +38,7 @@ func TestCapabilityRulesApply(t *testing.T) {
 	}
 	p := testProtocol()
 	p.CapabilityRules = rules
-	m, err := Build(Input{Meta: protocolMeta(), Schema: schemaOf(t, protocolDefs), Protocol: p})
+	m, err := Build(context.Background(), Input{Meta: protocolMeta(), Schema: schemaOf(t, protocolDefs), Protocol: p})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +60,7 @@ func TestCapabilityRulesApply(t *testing.T) {
 	p = testProtocol()
 	p.Methods = p.Methods[:5]
 	p.CapabilityRules = rules
-	plain, err := Build(Input{Meta: protocolMeta(), Schema: schemaOf(t, protocolDefs), Protocol: p})
+	plain, err := Build(context.Background(), Input{Meta: protocolMeta(), Schema: schemaOf(t, protocolDefs), Protocol: p})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +80,7 @@ func TestCapabilityRulesApply(t *testing.T) {
 		Origins: map[string]load.Origin{"UnstableVerdict": {File: acpload.UnstableSchemaFile, Key: "Verdict"}}}
 	p = testProtocol()
 	p.CapabilityRules = rules[:1]
-	withCopy, err := Build(Input{Meta: protocolMeta(), Schema: schemaOf(t, copied), Provenance: prov, Protocol: p})
+	withCopy, err := Build(context.Background(), Input{Meta: protocolMeta(), Schema: schemaOf(t, copied), Provenance: prov, Protocol: p})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +102,7 @@ func TestCapabilityRulesApply(t *testing.T) {
 		`"SessionNotification":{"type":"object","x-side":"client","x-method":"s/update","properties":{"choice":{"$ref":"#/$defs/Choice"}}}`, 1)
 	p = testProtocol()
 	p.CapabilityRules = []CapabilityRule{{Side: "agent", Definition: "Choice", Capability: "session.list", Source: "s", Kind: GateUndeclaredVariant}}
-	undeclared, err := Build(Input{Meta: protocolMeta(), Schema: schemaOf(t, withOther), Protocol: p})
+	undeclared, err := Build(context.Background(), Input{Meta: protocolMeta(), Schema: schemaOf(t, withOther), Protocol: p})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +124,7 @@ func TestCapabilityRulesApplyRawUnknown(t *testing.T) {
 		{Side: "agent", Definition: "Verdict", Capability: "session", Source: "s", Kind: GateUndeclaredVariant},
 		{Side: "agent", Definition: "AskResponse", Property: "verdict", Capability: "session", Source: "s", Kind: GateUndeclaredVariant},
 	}
-	raw, err := Build(Input{Meta: protocolMeta(), Schema: schemaOf(t, protocolDefs), Protocol: p})
+	raw, err := Build(context.Background(), Input{Meta: protocolMeta(), Schema: schemaOf(t, protocolDefs), Protocol: p})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +216,7 @@ func TestCapabilityRulesRefuse(t *testing.T) {
 			t.Parallel()
 			p := testProtocol()
 			p.CapabilityRules = tt.rules
-			_, err := Build(Input{Meta: protocolMeta(), Schema: schemaOf(t, protocolDefs), Protocol: p})
+			_, err := Build(context.Background(), Input{Meta: protocolMeta(), Schema: schemaOf(t, protocolDefs), Protocol: p})
 			if err == nil || !strings.Contains(err.Error(), "protocol table: ") || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("Build = %v, want an error containing %q", err, tt.want)
 			}
@@ -307,7 +308,7 @@ func TestGatesDescendIntoArrayVariant(t *testing.T) {
 		`"SessionNotification":{"type":"object","x-side":"client","x-method":"s/update","properties":{"verdicts":{"$ref":"#/$defs/Verdicts"}}}`, 1)
 	p := testProtocol()
 	p.CapabilityRules = []CapabilityRule{{Side: "agent", Definition: "Verdict", Variant: "chosen", Capability: "session.list", Source: "s", Kind: GateVariant}}
-	m, err := Build(Input{Meta: protocolMeta(), Schema: schemaOf(t, defs), Protocol: p})
+	m, err := Build(context.Background(), Input{Meta: protocolMeta(), Schema: schemaOf(t, defs), Protocol: p})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,7 +347,7 @@ func TestCapabilityRuleOnCopiedProperty(t *testing.T) {
 	} {
 		p := testProtocol()
 		p.CapabilityRules = []CapabilityRule{{Side: "agent", Definition: tt.definition, Property: "dirs", Capability: "loadSession", Source: "s", Kind: GateNonEmpty}}
-		_, err := Build(Input{Meta: protocolMeta(), Schema: schemaOf(t, tt.defs), Protocol: p})
+		_, err := Build(context.Background(), Input{Meta: protocolMeta(), Schema: schemaOf(t, tt.defs), Protocol: p})
 		for _, w := range tt.want {
 			if err == nil || !strings.Contains(err.Error(), w) {
 				t.Errorf("%s: Build = %v, want %q", tt.name, err, w)

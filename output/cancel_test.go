@@ -1,0 +1,446 @@
+package output
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/maccavelli/go-schemagen/emit"
+)
+
+// The cancellation and nil-context tests of rows B4, B5, B6 and B18 of
+// docs/decisions/0005-MADR-public-engine-fidelity-confinement-and-bounds.md,
+// and the cleanup after a failed MkdirAll (its PLAN, EH4 step 9). They set the
+// package's seams, so none of them is parallel.
+
+// hookCheckpoints sets the checkpoint seam to record each name in order and to
+// run at, when it is not nil, with the name and how many times it has been
+// seen; the seam is restored when the test ends.
+func hookCheckpoints(t *testing.T, at func(name string, n int)) *[]string {
+	t.Helper()
+	var seen []string
+	prev := checkpoint
+	checkpoint = func(name string) {
+		seen = append(seen, name)
+		if at != nil {
+			at(name, countOf(seen, name))
+		}
+	}
+	t.Cleanup(func() { checkpoint = prev })
+	return &seen
+}
+
+func countOf(seen []string, name string) int {
+	n := 0
+	for _, s := range seen {
+		if s == name {
+			n++
+		}
+	}
+	return n
+}
+
+// cancelAt returns a context and a seam action that cancels it at the nth
+// checkpoint called name.
+func cancelAt(name string, nth int) (context.Context, func(string, int)) {
+	ctx, cancel := context.WithCancel(context.Background())
+	return ctx, func(got string, n int) {
+		if got == name && n == nth {
+			cancel()
+		}
+	}
+}
+
+func canceledCtx() context.Context {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	return ctx
+}
+
+func pastCtx(t *testing.T) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithDeadline(context.Background(), time.Unix(0, 0))
+	t.Cleanup(cancel)
+	return ctx
+}
+
+// requireStopsAt requires seen to end at the nth checkpoint called name.
+func requireStopsAt(t *testing.T, seen []string, name string, nth int) {
+	t.Helper()
+	at := -1
+	for i, n := 0, 0; i < len(seen); i++ {
+		if seen[i] == name {
+			if n++; n == nth {
+				at = i
+				break
+			}
+		}
+	}
+	if at < 0 {
+		t.Fatalf("checkpoint %s number %d was never reached; seen %q", name, nth, seen)
+	}
+	if rest := seen[at+1:]; len(rest) > 0 {
+		t.Errorf("work went on after the cancellation at %s %d: later checkpoints %q", name, nth, rest)
+	}
+}
+
+// crossFixture is a package whose only_linux.go makes Check cross-compile on
+// every host, so the toolchain is on the path a case cancels.
+func crossFixture(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{"hand.go": stub, "only_linux.go": onlyLinux})
+	return dir
+}
+
+// TestCheckCancel requires Check to stop on a context canceled at entry, before
+// the host check and before the compiler phase, returning an error that wraps
+// the context's, with the toolchain never launched (row B4).
+func TestCheckCancel(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		ctx  func(*testing.T) context.Context
+		want error
+	}{
+		{"entry canceled", func(*testing.T) context.Context { return canceledCtx() }, context.Canceled},
+		{"entry past deadline", pastCtx, context.DeadlineExceeded},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := crossFixture(t)
+			before := snapshot(t, dir)
+			seen := hookCheckpoints(t, nil)
+			rec := newRecordingGo(t)
+			err := checkWith(tt.ctx(t), rec.bin, dir, "widgets", uses, testLayout)
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("Check error = %v, want %v", err, tt.want)
+			}
+			if !slices.Equal(*seen, []string{"entry"}) {
+				t.Errorf("checkpoints %q, want only entry", *seen)
+			}
+			if calls := rec.calls(t); len(calls) != 0 {
+				t.Errorf("the toolchain was launched after a canceled entry: %q", calls)
+			}
+			requireSame(t, before, snapshot(t, dir))
+		})
+	}
+	for _, phase := range []string{"host", "compile"} {
+		t.Run("before the "+phase+" phase", func(t *testing.T) {
+			dir := crossFixture(t)
+			ctx, at := cancelAt(phase, 1)
+			seen := hookCheckpoints(t, at)
+			rec := newRecordingGo(t)
+			err := checkWith(ctx, rec.bin, dir, "widgets", uses, testLayout)
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("Check error = %v, want context.Canceled", err)
+			}
+			if calls := rec.calls(t); len(calls) != 0 {
+				t.Errorf("the toolchain was launched after the cancellation: %q", calls)
+			}
+			requireStopsAt(t, *seen, phase, 1)
+		})
+	}
+	t.Run("control: nothing canceled launches the toolchain", func(t *testing.T) {
+		dir := crossFixture(t)
+		seen := hookCheckpoints(t, nil)
+		rec := newRecordingGo(t)
+		if err := checkWith(context.Background(), rec.bin, dir, "widgets", uses, testLayout); err != nil {
+			t.Fatal(err)
+		}
+		if len(rec.calls(t)) == 0 {
+			t.Fatal("the stub go was never called: the compile phase is not on this path")
+		}
+		for _, name := range []string{"entry", "host", "package", "compile"} {
+			if countOf(*seen, name) == 0 {
+				t.Errorf("checkpoint %s never reached; seen %q", name, *seen)
+			}
+		}
+	})
+}
+
+// TestCheckCancelReapsGo pins how the go command is bound to Check's context
+// (row B5). Its configuration case decides plant EH4-06 at once, with no timer.
+// The behavioral case of the PLAN (a helper holding the output pipe) waits on
+// the owner's ruling on its wall-clock verdict (EH4, pass 1) and is not built.
+func TestCheckCancelReapsGo(t *testing.T) {
+	t.Run("wait-delay-configured", func(t *testing.T) {
+		prev := waitDelay
+		waitDelay = 1234 * time.Millisecond
+		t.Cleanup(func() { waitDelay = prev })
+		cmd := newCrossCompileCommand(t.Context(), "go", "overlay.json", "bin"+string(filepath.Separator), []string{".", "./inner"})
+		if cmd.WaitDelay != waitDelay {
+			t.Fatalf("cmd.WaitDelay is %v, want %v", cmd.WaitDelay, waitDelay)
+		}
+		if cmd.Cancel == nil {
+			t.Fatal("cmd.Cancel is nil: the command is not bound to the context, so a cancellation leaves it running")
+		}
+		want := []string{"test", "-c", "-o", "bin" + string(filepath.Separator), "-overlay", "overlay.json", ".", "./inner"}
+		if !slices.Equal(cmd.Args[1:], want) {
+			t.Errorf("command arguments %q, want %q", cmd.Args[1:], want)
+		}
+	})
+}
+
+// cancelWriteFixture is an output directory with the five files at v1 and two
+// stale generated files, and the v2 files Write is asked to write.
+func cancelWriteFixture(t *testing.T) (string, []emit.File, []emit.File) {
+	t.Helper()
+	dir := t.TempDir()
+	old := generated("v1")
+	writeAll(t, dir, old)
+	for _, name := range []string{"old_gen.go", "zold_gen.go"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(header+"package widgets\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir, old, generated("v2")
+}
+
+// exists reports whether name is in dir.
+func exists(t *testing.T, dir, name string) bool {
+	t.Helper()
+	_, err := os.Lstat(filepath.Join(dir, name))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	return err == nil
+}
+
+// TestWriteCancel requires Write to stop on a context canceled at entry, before
+// any file system operation, and before or between stages, replacing and
+// deleting nothing and leaving no temporary file (rows B4 and B6).
+func TestWriteCancel(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		ctx  func(*testing.T) context.Context
+		want error
+	}{
+		{"entry canceled", func(*testing.T) context.Context { return canceledCtx() }, context.Canceled},
+		{"entry past deadline", pastCtx, context.DeadlineExceeded},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir, _, files := cancelWriteFixture(t)
+			before := snapshot(t, dir)
+			seen := hookCheckpoints(t, nil)
+			removed, err := Write(tt.ctx(t), dir, files, testLayout)
+			if !errors.Is(err, tt.want) || removed != nil {
+				t.Fatalf("Write = %q, %v; want nothing removed and %v", removed, err, tt.want)
+			}
+			if !slices.Equal(*seen, []string{"entry"}) {
+				t.Errorf("checkpoints %q, want only entry, before any file system operation", *seen)
+			}
+			requireSame(t, before, snapshot(t, dir))
+		})
+	}
+	for _, nth := range []int{1, 3} {
+		t.Run(fmt.Sprintf("before stage %d", nth), func(t *testing.T) {
+			dir, _, files := cancelWriteFixture(t)
+			before := snapshot(t, dir)
+			ctx, at := cancelAt("stage", nth)
+			seen := hookCheckpoints(t, at)
+			rooted := newFakeRoot(t, dir)
+			removed, err := writeRoot(ctx, rooted, files, testLayout)
+			if !errors.Is(err, context.Canceled) || removed != nil {
+				t.Fatalf("writeRoot = %q, %v; want nothing removed and context.Canceled", removed, err)
+			}
+			if got := len(rooted.ops("OpenFile")); got != nth-1 {
+				t.Errorf("%d files were staged, want %d", got, nth-1)
+			}
+			if got := len(rooted.ops("Remove")); got != nth-1 {
+				t.Errorf("%d temporary files were removed, want the %d staged: %q", got, nth-1, rooted.ops("Remove"))
+			}
+			if got := rooted.ops("Rename"); len(got) != 0 {
+				t.Errorf("files were replaced after the cancellation: %q", got)
+			}
+			requireStopsAt(t, *seen, "stage", nth)
+			requireSame(t, before, snapshot(t, dir))
+		})
+	}
+}
+
+// requireNames requires err's text to hold each of wants.
+func requireNames(t *testing.T, err error, wants ...string) {
+	t.Helper()
+	for _, w := range wants {
+		if !strings.Contains(err.Error(), w) {
+			t.Errorf("error %q does not name %q", err, w)
+		}
+	}
+}
+
+// requireStale requires the two stale files of cancelWriteFixture to be
+// present or gone as stated.
+func requireStale(t *testing.T, dir string, old, zold bool) {
+	t.Helper()
+	if got := exists(t, dir, "old_gen.go"); got != old {
+		t.Errorf("old_gen.go present %v, want %v", got, old)
+	}
+	if got := exists(t, dir, "zold_gen.go"); got != zold {
+		t.Errorf("zold_gen.go present %v, want %v", got, zold)
+	}
+}
+
+// cancelAfter is a fakeRoot over dir whose context is canceled once op on name
+// succeeds; an empty name matches every name.
+func cancelAfter(t *testing.T, dir, op, name string) (context.Context, *fakeRoot) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	rooted := newFakeRoot(t, dir)
+	rooted.after = func(gotOp, gotName string) {
+		if gotOp == op && (name == "" || gotName == name) {
+			cancel()
+		}
+	}
+	return ctx, rooted
+}
+
+// TestWriteCancelPublication requires a cancellation during publication to
+// stop it where it was: before the first rename nothing is replaced; after a
+// rename or a stale removal the in-flight step stands, no later one is made,
+// the temporary files are removed, and the error wraps the context's with the
+// files replaced, pending and not yet removed; once the last step is done, the
+// completed publication wins (row B6).
+func TestWriteCancelPublication(t *testing.T) {
+	t.Run("before the first rename", func(t *testing.T) {
+		dir, old, files := cancelWriteFixture(t)
+		ctx, at := cancelAt("rename", 1)
+		hookCheckpoints(t, at)
+		rooted := newFakeRoot(t, dir)
+		removed, err := writeRoot(ctx, rooted, files, testLayout)
+		if !errors.Is(err, context.Canceled) || len(removed) != 0 {
+			t.Fatalf("writeRoot = %q, %v; want nothing removed and context.Canceled", removed, err)
+		}
+		if got := rooted.ops("Rename"); len(got) != 0 {
+			t.Errorf("files were replaced after the cancellation: %q", got)
+		}
+		requireContents(t, dir, old)
+		requireNoTemporaryFiles(t, dir)
+		requireStale(t, dir, true, true)
+		requireNames(t, err, "replaced: none", "pending: constants_gen.go, types_gen.go, alpha_gen.go, beta_gen.go, helpers_gen.go",
+			"not yet removed: old_gen.go, zold_gen.go")
+	})
+	t.Run("after the first rename", func(t *testing.T) {
+		dir, old, files := cancelWriteFixture(t)
+		ctx, rooted := cancelAfter(t, dir, "Rename", "")
+		removed, err := writeRoot(ctx, rooted, files, testLayout)
+		if !errors.Is(err, context.Canceled) || len(removed) != 0 {
+			t.Fatalf("writeRoot = %q, %v; want nothing removed and context.Canceled", removed, err)
+		}
+		if got := rooted.ops("Rename"); len(got) != 1 {
+			t.Errorf("%d renames, want the 1 in flight when the cancellation came: %q", len(got), got)
+		}
+		requireContents(t, dir, files[:1])
+		requireContents(t, dir, old[1:])
+		requireNoTemporaryFiles(t, dir)
+		requireStale(t, dir, true, true)
+		requireNames(t, err, "replaced: constants_gen.go;", "pending: types_gen.go, alpha_gen.go, beta_gen.go, helpers_gen.go;",
+			"not yet removed: old_gen.go, zold_gen.go")
+	})
+	t.Run("after the first stale removal", func(t *testing.T) {
+		dir, _, files := cancelWriteFixture(t)
+		ctx, rooted := cancelAfter(t, dir, "Remove", "old_gen.go")
+		removed, err := writeRoot(ctx, rooted, files, testLayout)
+		if !errors.Is(err, context.Canceled) || !slices.Equal(removed, []string{"old_gen.go"}) {
+			t.Fatalf("writeRoot = %q, %v; want old_gen.go removed and context.Canceled", removed, err)
+		}
+		requireContents(t, dir, files)
+		requireNoTemporaryFiles(t, dir)
+		requireStale(t, dir, false, true)
+		requireNames(t, err, "pending: none;", "not yet removed: zold_gen.go")
+	})
+	t.Run("after the last step", func(t *testing.T) {
+		dir, _, files := cancelWriteFixture(t)
+		ctx, rooted := cancelAfter(t, dir, "Remove", "zold_gen.go")
+		removed, err := writeRoot(ctx, rooted, files, testLayout)
+		if err != nil || !slices.Equal(removed, []string{"old_gen.go", "zold_gen.go"}) {
+			t.Fatalf("writeRoot = %q, %v; want both stale files removed and no error: the publication was complete", removed, err)
+		}
+		requireContents(t, dir, files)
+	})
+}
+
+// TestWriteMkdirAllFailureRemovesTemps requires a directory Write cannot make
+// to leave no temporary file: those staged before it are removed and nothing
+// is replaced (the PLAN's EH4 step 9).
+func TestWriteMkdirAllFailureRemovesTemps(t *testing.T) {
+	dir := t.TempDir()
+	old := []emit.File{{Name: "types_gen.go", Src: []byte("package widgets\n// v1\n")}}
+	writeAll(t, dir, old)
+	files := []emit.File{
+		{Name: "types_gen.go", Src: []byte("package widgets\n// v2\n")},
+		{Dir: "inner", Name: "sub_gen.go", Src: []byte("package inner\n")},
+	}
+	rooted := newFakeRoot(t, dir)
+	rooted.fail = func(op, name string) error {
+		if op == "MkdirAll" && name == "inner" {
+			return errors.New("planted mkdir failure")
+		}
+		return nil
+	}
+	_, err := writeRoot(context.Background(), rooted, files, testLayout)
+	if err == nil || !strings.Contains(err.Error(), "stage inner/sub_gen.go") || !strings.Contains(err.Error(), "planted mkdir failure") {
+		t.Fatalf("writeRoot error = %v, want staging inner/sub_gen.go to fail on its directory", err)
+	}
+	staged := rooted.ops("OpenFile")
+	if len(staged) != 1 {
+		t.Fatalf("%d files were staged, want types_gen.go's: %q", len(staged), staged)
+	}
+	if got := rooted.ops("Remove"); len(got) != 1 || !strings.HasPrefix(staged[0], got[0]+" ") {
+		t.Errorf("removed %q, want the one staged temporary file of %q", got, staged)
+	}
+	if got := rooted.ops("Rename"); len(got) != 0 {
+		t.Errorf("files were replaced: %q", got)
+	}
+	requireContents(t, dir, old)
+	requireNoTemporaryFiles(t, dir)
+}
+
+// TestNilContext requires Check and Write to refuse a nil context with an error
+// naming the operation, before any work, and never to panic (row B18).
+func TestNilContext(t *testing.T) {
+	try := func(op string, f func() error) error {
+		var err error
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					err = fmt.Errorf("%s panicked on a nil context: %v", op, r)
+				}
+			}()
+			err = f()
+		}()
+		return err
+	}
+	t.Run("Check", func(t *testing.T) {
+		dir := crossFixture(t)
+		before := snapshot(t, dir)
+		seen := hookCheckpoints(t, nil)
+		rec := newRecordingGo(t)
+		err := try("Check", func() error { return checkWith(nil, rec.bin, dir, "widgets", uses, testLayout) }) //nolint:staticcheck // SA1012: the nil context is the case.
+		if err == nil || !strings.Contains(err.Error(), "Check: nil context") {
+			t.Fatalf("Check(nil) = %v, want an error naming Check and the nil context", err)
+		}
+		if len(*seen) != 0 || len(rec.calls(t)) != 0 {
+			t.Errorf("work was done before the refusal: checkpoints %q, toolchain calls %q", *seen, rec.calls(t))
+		}
+		requireSame(t, before, snapshot(t, dir))
+	})
+	t.Run("Write", func(t *testing.T) {
+		dir, _, files := cancelWriteFixture(t)
+		before := snapshot(t, dir)
+		seen := hookCheckpoints(t, nil)
+		err := try("Write", func() error { _, err := Write(nil, dir, files, testLayout); return err }) //nolint:staticcheck // SA1012: the nil context is the case.
+		if err == nil || !strings.Contains(err.Error(), "Write: nil context") {
+			t.Fatalf("Write(nil) = %v, want an error naming Write and the nil context", err)
+		}
+		if len(*seen) != 0 {
+			t.Errorf("work was done before the refusal: checkpoints %q", *seen)
+		}
+		requireSame(t, before, snapshot(t, dir))
+	})
+}

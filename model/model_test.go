@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"go/token"
@@ -23,7 +24,7 @@ var testDecoding = load.Extensions{
 // test's decoding keywords registered.
 func schemaOf(t *testing.T, defs string) *load.Schema {
 	t.Helper()
-	s, err := load.ParseSchema([]byte(`{"$defs":`+defs+`}`), testDecoding)
+	s, err := load.ParseSchema(context.Background(), []byte(`{"$defs":`+defs+`}`), testDecoding)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +111,7 @@ func TestNestedNameExhausted(t *testing.T) {
 			t.Parallel()
 			base := map[string]string{"nested struct": "OuterInner", "inline variant": "UBox"}[tt.name]
 			taken(base, tt.defs)
-			_, err := Build(Input{Schema: &load.Schema{Defs: tt.defs}})
+			_, err := Build(context.Background(), Input{Schema: &load.Schema{Defs: tt.defs}})
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("error = %v, want one containing %s", err, tt.want)
 			}

@@ -66,6 +66,7 @@ type segment struct {
 // maxEnum entries. It builds the location of a value from its own segments,
 // and only when it has an error to report.
 type walker struct {
+	ctx      context.Context
 	dec      *json.Decoder
 	maxDepth int
 	maxEnum  int
@@ -73,15 +74,13 @@ type walker struct {
 }
 
 // walk reads b once, with limits lim, and returns the first refusal in
-// document order. JSON that does not parse is left to the decoder.
+// document order. JSON that does not parse is left to the decoder. ctx is
+// checked at each token; a nil ctx is none (DuplicateKey's walk).
 func walk(ctx context.Context, b []byte, lim Limits) error {
 	walkcount.Add()
-	if err := ctx.Err(); err != nil {
-		return err
-	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()
-	w := &walker{dec: dec, maxDepth: lim.MaxDepth, maxEnum: lim.MaxEnum}
+	w := &walker{ctx: ctx, dec: dec, maxDepth: lim.MaxDepth, maxEnum: lim.MaxEnum}
 	err := w.value(0, modeSchema, false)
 	if errors.Is(err, errNotJSON) {
 		return nil
@@ -121,13 +120,27 @@ func (w *walker) pointer() string {
 	return sb.String()
 }
 
+// token checks the walk's context, then reads the next token. A token the
+// decoder cannot read is errNotJSON; a cancellation is no refusal of the input
+// and is never read as JSON that does not parse.
+func (w *walker) token() (json.Token, error) {
+	if err := check(w.ctx, "token"); err != nil {
+		return nil, fmt.Errorf("load: walk: %w", err)
+	}
+	tok, err := w.dec.Token()
+	if err != nil {
+		return nil, errNotJSON
+	}
+	return tok, nil
+}
+
 // value reads one value from the decoder. depth is the number of containers
 // open around it; m is its mode; enum is true for the value of an enum
 // keyword.
 func (w *walker) value(depth int, m mode, enum bool) error {
-	tok, err := w.dec.Token()
+	tok, err := w.token()
 	if err != nil {
-		return errNotJSON
+		return err
 	}
 	delim, ok := tok.(json.Delim)
 	if !ok {
@@ -140,9 +153,9 @@ func (w *walker) value(depth int, m mode, enum bool) error {
 	case '{':
 		seen := map[string]bool{}
 		for w.dec.More() {
-			kt, err := w.dec.Token()
+			kt, err := w.token()
 			if err != nil {
-				return errNotJSON
+				return err
 			}
 			key, ok := kt.(string)
 			if !ok {
@@ -175,8 +188,8 @@ func (w *walker) value(depth int, m mode, enum bool) error {
 			w.segs = w.segs[:len(w.segs)-1]
 		}
 	}
-	if _, err := w.dec.Token(); err != nil {
-		return errNotJSON
+	if _, err := w.token(); err != nil {
+		return err
 	}
 	return nil
 }

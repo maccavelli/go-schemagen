@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"reflect"
 	"slices"
 	"strings"
@@ -125,7 +126,7 @@ func itoa(i int) string {
 // (0019-PLAN-examples-docs-tests-tooling.md, I12).
 func TestEnumValueKinds(t *testing.T) {
 	t.Parallel()
-	m, err := Build(Input{Schema: schemaOf(t, `{
+	m, err := Build(context.Background(), Input{Schema: schemaOf(t, `{
 		"Consts":{"oneOf":[{"const":"a-b","description":"The first value."},{"const":"c"}]},
 		"Open":{"anyOf":[{"type":"string","const":"known","description":"A known value."},{"type":"string"}]},
 		"Plain":{"type":"string","enum":["p"]},
@@ -159,7 +160,7 @@ func TestEnumValueKinds(t *testing.T) {
 	}
 	// An enum of anything but strings has no Go type
 	// (0019-PLAN-generator-hardening.md, G4).
-	if _, err := Build(Input{Schema: schemaOf(t, `{"Nums":{"enum":[1,2.5]}}`)}); err == nil ||
+	if _, err := Build(context.Background(), Input{Schema: schemaOf(t, `{"Nums":{"enum":[1,2.5]}}`)}); err == nil ||
 		!strings.Contains(err.Error(), "Nums: enum value 1 is not a string") {
 		t.Errorf("a number enum: Build = %v", err)
 	}

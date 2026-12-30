@@ -2,6 +2,7 @@ package emit
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -253,23 +254,44 @@ func (f File) Path() string {
 // validation runtime unless the layout's adopter writes it by hand (SM20). It
 // returns the first failure, prefixed with the file's name (SM07); a build
 // that is nil, or builds no file, is one (row S52).
-func Render(m *model.Model, l Layout, builds []FileBuild) ([]File, error) {
+//
+// ctx must not be nil: a nil one is refused before any work (row B18). Render
+// checks it on entry, before each file, and before and after each build
+// function, a plug-in's callback; a cancellation returns no files and an
+// error wrapping ctx's (row B4). A build, the printer and the formatter are
+// not interrupted, and once the last file is rendered the result stands.
+func Render(ctx context.Context, m *model.Model, l Layout, builds []FileBuild) ([]File, error) {
+	if ctx == nil {
+		return nil, errors.New("emit: Render: nil context")
+	}
+	if err := check(ctx, "entry"); err != nil {
+		return nil, err
+	}
 	if !l.HandWrittenRuntime {
 		builds = append(slices.Clone(builds), FileBuild{Name: RuntimeFile, Build: func(*model.Model) *GoFile { return RuntimeFileBuild() }})
 	}
 	files := make([]File, 0, len(builds))
 	for _, b := range builds {
+		if err := check(ctx, "file"); err != nil {
+			return nil, err
+		}
 		if slices.ContainsFunc(files, func(f File) bool { return f.Name == b.Name }) {
 			return nil, fmt.Errorf("%s: two files of the root have this name", b.Name)
 		}
 		if b.Build == nil {
 			return nil, fmt.Errorf("%s: no build function", b.Name)
 		}
+		if err := check(ctx, "callback"); err != nil {
+			return nil, err
+		}
 		gf := b.Build(m)
+		if err := check(ctx, "callback"); err != nil {
+			return nil, err
+		}
 		if gf == nil {
 			return nil, fmt.Errorf("%s: the build function built no file", b.Name)
 		}
-		src, err := RenderFile(gf, l)
+		src, err := formatFile(gf, l)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", b.Name, err)
 		}
@@ -281,9 +303,42 @@ func Render(m *model.Model, l Layout, builds []FileBuild) ([]File, error) {
 // RenderFile prints and formats f in the layout's package and under its
 // header, for a file Render does not build, such as one of a package under
 // the root (SM07).
-func RenderFile(f *GoFile, l Layout) ([]byte, error) {
+//
+// ctx must not be nil: a nil one is refused before any work (row B18). It is
+// checked on entry; a cancellation returns no bytes and an error wrapping
+// ctx's (rows B4 and B14). The printer and the formatter are not interrupted.
+func RenderFile(ctx context.Context, f *GoFile, l Layout) ([]byte, error) {
+	if ctx == nil {
+		return nil, errors.New("emit: RenderFile: nil context")
+	}
+	if err := check(ctx, "entry"); err != nil {
+		return nil, err
+	}
+	return formatFile(f, l)
+}
+
+// formatFile is RenderFile once its context is checked.
+func formatFile(f *GoFile, l Layout) ([]byte, error) {
 	f.pkg, f.header = l.Package, l.Header
 	return f.render()
+}
+
+// checkpoint is the cancellation seam of row B4 of
+// docs/decisions/0005-MADR-public-engine-fidelity-confinement-and-bounds.md:
+// when an in-package test that is not parallel sets it, it is called with the
+// name of each point where Render or RenderFile checks its context, just
+// before the check.
+var checkpoint func(name string)
+
+// check is one point where emit checks ctx, named for the checkpoint seam.
+func check(ctx context.Context, name string) error {
+	if checkpoint != nil {
+		checkpoint(name)
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("emit: stopped at %s: %w", name, err)
+	}
+	return nil
 }
 
 // render prints the file and formats it. It returns the first failure

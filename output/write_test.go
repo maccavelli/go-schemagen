@@ -1,6 +1,7 @@
 package output
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -75,7 +76,7 @@ func TestWriteReplacesChangedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := generated("v1")
-	if _, err := Write(dir, files, testLayout); err != nil {
+	if _, err := Write(context.Background(), dir, files, testLayout); err != nil {
 		t.Fatal(err)
 	}
 	requireContents(t, dir, files)
@@ -100,7 +101,7 @@ func TestWriteLeavesUnchangedFiles(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	files := generated("v1")
-	if _, err := Write(dir, files, testLayout); err != nil {
+	if _, err := Write(context.Background(), dir, files, testLayout); err != nil {
 		t.Fatal(err)
 	}
 	past := time.Now().Add(-time.Hour).Truncate(time.Second)
@@ -117,7 +118,7 @@ func TestWriteLeavesUnchangedFiles(t *testing.T) {
 		return info.ModTime()
 	}
 
-	if _, err := Write(dir, files, testLayout); err != nil {
+	if _, err := Write(context.Background(), dir, files, testLayout); err != nil {
 		t.Fatal(err)
 	}
 	for _, n := range names {
@@ -127,7 +128,7 @@ func TestWriteLeavesUnchangedFiles(t *testing.T) {
 	}
 
 	files[1].Src = []byte("package widgets\n\n// types_gen.go v2\n")
-	if _, err := Write(dir, files, testLayout); err != nil {
+	if _, err := Write(context.Background(), dir, files, testLayout); err != nil {
 		t.Fatal(err)
 	}
 	requireContents(t, dir, files)
@@ -152,8 +153,8 @@ func TestWriteStagingFailureReplacesNothing(t *testing.T) {
 		files := generated("v2")
 		files = append(files[:2:2], emit.File{Name: "sub/x_gen.go", Src: []byte("package widgets\n")})
 		rooted := newFakeRoot(t, dir)
-		_, err := writeRoot(rooted, files, testLayout)
-		_, werr := Write(dir, files, testLayout)
+		_, err := writeRoot(context.Background(), rooted, files, testLayout)
+		_, werr := Write(context.Background(), dir, files, testLayout)
 		want := invalidMsg("file name", "sub/x_gen.go", "holds a separator")
 		for name, err := range map[string]error{"Write": werr, "writeRoot": err} {
 			if !errors.Is(err, ErrInvalidPath) || err.Error() != want {
@@ -178,7 +179,7 @@ func TestWriteStagingFailureReplacesNothing(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
-		_, err := Write(dir, generated("v2"), testLayout)
+		_, err := Write(context.Background(), dir, generated("v2"), testLayout)
 		if err == nil || !strings.Contains(err.Error(), "stage constants_gen.go") {
 			t.Fatalf("Write error = %v, want one staging constants_gen.go", err)
 		}
@@ -201,7 +202,7 @@ func TestWriteStagedFileFailureReplacesNothing(t *testing.T) {
 	opened := 0
 	rooted.closeOnOpen = func(string) bool { opened++; return opened == 3 }
 	files := generated("v2")
-	_, err := writeRoot(rooted, files, testLayout)
+	_, err := writeRoot(context.Background(), rooted, files, testLayout)
 	third := files[2].Path()
 	if err == nil || !strings.Contains(err.Error(), "stage "+third) || !strings.Contains(err.Error(), "already closed") {
 		t.Fatalf("writeRoot error = %v, want staging %s to fail on a closed file", err, third)
@@ -230,7 +231,7 @@ func TestWriteRenameFailureReports(t *testing.T) {
 		}
 		return nil
 	}
-	_, err := writeRoot(rooted, files, testLayout)
+	_, err := writeRoot(context.Background(), rooted, files, testLayout)
 	if err == nil {
 		t.Fatal("writeRoot succeeded")
 	}
@@ -255,7 +256,7 @@ func TestWriteCompareFailureReplacesNothing(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "helpers_gen.go"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	_, err := Write(dir, generated("v2"), testLayout)
+	_, err := Write(context.Background(), dir, generated("v2"), testLayout)
 	if err == nil || !strings.Contains(err.Error(), "helpers_gen.go") {
 		t.Fatalf("Write error = %v, want one naming helpers_gen.go", err)
 	}
@@ -272,7 +273,7 @@ func TestWritePackageDirectories(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	inner := emit.File{Dir: "inner", Name: "sub_gen.go", Src: []byte(header + "package inner\n")}
-	if _, err := Write(dir, append(generated("v1"), inner), testLayout); err != nil {
+	if _, err := Write(context.Background(), dir, append(generated("v1"), inner), testLayout); err != nil {
 		t.Fatal(err)
 	}
 	requireContents(t, filepath.Join(dir, "inner"), []emit.File{inner})
@@ -301,7 +302,7 @@ func TestWritePackageDirectories(t *testing.T) {
 		}
 	}
 	// The schema stops adding to package inner: its generated files go.
-	removed, err := Write(dir, generated("v2"), testLayout)
+	removed, err := Write(context.Background(), dir, generated("v2"), testLayout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +346,7 @@ func TestWriteKeepsHandWrittenGenTest(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "old_gen.go"), []byte(header+"package widgets\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	removed, err := Write(dir, generated("v1"), testLayout)
+	removed, err := Write(context.Background(), dir, generated("v1"), testLayout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -366,7 +367,7 @@ func TestWriteKeepsHandWrittenGenTest(t *testing.T) {
 func TestWriteNamesRemovedFiles(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	removed, err := Write(dir, generated("v1"), testLayout)
+	removed, err := Write(context.Background(), dir, generated("v1"), testLayout)
 	if err != nil || len(removed) != 0 {
 		t.Fatalf("Write = %q, %v; want nothing removed", removed, err)
 	}
@@ -378,7 +379,7 @@ func TestWriteNamesRemovedFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	removed, err = Write(dir, generated("v1"), testLayout)
+	removed, err = Write(context.Background(), dir, generated("v1"), testLayout)
 	if err != nil {
 		t.Fatal(err)
 	}

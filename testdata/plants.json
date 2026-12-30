@@ -3871,6 +3871,194 @@
         "test_no_breakaway_job.py"
       ],
       "expect": "FAIL: test_a_refused_open_kills_the_command ("
+    },
+    {
+      "id": "EH4-01-walk-token-checkpoint-omitted",
+      "phase": "EH4",
+      "row": "B4",
+      "file": "load/walk.go",
+      "anchor": "\tif err := check(w.ctx, \"token\"); err != nil {\n\t\treturn nil, fmt.Errorf(\"load: walk: %w\", err)\n\t}\n",
+      "replacement": "",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestParseCancel$",
+        "./load"
+      ],
+      "expect": "--- FAIL: TestParseCancel/ParseSchema_mid-walk"
+    },
+    {
+      "id": "EH4-02-build-definition-checkpoint-omitted",
+      "phase": "EH4",
+      "row": "B4",
+      "file": "model/model.go",
+      "anchor": "\t\tif err := check(ctx, \"definition\"); err != nil {\n\t\t\treturn linked{}, err\n\t\t}\n",
+      "replacement": "",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestBuildCancel$",
+        "./model"
+      ],
+      "expect": "--- FAIL: TestBuildCancel/between_definitions"
+    },
+    {
+      "id": "EH4-03-render-file-checkpoint-omitted",
+      "phase": "EH4",
+      "row": "B4",
+      "file": "emit/file.go",
+      "anchor": "\t\tif err := check(ctx, \"file\"); err != nil {\n\t\t\treturn nil, err\n\t\t}\n",
+      "replacement": "",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestRenderCancel$",
+        "./emit"
+      ],
+      "expect": "--- FAIL: TestRenderCancel/between_files"
+    },
+    {
+      "id": "EH4-04-check-compile-checkpoint-omitted",
+      "phase": "EH4",
+      "row": "B4",
+      "file": "output/check.go",
+      "anchor": "\t\tif err := checkCtx(ctx, \"compile\"); err != nil {\n\t\t\treturn err\n\t\t}\n",
+      "replacement": "",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCheckCancel$",
+        "./output"
+      ],
+      "expect": "--- FAIL: TestCheckCancel/before_the_compile_phase"
+    },
+    {
+      "id": "EH4-05-write-entry-checkpoint-omitted",
+      "phase": "EH4",
+      "row": "B4",
+      "file": "output/write.go",
+      "anchor": "\tif err := checkCtx(ctx, \"entry\"); err != nil {\n\t\treturn nil, err\n\t}\n",
+      "replacement": "",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestWriteCancel$",
+        "./output"
+      ],
+      "expect": "--- FAIL: TestWriteCancel/entry_canceled"
+    },
+    {
+      "id": "EH4-06-wait-delay-not-set",
+      "phase": "EH4",
+      "row": "B5",
+      "file": "output/check.go",
+      "anchor": "\tcmd.WaitDelay = waitDelay\n",
+      "replacement": "",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCheckCancelReapsGo$",
+        "./output"
+      ],
+      "expect": "cmd.WaitDelay is 0s, want 1.234s"
+    },
+    {
+      "id": "EH4-07-renames-go-on-after-cancellation",
+      "phase": "EH4",
+      "row": "B6",
+      "file": "output/write.go",
+      "anchor": "\t\tif err := checkCtx(ctx, \"rename\"); err != nil {\n\t\t\treturn nil, errors.Join(stopped(err, temps[:i], temps[i:], stale), remove(r, temps[i:]))\n\t\t}\n",
+      "replacement": "\t\t_ = checkCtx(ctx, \"rename\")\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestWriteCancelPublication$",
+        "./output"
+      ],
+      "expect": "--- FAIL: TestWriteCancelPublication/after_the_first_rename"
+    },
+    {
+      "id": "EH4-08-renderfile-ignores-its-context",
+      "phase": "EH4",
+      "row": "B14",
+      "file": "emit/file.go",
+      "anchor": "\tif err := check(ctx, \"entry\"); err != nil {\n\t\treturn nil, err\n\t}\n\treturn formatFile(f, l)\n",
+      "replacement": "\treturn formatFile(f, l)\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestRenderFileCancel$",
+        "./emit"
+      ],
+      "expect": "--- FAIL: TestRenderFileCancel/canceled"
+    },
+    {
+      "id": "EH4-09-build-nil-context-check-dropped",
+      "phase": "EH4",
+      "row": "B18",
+      "file": "model/model.go",
+      "anchor": "\tif ctx == nil {\n\t\treturn nil, errors.New(\"model: Build: nil context\")\n\t}\n",
+      "replacement": "",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestNilContext$",
+        "./model"
+      ],
+      "expect": "Build panicked on a nil context"
+    },
+    {
+      "id": "EH4-10-build-unguarded-counter",
+      "phase": "EH4",
+      "row": "B19",
+      "file": "model/model.go",
+      "anchor": "func Build(ctx context.Context, in Input) (*Model, error) {\n",
+      "replacement": "var buildCalls int\n\nfunc Build(ctx context.Context, in Input) (*Model, error) {\n\tbuildCalls++\n",
+      "command": [
+        "go",
+        "test",
+        "-race",
+        "-count=1",
+        "-run",
+        "^TestBuildConcurrent$",
+        "./model"
+      ],
+      "expect": "race detected during execution of test"
+    },
+    {
+      "id": "EH4-11-mkdirall-failure-leaves-temps",
+      "phase": "EH4",
+      "row": "C3",
+      "file": "output/write.go",
+      "anchor": "\t\t\tif err := r.MkdirAll(f.Dir, 0o755); err != nil {\n\t\t\t\treturn nil, errors.Join(fmt.Errorf(\"stage %s: %w\", f.Path(), err), remove(r, temps))\n",
+      "replacement": "\t\t\tif err := r.MkdirAll(f.Dir, 0o755); err != nil {\n\t\t\t\treturn nil, errors.Join(fmt.Errorf(\"stage %s: %w\", f.Path(), err), nil)\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestWriteMkdirAllFailureRemovesTemps$",
+        "./output"
+      ],
+      "expect": "--- FAIL: TestWriteMkdirAllFailureRemovesTemps"
     }
   ]
 }

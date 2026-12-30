@@ -1,6 +1,7 @@
 package acpemit
 
 import (
+	"context"
 	"fmt"
 	"go/ast"
 	"go/token"
@@ -69,8 +70,8 @@ func SkipOpenEnumValues(m *acpmodel.Model, u *Unstable) []string {
 
 // RenderUnstable builds and formats package unstable's generated file from m,
 // the model of acpload.Unstable's inputs. It returns no file when u adds
-// nothing.
-func RenderUnstable(m *acpmodel.Model, u Unstable) ([]emit.File, error) {
+// nothing. ctx is the engine's (emit.RenderFile).
+func RenderUnstable(ctx context.Context, m *acpmodel.Model, u Unstable) ([]emit.File, error) {
 	if len(u.Local) == 0 && len(u.Variants) == 0 && len(u.Wires) == 0 {
 		return nil, nil
 	}
@@ -90,7 +91,7 @@ func RenderUnstable(m *acpmodel.Model, u Unstable) ([]emit.File, error) {
 			}
 		}
 	}
-	src, err := emit.RenderFile(unstableFile(m, u), emit.Layout{Package: unstablePackage, Header: Layout.Header})
+	src, err := emit.RenderFile(ctx, unstableFile(m, u), emit.Layout{Package: unstablePackage, Header: Layout.Header})
 	if err != nil {
 		return nil, fmt.Errorf("%s/%s: %w", UnstableDir, unstableFileName, err)
 	}

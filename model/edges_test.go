@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -14,7 +15,7 @@ import (
 
 func buildDefs(t *testing.T, defs string) (*Model, error) {
 	t.Helper()
-	return Build(Input{Schema: schemaOf(t, defs)})
+	return Build(context.Background(), Input{Schema: schemaOf(t, defs)})
 }
 
 func fieldOf(t *testing.T, m *Model, typ, key string) *Field {

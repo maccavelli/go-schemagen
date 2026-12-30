@@ -1,6 +1,7 @@
 package acpmodel
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"slices"
@@ -76,9 +77,9 @@ func Of(m *model.Model) *Model {
 	return nil
 }
 
-// Build resolves in through the engine with ACP's plug-in.
-func Build(in Input) (*Model, error) {
-	m, err := model.Build(model.Input{Schema: in.Schema, Provenance: in.Provenance.Engine(), File: acpload.StableSchemaFile, Plugin: Plugin(in.Meta, in.Provenance, in.Protocol), MaxRefHops: in.MaxRefHops})
+// Build resolves in through the engine with ACP's plug-in, under ctx.
+func Build(ctx context.Context, in Input) (*Model, error) {
+	m, err := model.Build(ctx, model.Input{Schema: in.Schema, Provenance: in.Provenance.Engine(), File: acpload.StableSchemaFile, Plugin: Plugin(in.Meta, in.Provenance, in.Protocol), MaxRefHops: in.MaxRefHops})
 	if err != nil {
 		return nil, err
 	}

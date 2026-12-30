@@ -49,26 +49,27 @@ func decodeMeta(b []byte) (*Meta, error) {
 	return &meta, nil
 }
 
-// ReadMeta loads schema/meta.json.
-func ReadMeta(schemaDir string) (*Meta, error) {
-	return oneCall(schemaDir).Meta(context.Background())
+// ReadMeta loads schema/meta.json. Like every function of this package that
+// reads, it takes the caller's context and passes it to the run's loader.
+func ReadMeta(ctx context.Context, schemaDir string) (*Meta, error) {
+	return oneCall(schemaDir).Meta(ctx)
 }
 
 // ReadSchema loads schema/schema.json.
-func ReadSchema(schemaDir string) (*load.Schema, error) {
-	return oneCall(schemaDir).Schema(context.Background())
+func ReadSchema(ctx context.Context, schemaDir string) (*load.Schema, error) {
+	return oneCall(schemaDir).Schema(ctx)
 }
 
 // ReadMetaUnstable loads schema/meta.unstable.json when present.
 // The returned boolean indicates whether the file was found.
-func ReadMetaUnstable(schemaDir string) (*Meta, bool, error) {
-	return oneCall(schemaDir).UnstableMeta(context.Background())
+func ReadMetaUnstable(ctx context.Context, schemaDir string) (*Meta, bool, error) {
+	return oneCall(schemaDir).UnstableMeta(ctx)
 }
 
 // ReadSchemaUnstable loads schema/schema.unstable.json when present.
 // The returned boolean indicates whether the file was found.
-func ReadSchemaUnstable(schemaDir string) (*load.Schema, bool, error) {
-	return oneCall(schemaDir).UnstableSchema(context.Background())
+func ReadSchemaUnstable(ctx context.Context, schemaDir string) (*load.Schema, bool, error) {
+	return oneCall(schemaDir).UnstableSchema(ctx)
 }
 
 // Committed reads the inputs the generator builds the SDK from in schemaDir:
@@ -77,8 +78,8 @@ func ReadSchemaUnstable(schemaDir string) (*load.Schema, bool, error) {
 // there is neither. The generator and the tests of the protocol table both
 // read the schema through it, so the tests check the model the SDK ships
 // (0049-MADR-remediate-the-2026-11-01-debugging-pass.md, G18).
-func Committed(schemaDir string) (*Meta, *load.Schema, *Provenance, error) {
-	return CommittedFrom(context.Background(), oneCall(schemaDir))
+func Committed(ctx context.Context, schemaDir string) (*Meta, *load.Schema, *Provenance, error) {
+	return CommittedFrom(ctx, oneCall(schemaDir))
 }
 
 // CommittedFrom is Committed over the run input object in, so a run that reads

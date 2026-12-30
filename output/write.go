@@ -4,6 +4,7 @@ package output
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -57,7 +58,25 @@ const fileMode = 0o644
 // (0039-PLAN-five-adopter-additions-on-schema-1-25-0.md, 2f). Write returns
 // the paths under dir of the files it removed, so the caller can name them
 // (0049-MADR-remediate-the-2026-11-01-debugging-pass.md, G16).
-func Write(dir string, files []emit.File, layout emit.Layout) ([]string, error) {
+//
+// ctx must not be nil: a nil one is refused before any work (row B18). Write
+// checks it on entry, before anything is read, then before each file is
+// staged, each rename and each stale removal (rows B4 and B6). Canceled before
+// the first rename, it removes the temporary files and replaces and deletes
+// nothing; directories it made, empty, may remain. Canceled after a rename or
+// a removal, it lets that one stand, makes no further rename or removal,
+// removes the temporary files left, and returns the files it removed with an
+// error that wraps ctx's and names the files replaced, those pending and the
+// stale files not yet removed. A file system call in progress is not
+// interrupted, and once the last step is done the publication stands
+// whatever ctx says. Nothing is rolled back.
+func Write(ctx context.Context, dir string, files []emit.File, layout emit.Layout) ([]string, error) {
+	if ctx == nil {
+		return nil, errors.New("output: Write: nil context")
+	}
+	if err := checkCtx(ctx, "entry"); err != nil {
+		return nil, err
+	}
 	if err := validatePaths(files, layout); err != nil {
 		return nil, err
 	}
@@ -66,7 +85,7 @@ func Write(dir string, files []emit.File, layout emit.Layout) ([]string, error) 
 		return nil, err
 	}
 	defer r.Close() //nolint:errcheck // the root is only read or renamed within; a close error loses nothing.
-	return writeRoot(r, files, layout)
+	return writeRoot(ctx, r, files, layout)
 }
 
 // staged is a file written to its temporary path and not yet renamed; name
@@ -76,7 +95,7 @@ type staged struct {
 }
 
 // writeRoot is Write on an open root, through the rooted seam.
-func writeRoot(r rootFS, files []emit.File, layout emit.Layout) ([]string, error) {
+func writeRoot(ctx context.Context, r rootFS, files []emit.File, layout emit.Layout) ([]string, error) {
 	if err := validatePaths(files, layout); err != nil {
 		return nil, err
 	}
@@ -98,6 +117,13 @@ func writeRoot(r rootFS, files []emit.File, layout emit.Layout) ([]string, error
 
 	temps := make([]staged, 0, len(changed))
 	for _, f := range changed {
+		if err := checkCtx(ctx, "stage"); err != nil {
+			pending := make([]staged, 0, len(changed))
+			for _, c := range changed {
+				pending = append(pending, staged{name: c.Path()})
+			}
+			return nil, errors.Join(stopped(err, nil, pending, stale), remove(r, temps))
+		}
 		if f.Dir != "" {
 			if err := r.MkdirAll(f.Dir, 0o755); err != nil {
 				return nil, errors.Join(fmt.Errorf("stage %s: %w", f.Path(), err), remove(r, temps))
@@ -111,6 +137,9 @@ func writeRoot(r rootFS, files []emit.File, layout emit.Layout) ([]string, error
 	}
 
 	for i, s := range temps {
+		if err := checkCtx(ctx, "rename"); err != nil {
+			return nil, errors.Join(stopped(err, temps[:i], temps[i:], stale), remove(r, temps[i:]))
+		}
 		if err := r.Rename(s.tmp, s.name); err != nil {
 			// A renamed temporary file is the destination now; only the
 			// rest are removed.
@@ -119,13 +148,27 @@ func writeRoot(r rootFS, files []emit.File, layout emit.Layout) ([]string, error
 		}
 	}
 	removed := make([]string, 0, len(stale))
-	for _, name := range stale {
+	for i, name := range stale {
+		if err := checkCtx(ctx, "remove"); err != nil {
+			return removed, stopped(err, temps, nil, stale[i:])
+		}
 		if err := r.Remove(name); err != nil {
 			return removed, fmt.Errorf("remove the stale %s: %w", name, err)
 		}
 		removed = append(removed, name)
 	}
 	return removed, nil
+}
+
+// stopped is Write's error for a cancellation: err, which wraps the context's,
+// with the files replaced, those pending, and the stale files not yet removed
+// (row B6).
+func stopped(err error, replaced, pending []staged, stale []string) error {
+	left := "none"
+	if len(stale) > 0 {
+		left = strings.Join(stale, ", ")
+	}
+	return fmt.Errorf("%w; replaced: %s; pending: %s; not yet removed: %s", err, nameList(replaced), nameList(pending), left)
 }
 
 // stage writes f to a new temporary file next to its target and returns its

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -78,11 +79,11 @@ func TestHelperParams(t *testing.T) {
 // buildModel builds the model of the schema directory dir as run does.
 func buildModel(t *testing.T, dir string) *acpmodel.Model {
 	t.Helper()
-	meta, schema, prov, err := loadSchema(dir)
+	meta, schema, prov, err := loadSchema(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := acpmodel.Build(acpmodel.Input{Meta: meta, Schema: schema, Provenance: prov, Protocol: &acpmodel.ACP})
+	m, err := acpmodel.Build(context.Background(), acpmodel.Input{Meta: meta, Schema: schema, Provenance: prov, Protocol: &acpmodel.ACP})
 	if err != nil {
 		t.Fatal(err)
 	}

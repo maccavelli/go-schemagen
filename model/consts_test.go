@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"slices"
 	"testing"
 )
@@ -11,7 +12,7 @@ import (
 // (0019-PLAN-idioms-performance.md, D1).
 func TestConstFields(t *testing.T) {
 	t.Parallel()
-	m, err := Build(Input{Schema: schemaOf(t, `{
+	m, err := Build(context.Background(), Input{Schema: schemaOf(t, `{
 		"K":{"type":"string","enum":["k","l"]},
 		"Name":{"type":"string"},
 		"Ref":{"type":"object","properties":{"kind":{"type":"string","const":"ref"},"tag":{"type":"string","const":"r"}},"required":["kind","tag"]},

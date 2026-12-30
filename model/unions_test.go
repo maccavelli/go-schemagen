@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -8,7 +9,7 @@ import (
 
 func TestUnionDiscriminator(t *testing.T) {
 	t.Parallel()
-	m, err := Build(Input{Schema: schemaOf(t, `{
+	m, err := Build(context.Background(), Input{Schema: schemaOf(t, `{
 		"Declared":{"discriminator":{"propertyName":"kind"},"oneOf":[
 			{"type":"object","properties":{"kind":{"const":"a","type":"string"},"other":{"const":"z","type":"string"}}}]},
 		"Derived":{"oneOf":[{"type":"object","properties":{"zeta":{"const":"a","type":"string"},"alpha":{"const":"b","type":"string"}}}]},
@@ -36,7 +37,7 @@ func TestUnionDiscriminator(t *testing.T) {
 
 func TestVariantFacts(t *testing.T) {
 	t.Parallel()
-	m, err := Build(Input{Schema: schemaOf(t, `{
+	m, err := Build(context.Background(), Input{Schema: schemaOf(t, `{
 		"Item":{"type":"object","required":["z","id"],"properties":{"id":{"type":"string"},"z":{"type":"string"}}},
 		"Ref":{"type":"object","required":["a"],"properties":{"a":{"type":"string"}}},
 		"V":{"anyOf":[
@@ -84,7 +85,7 @@ func TestVariantFacts(t *testing.T) {
 // one. A validated type deeper than one level is refused.
 func TestValidations(t *testing.T) {
 	t.Parallel()
-	m, err := Build(Input{Schema: schemaOf(t, `{
+	m, err := Build(context.Background(), Input{Schema: schemaOf(t, `{
 		"U":{"oneOf":[{"title":"S","type":"string"},{"title":"I","type":"integer"}]},
 		"BarReply":{"type":"object"},
 		"Plain":{"type":"object","required":["a"],"properties":{"a":{"type":"string"}}},
@@ -142,7 +143,7 @@ func TestValidations(t *testing.T) {
 	if !m.Validates("U") || m.Validates("Plain") {
 		t.Error("Validates disagrees with Validation")
 	}
-	_, err = Build(Input{Schema: schemaOf(t, `{
+	_, err = Build(context.Background(), Input{Schema: schemaOf(t, `{
 		"U":{"oneOf":[{"title":"S","type":"string"},{"title":"I","type":"integer"}]},
 		"Bad":{"type":"object","properties":{"x":{"type":"array","items":{"type":"array","items":{"$ref":"#/$defs/U"}}}}}}`)})
 	if want := "Bad.x: [][]U holds a validated type in a shape Validate does not descend into"; err == nil || !strings.Contains(err.Error(), want) {
@@ -154,7 +155,7 @@ func TestValidations(t *testing.T) {
 // the type its schema declares, whatever its title and description say.
 func TestTitleOnlyVariantTakesSchemaType(t *testing.T) {
 	t.Parallel()
-	m, err := Build(Input{Schema: schemaOf(t, `{"U":{"anyOf":[
+	m, err := Build(context.Background(), Input{Schema: schemaOf(t, `{"U":{"anyOf":[
 		{"title":"FooExt","description":"An extension payload.","type":"string"},
 		{"type":"object","properties":{"a":{"type":"string"}}}]}}`)})
 	if err != nil {
@@ -181,7 +182,7 @@ const flattenDefs = `{
 // (0011-MADR-harden-code-generator-engine.md, "Found in step 7 and decided").
 func TestFlattenedMembers(t *testing.T) {
 	t.Parallel()
-	m, err := Build(Input{Schema: schemaOf(t, flattenDefs)})
+	m, err := Build(context.Background(), Input{Schema: schemaOf(t, flattenDefs)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +216,7 @@ func TestFlattenedMembers(t *testing.T) {
 
 	clash := strings.Replace(flattenDefs, `"properties":{"schema":{"type":"string"}}`, `"properties":{"store":{"type":"string"}}`, 1)
 	clash = strings.Replace(clash, `"required":["schema"]`, `"required":["store"]`, 1)
-	if _, err := Build(Input{Schema: schemaOf(t, clash)}); err == nil || !strings.Contains(err.Error(), "both become field Store") {
+	if _, err := Build(context.Background(), Input{Schema: schemaOf(t, clash)}); err == nil || !strings.Contains(err.Error(), "both become field Store") {
 		t.Errorf("a member named as a property: %v", err)
 	}
 	// A member is named by its title, which need not be a Go identifier.
@@ -223,7 +224,7 @@ func TestFlattenedMembers(t *testing.T) {
 	if odd == flattenDefs {
 		t.Fatal("flattenDefs has no title Store")
 	}
-	if _, err := Build(Input{Schema: schemaOf(t, odd)}); err == nil || !strings.Contains(err.Error(), "is not an exported Go identifier") {
+	if _, err := Build(context.Background(), Input{Schema: schemaOf(t, odd)}); err == nil || !strings.Contains(err.Error(), "is not an exported Go identifier") {
 		t.Errorf("a member titled 2nd: %v", err)
 	}
 }
@@ -245,7 +246,7 @@ func TestIntegerEnumConsts(t *testing.T) {
 		{"int32", `3000000000`, `const 3000000000 is outside int32`},
 		{"uint32", `-1`, `const -1 is outside uint32`},
 	} {
-		_, err := Build(Input{Schema: schemaOf(t, enum(c.format, c.value))})
+		_, err := Build(context.Background(), Input{Schema: schemaOf(t, enum(c.format, c.value))})
 		if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "Code variant 1") {
 			t.Errorf("%s const %s: %v, want an error naming Code variant 1 and %q", c.format, c.value, err, c.want)
 		}
@@ -255,7 +256,7 @@ func TestIntegerEnumConsts(t *testing.T) {
 		{"int64", `-9007199254740991`, "-9007199254740991"},
 		{"int64", `-0`, "0"},
 	} {
-		m, err := Build(Input{Schema: schemaOf(t, enum(c.format, c.value))})
+		m, err := Build(context.Background(), Input{Schema: schemaOf(t, enum(c.format, c.value))})
 		if err != nil {
 			t.Errorf("%s const %s: %v", c.format, c.value, err)
 			continue

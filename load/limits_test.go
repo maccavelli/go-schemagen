@@ -179,7 +179,7 @@ func TestLimitErrorSource(t *testing.T) {
 		if !strings.HasPrefix(err.Error(), label+tt.ptr) {
 			t.Errorf("%s: message %.80q, want it to start %q", name, err, label+tt.ptr)
 		}
-		_, err = ParseSchema([]byte(tt.doc), nil)
+		_, err = ParseSchema(context.Background(), []byte(tt.doc), nil)
 		if le := limitErr(t, err); le.Source != "" || !strings.HasPrefix(err.Error(), tt.ptr) {
 			t.Errorf("%s: ParseSchema = %.80q, Source %q; want no source", name, err, le.Source)
 		}
@@ -454,11 +454,11 @@ func TestRunBudget(t *testing.T) {
 func TestCapsBeforeDecode(t *testing.T) {
 	t.Parallel()
 	doc := `{"$defs":{"A":{"bogusKeyword":1},"B":{"x-v":` + nested(DefaultMaxDepth) + `}}}`
-	_, err := ParseSchema([]byte(doc), nil)
+	_, err := ParseSchema(context.Background(), []byte(doc), nil)
 	if le := limitErr(t, err); le.Limit != "MaxDepth" || !strings.HasPrefix(le.Pointer, "/$defs/B/x-v/0") {
 		t.Errorf("ParseSchema = %v, want the nesting cap under /$defs/B", err)
 	}
-	if _, err := ParseSchema([]byte(`{"$defs":{"A":{"bogusKeyword":1}}}`), nil); err == nil || !strings.Contains(err.Error(), "bogusKeyword") {
+	if _, err := ParseSchema(context.Background(), []byte(`{"$defs":{"A":{"bogusKeyword":1}}}`), nil); err == nil || !strings.Contains(err.Error(), "bogusKeyword") {
 		t.Errorf("without the deep member: %v, want the unknown keyword", err)
 	}
 }
@@ -490,7 +490,7 @@ func TestOneWalkPerInput(t *testing.T) {
 		t.Errorf("Acquire and two decodes walked %d times, want 1", n)
 	}
 	if n := walks(func() {
-		if _, err := ParseSchema([]byte(doc), nil); err != nil {
+		if _, err := ParseSchema(context.Background(), []byte(doc), nil); err != nil {
 			t.Fatal(err)
 		}
 	}); n != 1 {
@@ -506,7 +506,7 @@ func TestOneWalkPerInput(t *testing.T) {
 	dup := `{"$defs":{"A":{"type":"string","default":{"k":1,"k":2}}}}`
 	for name, f := range map[string]func() error{
 		"DuplicateKey": func() error { return DuplicateKey([]byte(dup)) },
-		"ParseSchema":  func() error { _, err := ParseSchema([]byte(dup), nil); return err },
+		"ParseSchema":  func() error { _, err := ParseSchema(context.Background(), []byte(dup), nil); return err },
 		"Acquire": func() error {
 			_, err := mustLoader(t, Limits{}).Acquire(ctx, "f", strings.NewReader(dup))
 			return err

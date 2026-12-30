@@ -1,6 +1,7 @@
 package acpmodel
 
 import (
+	"context"
 	"testing"
 
 	"github.com/maccavelli/go-schemagen/internal/parity/acp/acpload"
@@ -23,7 +24,7 @@ func TestFrozenDeprecations(t *testing.T) {
 			"Live": {File: acpload.UnstableSchemaFile, Key: "Live"}, "NewRequest": manifest("NewRequest"),
 			"NewResponse": manifest("NewResponse")},
 	}
-	m, err := Build(Input{
+	m, err := Build(context.Background(), Input{
 		Meta: &acpload.Meta{AgentMethods: map[string]string{"new": "x/new", "live": "x/live"}},
 		Schema: schemaOf(t, `{
 			"Frozen":{"type":"string"},
