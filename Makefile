@@ -32,11 +32,17 @@ check-records:
 markdownlint:
 	npx --yes markdownlint-cli2@0.23.2
 
+# Each package's test binary may run this long, not go test's default 10m:
+# internal/mutate runs go test itself, and its fixtures expected to finish give
+# each of those commands 20m, with three such runs in series in one test
+# (0003-PLAN-fast-mutation-runs.md, deviation of 2026-12-30).
+TEST_TIMEOUT := 60m
+
 test:
-	$(GO) test -shuffle=on ./...
+	$(GO) test -timeout $(TEST_TIMEOUT) -shuffle=on ./...
 
 race:
-	$(GO) test -race -shuffle=on ./...
+	$(GO) test -race -timeout $(TEST_TIMEOUT) -shuffle=on ./...
 
 vet:
 	$(GO) vet ./...

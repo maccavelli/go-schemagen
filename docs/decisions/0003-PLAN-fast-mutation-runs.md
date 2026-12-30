@@ -1092,3 +1092,54 @@ its marker. With the change the slowed copy passes.
 | `make pre-add-check` | this macOS machine | exit 0 |
 | `plants.py --phase FM1` | second Windows laptop, native | 51 plants, 51 caught |
 | `plants.py --phase FM2` | second Windows laptop, native | 21 plants, 21 caught |
+
+### Deviation, 2026-12-30 (the package timeout and the unpinned guard, from review)
+
+Owner ruling, verbatim: "Fix now, rerun mutate only (Recommended)". The option read: a small commit that sets an
+explicit package `-timeout` for `internal/mutate` in the Makefile and CI, pins the guard's duration with one assertion
+and a plant, and records which `-timeout` the Windows laptop's run used. Only the mutate gates are rerun.
+
+**Found.** The review of the deviation above approved it with two notes.
+
+1. A fixture expected to finish could not reach its 20 minute `-timeout`: `make test` and `make race` passed no
+   `-timeout`, so the package's test binary kept go test's default of 10 minutes, which the fix's "bounds no loaded host
+   reaches" overlooked. A loaded host could time the whole package out.
+2. No test pinned the production guard: `TestMain`'s replacement ignored the duration it was given.
+
+**The `-timeout` of the gate runs above.** The review's figure of 368 s set against 600 s was a comparison with the
+default; that run did not use it.
+
+| Run above | Package `-timeout` |
+| :--- | :--- |
+| `go test -count=1` on this macOS machine (117 s) | none given: go test's default, 10m |
+| `go test -count=1` on the Windows laptop (368 s) | 60m |
+| `go test -count=3` on the failing Windows laptop (960 s) | 60m |
+| `-race -count=50` on the Linux machine (3,180 s) | 110m |
+
+**Fix.** `make test` and `make race` pass `-timeout $(TEST_TIMEOUT)`, 60m. `ci-local` and the CI workflow run tests
+through those two targets only, so both take it. The arithmetic: a fixture run expected to finish gives each go command
+20m, and the longest tests (`TestRun`, `TestStagedRun`) make three such runs in series, 3 x 20m = 60m. It is a hang
+guard, not a proof: a run makes more than one go command, and a host slow enough to take 20m over several of them would
+still be ended. The CI job's own `timeout-minutes: 30` is unchanged and ends a CI run first. The commands in
+`testdata/plants.json`, each of one test, are unchanged.
+
+`TestMain`'s replacement now records the durations asked for by a run whose context carries a recorder, and
+`TestGuardDuration` requires each guard of a module run and of a closure run to ask for the timeout plus grace, and the
+production `withTimeout` to set its context's deadline that long after it is made. It reads the deadline and waits for
+none. Plants FM2-22 (grace dropped), FM2-23 (a `withTimeout` that never ends) and FM2-24 (a guard that never ends at its
+one call) are each caught by it.
+
+**Red first.** On scratch copies, `TestGuardDuration` failed on each of the three plants: the guards asked for 20m0s
+where 22m0s was wanted; the production guard had no deadline; no guard was asked for. With every guard call delayed by
+60 s, as a loaded host would delay a go command, `go test -shuffle=on ./internal/mutate` under the default timeout
+panicked, `test timed out after 10m0s`, with `TestRun`, `TestStagedRun` and `TestBuildStage` still running, and with `-timeout 60m` it passed (968 s).
+
+**Gates** (mutate only).
+
+| Gate | Host | Result |
+| :--- | :--- | :--- |
+| `go test -count=1 -timeout 60m ./internal/mutate` | this macOS machine | exit 0 (98 s) |
+| `make pre-add-check` | this macOS machine | exit 0 |
+| `go test -count=1 -timeout 60m ./internal/mutate` | Windows laptop, native | exit 0 (402 s) |
+| `plants.py --phase FM2` | second Windows laptop, native | 24 plants, 24 caught |
+| `-race -count=50 GOMAXPROCS=2 -timeout 110m` of `TestGuardDuration` | Linux machine | exit 0 (1,263 s) |

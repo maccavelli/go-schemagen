@@ -28,12 +28,41 @@ import (
 // TestMain replaces the run's hang guard, the timeout plus grace, with a
 // deadline that never ends: no clock decides a test of this package, however
 // slow the host. A test of a deadline ends it itself through the deadline seam.
-// go test's own -timeout still ends a hang.
+// go test's own -timeout still ends a hang. The replacement records the duration
+// each guard asked for, for a run whose context carries a guardLog.
 func TestMain(m *testing.M) {
-	withTimeout = func(ctx context.Context, _ time.Duration) (context.Context, context.CancelFunc) {
+	withTimeout = func(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+		if l, ok := ctx.Value(guardKey{}).(*guardLog); ok {
+			l.add(d)
+		}
 		return context.WithCancel(ctx)
 	}
 	os.Exit(m.Run())
+}
+
+// productionGuard is withTimeout as a real run has it: a package variable is
+// initialized before TestMain replaces it.
+var productionGuard = withTimeout
+
+// guardKey is the context key of a run's guardLog.
+type guardKey struct{}
+
+// guardLog holds the durations a run's guards asked for.
+type guardLog struct {
+	mu    sync.Mutex
+	asked []time.Duration
+}
+
+func (l *guardLog) add(d time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.asked = append(l.asked, d)
+}
+
+func (l *guardLog) durations() []time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.asked)
 }
 
 // TestSites lists the operator sites of a fixture and checks each mutant's
@@ -1557,6 +1586,51 @@ func TestDeadlines(t *testing.T) {
 				t.Errorf("mutants %+v, want one timeout", rep.Mutants)
 			}
 		})
+	}
+}
+
+// TestGuardDuration pins the hang guard of a real run, the timeout plus grace,
+// which TestMain otherwise replaces: each go command of the pre-flight and each
+// mutant asks for that duration, and the production guard ends its context that
+// long after it is made. It reads the deadline and waits for none, so no clock
+// decides it.
+func TestGuardDuration(t *testing.T) {
+	needGo(t)
+	t.Parallel()
+	module := writeModule(t, moduleFiles)
+	staged := fixtureModule(t, "staged", "example.com/s")
+	for _, c := range []struct {
+		name   string
+		cfg    config
+		guards int // the pre-flight's commands and the mutants
+	}{
+		{"module", config{dir: module, files: "m.go", pkgs: "./...", timeout: finishTimeout, floor: finishFloor, jobs: 1,
+			only: "m.go:13:36"}, 2},
+		{"closure", stagedConfig(staged, "./b", sitePos+","+siteZeroF), 4},
+	} {
+		log := &guardLog{}
+		cfg := c.cfg
+		cfg.out = filepath.Join(t.TempDir(), "report.json")
+		if _, err := run(context.WithValue(t.Context(), guardKey{}, log), cfg, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		wait, err := time.ParseDuration(cfg.timeout)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := log.durations()
+		if len(got) != c.guards || slices.ContainsFunc(got, func(d time.Duration) bool { return d != wait+grace }) {
+			t.Errorf("%s: the run's guards asked for %v, want %d of %s", c.name, got, c.guards, wait+grace)
+		}
+	}
+
+	before := time.Now()
+	ctx, cancel := productionGuard(t.Context(), time.Hour)
+	after := time.Now()
+	defer cancel()
+	end, ok := ctx.Deadline()
+	if !ok || end.Before(before.Add(time.Hour)) || end.After(after.Add(time.Hour)) {
+		t.Errorf("the production guard of 1h: deadline %v, %v; want 1h after it is made", end, ok)
 	}
 }
 

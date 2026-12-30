@@ -2322,6 +2322,57 @@
       "expect": "--- FAIL: TestDeadlines"
     },
     {
+      "id": "FM2-22-guard-without-grace",
+      "phase": "FM2",
+      "row": "F11",
+      "file": "internal/mutate/exec.go",
+      "anchor": "\treturn withTimeout(ctx, cfg.wait+grace)\n",
+      "replacement": "\treturn withTimeout(ctx, cfg.wait)\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestGuardDuration$",
+        "./internal/mutate"
+      ],
+      "expect": "the run's guards asked for"
+    },
+    {
+      "id": "FM2-23-guard-never-ends",
+      "phase": "FM2",
+      "row": "F11",
+      "file": "internal/mutate/exec.go",
+      "anchor": "var withTimeout = context.WithTimeout\n",
+      "replacement": "var withTimeout = func(ctx context.Context, _ time.Duration) (context.Context, context.CancelFunc) {\n\treturn context.WithCancel(ctx)\n}\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestGuardDuration$",
+        "./internal/mutate"
+      ],
+      "expect": "the production guard of 1h"
+    },
+    {
+      "id": "FM2-24-no-guard-made",
+      "phase": "FM2",
+      "row": "F11",
+      "file": "internal/mutate/exec.go",
+      "anchor": "\treturn withTimeout(ctx, cfg.wait+grace)\n",
+      "replacement": "\treturn context.WithCancel(ctx)\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestGuardDuration$",
+        "./internal/mutate"
+      ],
+      "expect": "the run's guards asked for"
+    },
+    {
       "id": "EH0-01-plan-without-madr",
       "phase": "EH0",
       "row": "X4",
