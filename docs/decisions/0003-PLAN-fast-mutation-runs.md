@@ -1120,8 +1120,8 @@ default; that run did not use it.
 through those two targets only, so both take it. The arithmetic: a fixture run expected to finish gives each go command
 20m, and the longest tests (`TestRun`, `TestStagedRun`) make three such runs in series, 3 x 20m = 60m. It is a hang
 guard, not a proof: a run makes more than one go command, and a host slow enough to take 20m over several of them would
-still be ended. The CI job's own `timeout-minutes: 30` is unchanged and ends a CI run first. The commands in
-`testdata/plants.json`, each of one test, are unchanged.
+still be ended. ~~The CI job's own `timeout-minutes: 30` is unchanged and ends a CI run first.~~ *(Superseded the same
+day, "CI limit and grace pin" below.)* The commands in `testdata/plants.json`, each of one test, are unchanged.
 
 `TestMain`'s replacement now records the durations asked for by a run whose context carries a recorder, and
 `TestGuardDuration` requires each guard of a module run and of a closure run to ask for the timeout plus grace, and the
@@ -1143,3 +1143,14 @@ panicked, `test timed out after 10m0s`, with `TestRun`, `TestStagedRun` and `Tes
 | `go test -count=1 -timeout 60m ./internal/mutate` | Windows laptop, native | exit 0 (402 s) |
 | `plants.py --phase FM2` | second Windows laptop, native | 24 plants, 24 caught |
 | `-race -count=50 GOMAXPROCS=2 -timeout 110m` of `TestGuardDuration` | Linux machine | exit 0 (1,263 s) |
+
+**CI limit and grace pin** (second review, same ruling).
+
+1. With `TEST_TIMEOUT` at 60m, a hang in CI met the job's `timeout-minutes: 30` first, as a job kill that names no test,
+   where go test's own timeout names the running tests. The workflow now runs `make test TEST_TIMEOUT=10m` and
+   `make race TEST_TIMEOUT=10m`; the Makefile's 60m is unchanged for local runs. CI run 52344918352 took at most 68 s
+   in the test step and 136 s in the race step (both Windows), so 10m is over four times the slower one, and the two
+   limits' worst case stays inside the job's 30 minutes.
+2. `TestGuardDuration` built its expected duration from the code's own `grace` constant, so `grace` set to 0 passed. It
+   now expects the timeout plus a literal two minutes (row F11). Plant FM2-25 sets `grace` to 0. **Red first:** against
+   the old assertion FM2-25 was not caught (the command passed).

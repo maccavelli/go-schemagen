@@ -54,14 +54,18 @@ jobs:
       - name: toolchain and module check
         shell: bash
         run: make module-check PYTHON="$PYTHON"
+      # A shorter go test timeout than the Makefile's, so a hang ends inside
+      # the job's 30 minutes with go test naming the running tests, not as an
+      # unnamed job kill. The test step has taken about a minute and the race
+      # step about two.
       - name: tests
         shell: bash
-        run: make test
+        run: make test TEST_TIMEOUT=10m
       # On Windows -race needs cgo and the image's MinGW-w64 gcc.
       - name: race detector
         if: runner.os == 'Linux' || runner.os == 'Windows'
         shell: bash
-        run: make race
+        run: make race TEST_TIMEOUT=10m
       - name: govulncheck
         if: runner.os == 'Linux'
         run: make vuln

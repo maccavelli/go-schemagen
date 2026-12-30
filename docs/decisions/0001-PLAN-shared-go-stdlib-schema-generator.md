@@ -2448,3 +2448,17 @@ Owner rulings, verbatim:
 
 Record corrections of the same date, from the assessment: the row count (55), S10's test name, the P2 Files pointer,
 S55 in the Row-to-test note, and the "P2 closed" entry above. Nothing is built; P4 is not started.
+
+### P2 plants re-anchored (2026-12-29)
+
+`make plants` on the Linux machine at `5b89101` gave 200 plants, 197 caught, 3 failed: each of the three anchors no longer
+occurred in its file, so the plant was never applied. The code each row decides had moved under 0005; the rows, their
+tests and the plants' `expect` strings are unchanged, and each plant breaks the same property as before.
+
+| Plant | Row | Moved by | Now anchored in | Break |
+| :--- | :--- | :--- | :--- | :--- |
+| P2-19 | SM11 | `6e43454` (rooted path contract) | `output/tree.go`, the stale-file scan of `inspect` | stale detection reads a fixed header, not the layout's |
+| P2-24 | S49 | `f96e517` (cycle refusals typed `cycleError`) | `model/cycles.go`, `checkUnionCycles` | the check returns nil on a cycle |
+| P2-28 | S52 | `f96e517` (input checks moved to `checkInput`) | `model/bounds.go`, `checkInput` | the schema is read before it is checked |
+
+With the re-anchored plants and FM2-25, `make plants` on the Linux machine caught 204 of 204.

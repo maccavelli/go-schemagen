@@ -184,7 +184,9 @@ func TestSkip(t *testing.T) {
 
 // The go test -timeout of the fixtures' runs. No deadline of the run ends a go
 // command in these tests (TestMain), so -timeout is the one clock left around a
-// fixture's tests. A run expected to finish gets bounds no loaded host reaches.
+// fixture's tests. A run expected to finish gets bounds far above what it takes.
+// They are a hang guard, not a proof: the package test binary's own -timeout
+// (the Makefile's TEST_TIMEOUT, shorter in CI) can end the run first.
 // A mutant that hangs gets hangTimeout on its own command (shortHangs): the
 // timeout is what its case tests. It is long enough for what a case does before
 // it hangs, such as leaving its marker.
@@ -1618,9 +1620,12 @@ func TestGuardDuration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// The two minutes are row F11's decided grace, written out: built
+		// from the code's own constant, any grace would pass.
+		want := wait + 2*time.Minute
 		got := log.durations()
-		if len(got) != c.guards || slices.ContainsFunc(got, func(d time.Duration) bool { return d != wait+grace }) {
-			t.Errorf("%s: the run's guards asked for %v, want %d of %s", c.name, got, c.guards, wait+grace)
+		if len(got) != c.guards || slices.ContainsFunc(got, func(d time.Duration) bool { return d != want }) {
+			t.Errorf("%s: the run's guards asked for %v, want %d of %s", c.name, got, c.guards, want)
 		}
 	}
 
