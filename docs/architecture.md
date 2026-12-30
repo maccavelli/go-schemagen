@@ -189,6 +189,7 @@ scripts/
   mutate_merge.py                                G-mutate: merge a sharded run's chunks, carried and re-run logs into one log and report
   mutate_equiv.py                                G-mutate: a candidate run keeps every kill a reference run of the same tree makes, the tree proven by commit
   check_goos_tests.py                            G-mutate: every test with an operating-system condition is in testdata/goos-gated-tests.txt
+  no_breakaway_job.py                            run a command in a Windows job object that refuses breakaway, as GitHub's Windows runner does
   test_*.py                                      the scripts' tests, one file per script (unittest)
   testsupport.py                                 the tests' shared fixtures: temporary git repositories, script runs
 testdata/

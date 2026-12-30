@@ -5,6 +5,7 @@ Usage:
   mutate_run_shard.py launch --manifest FILE --host HOST [--label TEXT] [--timeout S] [--max-wait S] [--retain S]
                              [--ready-timeout S] [--heartbeat-s S] [--wrap ARGV_JSON] -- RUNNER...
   mutate_run_shard.py drive --manifest FILE --host HOST [--workdir DIR] [--heartbeat-s S] -- RUNNER...
+  mutate_run_shard.py task-start --spec FILE      (Windows: what launch's scheduled task runs)
 
 `launch` is what `run-on-host --detach --host HOST` runs on the host (rows F40 and F45 of
 docs/decisions/0003-MADR-fast-mutation-runs.md, as amended by dotfiles `0056-MADR-host-lock-for-detached-heavy-jobs.md`,
@@ -20,7 +21,12 @@ written its ready file, that is once the ticket is queued; it never waits for th
 `DEV_HOST_DETACH_DIR` set (run-on-host's hand-over of its work root), the ready file and the wrapper's log go there and
 `--work-root` names the current directory; otherwise they go to `<manifest dir>/<host>/`. Keeping the host awake is
 the wrapper's (HL14). Detaching: POSIX `start_new_session`; Windows the breakaway creation flags, and a one-shot
-scheduled task when breakaway is refused. A second detached job on the host queues behind the first; given
+scheduled task when the job this process is in refuses breakaway (GitHub's Windows runner does). A task starts with
+the user's own environment, so it runs `task-start` on a spec in the user's `%LOCALAPPDATA%` holding the wrapping
+command, its working directory and this process's environment; `task-start` deletes the spec as it reads it and
+runs the command with them, its output appended to the `.launch` file. The launcher deletes the task once its ready
+wait ends, and a task that never started is named (exit 1) with its spec removed, so it cannot start later. A
+refused `schtasks` step exits 2 and leaves nothing. A second detached job on the host queues behind the first; given
 `--max-wait 0`, its wrapper refuses at once with exit 75 in its log, and its driver never starts (HL22).
 
 `drive` is the job. It writes `<host>/driver.pid`, rewrites `<host>/heartbeat.json` (time, pid, sequence number,
@@ -38,6 +44,7 @@ import subprocess
 import sys
 import threading
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from mutate_shard import UsageError, load_manifest
@@ -54,6 +61,7 @@ REPLACE_PAUSE_S = 0.02
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 DETACHED_PROCESS = 0x00000008
 CREATE_BREAKAWAY_FROM_JOB = 0x01000000
+TASK_PREFIX = "mutate-run-shard-"
 
 
 def write_json(path: Path, data: dict, replace=os.replace) -> None:
@@ -179,8 +187,9 @@ def cmd_drive(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
-def spawn_detached(argv: list[str], cwd: Path, out_path: Path, work: Path) -> subprocess.Popen | None:
-    """Start argv detached from this process's session; None when it went to a scheduled task (Windows)."""
+def spawn_detached(argv: list[str], cwd: Path, out_path: Path) -> subprocess.Popen | ScheduledStart:
+    """Start argv detached from this process's session, its output in out_path; on Windows, when the job this
+    process is in refuses breakaway, through a one-shot scheduled task instead."""
     with open(out_path, "w", encoding="utf-8") as out:
         if os.name != "nt":
             return subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
@@ -191,24 +200,135 @@ def spawn_detached(argv: list[str], cwd: Path, out_path: Path, work: Path) -> su
                                     creationflags=flags, close_fds=True)
         except OSError as err:
             out.write(f"breakaway refused ({err}); starting a one-shot scheduled task\n")
-    schedule_once(argv, cwd, work)
-    return None
+    return schedule_once(argv, cwd, out_path)
 
 
-def schedule_once(argv: list[str], cwd: Path, work: Path) -> None:
-    """Windows: run argv once, now, as a scheduled task, through a command file (the task's command line is
-    limited to 261 characters)."""
-    name = f"mutate-run-shard-{time.time_ns()}"
-    script = work / f"{name}.cmd"
-    script.write_text(f'cd /d "{cwd}"\r\n{subprocess.list2cmdline(argv)}\r\n', encoding="utf-8", newline="")
-    for cmd in (["schtasks", "/Create", "/F", "/TN", name, "/SC", "ONCE", "/ST", "23:59", "/TR", str(script)],
-                ["schtasks", "/Run", "/TN", name]):
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+def run_schtasks(args: list[str]) -> subprocess.CompletedProcess:
+    return subprocess.run(["schtasks", *args], capture_output=True, text=True, check=False)
+
+
+def spec_dir() -> Path:
+    """The user's own directory for task specs: %LOCALAPPDATA% is readable only by the user, SYSTEM and the
+    administrators, the principals that can read this process's environment anyway."""
+    base = os.environ.get("LOCALAPPDATA", "")
+    if not base:
+        raise UsageError("LOCALAPPDATA is not set: no private directory for the scheduled task's spec")
+    path = Path(base) / TASK_PREFIX.rstrip("-")
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def task_xml(command: str, arguments: str, workdir: Path) -> str:
+    """A task definition with no trigger (it runs on `/Run` only), run as the user who registers it in that user's
+    session, that starts on battery, keeps running when the power goes, and has no execution limit: the wrapper's
+    own `--timeout` bounds the job."""
+    ns = "http://schemas.microsoft.com/windows/2004/02/mit/task"
+    task = ET.Element("Task", {"version": "1.2", "xmlns": ns})
+    info = ET.SubElement(task, "RegistrationInfo")
+    ET.SubElement(info, "Description").text = "mutate_run_shard.py: a one-shot detached start"
+    principal = ET.SubElement(ET.SubElement(task, "Principals"), "Principal", {"id": "Author"})
+    ET.SubElement(principal, "LogonType").text = "InteractiveToken"
+    ET.SubElement(principal, "RunLevel").text = "LeastPrivilege"
+    settings = ET.SubElement(task, "Settings")
+    for tag, value in (("MultipleInstancesPolicy", "IgnoreNew"), ("DisallowStartIfOnBatteries", "false"),
+                       ("StopIfGoingOnBatteries", "false"), ("AllowStartOnDemand", "true"), ("Enabled", "true"),
+                       ("ExecutionTimeLimit", "PT0S")):
+        ET.SubElement(settings, tag).text = value
+    action = ET.SubElement(ET.SubElement(task, "Actions", {"Context": "Author"}), "Exec")
+    ET.SubElement(action, "Command").text = command
+    ET.SubElement(action, "Arguments").text = arguments
+    ET.SubElement(action, "WorkingDirectory").text = str(workdir)
+    return '<?xml version="1.0" encoding="UTF-16"?>\n' + ET.tostring(task, encoding="unicode")
+
+
+class ScheduledStart:
+    """A wrapper started through a one-shot scheduled task. The task's process claims the spec by renaming it, so
+    finish() can tell whether it started; its exit is not observable here (poll() is always None)."""
+
+    def __init__(self, name: str, spec: Path, schtasks) -> None:
+        self.name = name
+        self.spec = spec
+        self.schtasks = schtasks
+
+    def poll(self) -> None:
+        return None
+
+    def finish(self) -> bool:
+        """Delete the task and remove an unread spec, so the task cannot start later; True when it had started.
+        Deleting a task leaves its running instance alone."""
+        try:
+            self.spec.unlink()
+            started = False
+        except FileNotFoundError:
+            started = True
+        proc = self.schtasks(["/Delete", "/F", "/TN", self.name])
         if proc.returncode != 0:
-            raise UsageError(f"{' '.join(cmd[:2])} exited {proc.returncode}: {(proc.stdout + proc.stderr).strip()}")
+            print(f"mutate_run_shard: schtasks /Delete of {self.name} exited {proc.returncode}: "
+                  f"{(proc.stdout + proc.stderr).strip()}", file=sys.stderr)
+        return started
 
 
-def wait_ready(ready: Path, child: subprocess.Popen | None, deadline: float) -> dict | None:
+def schedule_once(argv: list[str], cwd: Path, out_path: Path, env: dict[str, str] | None = None,
+                  schtasks=run_schtasks, specs: Path | None = None) -> ScheduledStart:
+    """Windows: run argv once, now, as a scheduled task. A scheduled task starts with the user's own environment
+    and none of this process's, so the task runs `task-start`, which reads the spec (argv, cwd, this process's
+    environment and the output file) and runs argv with it. A refused `schtasks` step raises UsageError and leaves
+    no task and no spec."""
+    specs = specs if specs is not None else spec_dir()
+    name = f"{TASK_PREFIX}{time.time_ns()}"
+    spec = specs / f"{name}.json"
+    definition = specs / f"{name}.xml"
+    data = {"argv": argv, "cwd": str(cwd), "env": dict(os.environ if env is None else env), "out": str(out_path)}
+    fd = os.open(spec, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+    arguments = subprocess.list2cmdline([str(Path(__file__).resolve()), "task-start", "--spec", str(spec)])
+    definition.write_text(task_xml(sys.executable, arguments, specs), encoding="utf-16")
+    with open(out_path, "a", encoding="utf-8") as out:
+        out.write(f"scheduled task {name}\n")
+    created = False
+    try:
+        for args in (["/Create", "/F", "/TN", name, "/XML", str(definition)], ["/Run", "/TN", name]):
+            proc = schtasks(args)
+            if proc.returncode != 0:
+                raise UsageError(f"schtasks {args[0]} exited {proc.returncode}: {(proc.stdout + proc.stderr).strip()}")
+            created = True
+    except BaseException:
+        spec.unlink(missing_ok=True)
+        if created:
+            schtasks(["/Delete", "/F", "/TN", name])
+        raise
+    finally:
+        definition.unlink(missing_ok=True)
+    return ScheduledStart(name, spec, schtasks)
+
+
+def cmd_task_start(args: argparse.Namespace) -> int:
+    """The scheduled task's process: claim the spec (a rename, so a launcher that gave up and removed it wins),
+    delete it, and run the wrapper with the spec's argv, working directory and environment, appending its output
+    to the launcher's file. It holds no handle and no working directory in the launcher's directories."""
+    claimed = args.spec.with_name(args.spec.name + ".claimed")
+    try:
+        os.replace(args.spec, claimed)
+    except FileNotFoundError:
+        print(f"mutate_run_shard: {args.spec} is gone: the launcher gave up on this task; nothing run",
+              file=sys.stderr)
+        return 2
+    try:
+        data = json.loads(claimed.read_text(encoding="utf-8"))
+    finally:
+        claimed.unlink(missing_ok=True)
+    with open(data["out"], "a", encoding="utf-8") as out:
+        try:
+            child = subprocess.Popen(data["argv"], cwd=data["cwd"], env=data["env"], stdin=subprocess.DEVNULL,
+                                     stdout=out, stderr=subprocess.STDOUT, close_fds=True)
+        except OSError as err:
+            out.write(f"mutate_run_shard: the scheduled task could not start the wrapper: {err}\n")
+            return 127
+    return child.wait()
+
+
+def wait_ready(ready: Path, child: subprocess.Popen | ScheduledStart | None, deadline: float) -> dict | None:
     """The ready file's content once it is complete, or None when the child ended first or time ran out."""
     while time.monotonic() < deadline:
         if ready.is_file():
@@ -249,9 +369,16 @@ def cmd_launch(args: argparse.Namespace) -> int:
     job = [sys.executable, str(Path(__file__).resolve()), "drive", "--manifest", str(args.manifest.resolve()),
            "--host", args.host, "--workdir", os.getcwd(), "--heartbeat-s", str(args.heartbeat_s), "--", *args.runner]
     argv = [*wrap, *wrap_args, "--", *job]
-    child = spawn_detached(argv, Path.cwd(), Path(str(log) + ".launch"), work)
-    data = wait_ready(ready, child, time.monotonic() + args.ready_timeout)
+    child = spawn_detached(argv, Path.cwd(), Path(str(log) + ".launch"))
+    try:
+        data = wait_ready(ready, child, time.monotonic() + args.ready_timeout)
+    finally:
+        started = child.finish() if isinstance(child, ScheduledStart) else True
     if data is None:
+        if not started:
+            print(f"FAIL host {args.host}: the scheduled task {child.name} never started within "
+                  f"{args.ready_timeout:g} s; the task and its spec are removed, so it cannot start later")
+            return 1
         tail = Path(str(log) + ".launch").read_text(encoding="utf-8", errors="replace").strip()[-400:]
         print(f"FAIL host {args.host}: the wrapper wrote no ready file {ready} ({tail or 'no output'})")
         return 1
@@ -265,6 +392,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     la = sub.add_parser("launch", help="start the detached driver under the host's run lock")
     dr = sub.add_parser("drive", help="run the host's chunks in order (the detached job)")
+    ts = sub.add_parser("task-start", help="(Windows) the scheduled task's process: run the wrapper from its spec")
+    ts.add_argument("--spec", type=Path, required=True)
     for p in (la, dr):
         p.add_argument("--manifest", type=Path, required=True)
         p.add_argument("--host", required=True)
@@ -283,6 +412,8 @@ def main(argv: list[str] | None = None) -> int:
             if args.timeout < 1:
                 raise UsageError("--timeout must be positive: every detached job has a bound")
             return cmd_launch(args)
+        if args.cmd == "task-start":
+            return cmd_task_start(args)
         return cmd_drive(args)
     except (UsageError, OSError, ValueError) as err:
         print(f"mutate_run_shard: {err}", file=sys.stderr)

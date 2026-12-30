@@ -3567,6 +3567,120 @@
         "test_mutate_run_shard.py"
       ],
       "expect": "FAIL: test_cleanup_waits_for_the_wrapper_of_a_test_that_ended_early ("
+    },
+    {
+      "id": "FM1-57-task-start-drops-the-launcher-environment",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "            child = subprocess.Popen(data[\"argv\"], cwd=data[\"cwd\"], env=data[\"env\"], stdin=subprocess.DEVNULL,\n",
+      "replacement": "            child = subprocess.Popen(data[\"argv\"], cwd=data[\"cwd\"], env=None, stdin=subprocess.DEVNULL,\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_a_scheduled_start_carries_the_environment_cwd_and_output ("
+    },
+    {
+      "id": "FM1-58-scheduled-task-not-deleted",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "        proc = self.schtasks([\"/Delete\", \"/F\", \"/TN\", self.name])\n",
+      "replacement": "        proc = subprocess.CompletedProcess([], 0, \"\", \"\")\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_the_scheduled_task_is_deleted_on_every_path ("
+    },
+    {
+      "id": "FM1-59-task-start-loses-the-wrapper-output",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "                                     stdout=out, stderr=subprocess.STDOUT, close_fds=True)\n",
+      "replacement": "                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_a_scheduled_start_carries_the_environment_cwd_and_output ("
+    },
+    {
+      "id": "FM1-60-task-refuses-to-start-on-battery",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "(\"DisallowStartIfOnBatteries\", \"false\")",
+      "replacement": "(\"DisallowStartIfOnBatteries\", \"true\")",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_the_task_definition_runs_on_battery_without_a_limit ("
+    },
+    {
+      "id": "FM1-61-unstarted-task-spec-kept",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "            self.spec.unlink()\n            started = False\n",
+      "replacement": "            if not self.spec.exists():\n                raise FileNotFoundError(self.spec)\n            started = False\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_a_task_that_never_starts_is_named_and_removed ("
+    },
+    {
+      "id": "FM1-62-refused-scheduler-keeps-the-spec",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "        spec.unlink(missing_ok=True)\n        if created:\n",
+      "replacement": "        if created:\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_a_refused_scheduler_leaves_nothing ("
     }
   ]
 }

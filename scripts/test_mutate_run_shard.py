@@ -14,22 +14,32 @@ Before its last signal (the exit record), the stand-in wrapper lets go of everyt
 the test's temporary directory: its stdout and stderr (the launcher's `.launch` file) and its working directory. On
 Windows an open handle or a working directory keeps a file or directory from being removed, so otherwise the test's
 cleanup races the wrapper's exit (WinError 32).
+
+The Windows fallback, a one-shot scheduled task when breakaway is refused, is tested twice (the dated deviation of
+2026-12-30 in docs/decisions/0003-PLAN-fast-mutation-runs.md): on Windows the launch tests run again with each
+launcher inside a job object that refuses breakaway, as on GitHub's runner, through the real Task Scheduler; on every
+OS through a stand-in for `schtasks` that starts the task's action from its definition with a scrubbed environment.
 """
 from __future__ import annotations
 
 import contextlib
 import io
 import json
+import os
+import re
+import shlex
+import subprocess
 import sys
 import tempfile
 import threading
 import time
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest import mock
 
 import mutate_run_shard
-from testsupport import refused_reads, run_script
+from testsupport import SCRIPTS, refused_reads, run_script
 
 BOUND_S = 60.0
 # The runner's guard against a hang: far above every wait of the test, so it ends a runner only after the test has
@@ -310,7 +320,7 @@ class RunShardTest(unittest.TestCase):
                 self.release(hold)
             real_wait_for(check, what)
 
-        class Probe(RunShardTest):
+        class Probe(type(self)):  # the class running this test, so the job variant launches in its job too
             def setUp(probe) -> None:
                 real_cleanup = tempfile.TemporaryDirectory.cleanup
 
@@ -332,6 +342,34 @@ class RunShardTest(unittest.TestCase):
         self.assertEqual((result.errors, result.failures), ([], []))
         self.assertEqual(at_removal, [[0]], "the directory was removed while the wrapper was still running")
 
+    def test_a_task_that_never_starts_is_named_and_removed(self) -> None:
+        # The fallback's task is registered but never runs (no interactive session, a policy): the launch names it,
+        # deletes the task and removes the unread spec, so a trampoline that starts later runs nothing.
+        manifest = self.plan("run", sites=2)
+        specs = self.root / "specs"
+        specs.mkdir()
+        sched = StandInScheduler(run=False)
+
+        def spawn(argv: list[str], cwd: Path, out_path: Path):
+            out_path.write_text("breakaway refused (injected)\n", encoding="utf-8")
+            return mutate_run_shard.schedule_once(argv, cwd, out_path, schtasks=sched, specs=specs)
+
+        out = io.StringIO()
+        with mock.patch.object(mutate_run_shard, "spawn_detached", spawn), mock.patch.dict(os.environ, self.env), \
+                contextlib.redirect_stdout(out), contextlib.chdir(self.root):
+            code = mutate_run_shard.main(["launch", "--manifest", str(manifest), "--host", "h", "--wrap",
+                                          json.dumps([sys.executable, str(self.root / "wrapper.py")]),
+                                          "--ready-timeout", "0", "--", *self.runner({})])
+        self.assertEqual(code, 1, out.getvalue())
+        [name] = sched.tasks
+        self.assertIn(f"the scheduled task {name} never started", out.getvalue())
+        self.assertIn(["/Delete", "/F", "/TN", name], sched.calls)
+        self.assertEqual(sorted(p.name for p in specs.iterdir()), [])
+        proc = run_script("mutate_run_shard.py", "task-start", "--spec", sched.spec_of(name), cwd=self.root,
+                          env=self.env)
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertEqual(self.records(), [], "a trampoline started after the launcher gave up ran the wrapper")
+
     def test_launch_refuses_a_bad_wrap_and_a_zero_timeout(self) -> None:
         manifest = self.plan("run", sites=2)
         full = dict(self.env)
@@ -341,6 +379,167 @@ class RunShardTest(unittest.TestCase):
         proc = run_script("mutate_run_shard.py", "launch", "--manifest", str(manifest), "--host", "zz", "--", "x",
                           cwd=self.root, env=full)
         self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+
+
+@unittest.skipUnless(os.name == "nt", "job objects are Windows only; the fallback is tested on every OS below")
+class RunShardNoBreakawayTest(RunShardTest):
+    """The launch tests again, each launcher inside a job object that refuses breakaway (scripts/no_breakaway_job.py),
+    as every step of GitHub's Windows runner is. Breakaway fails there with WinError 5, so each launch must take the
+    scheduled-task fallback, and must leave no task registered (the dated deviation of 2026-12-30, CI's breakaway)."""
+
+    test_failed_chunk_does_not_stop_the_next = None
+    test_a_refused_heartbeat_read_does_not_fail_the_chunk = None
+    test_a_task_that_never_starts_is_named_and_removed = None
+    test_launch_refuses_a_bad_wrap_and_a_zero_timeout = None
+
+    def launch(self, manifest: Path, runner: list[str], *extra: str, env: dict[str, str] | None = None):
+        full = {**self.env, **(env or {})}
+        before = set(self.root.rglob("*.launch"))
+        proc = run_script("no_breakaway_job.py", "--", sys.executable, str(SCRIPTS / "mutate_run_shard.py"),
+                          "launch", "--manifest", str(manifest), "--host", "h",
+                          "--wrap", json.dumps([sys.executable, str(self.root / "wrapper.py")]),
+                          "--heartbeat-s", "0.05", "--ready-timeout", str(BOUND_S), *extra, "--", *runner,
+                          cwd=self.root, env=full)
+        self.launched += proc.returncode == 0
+        new = sorted(set(self.root.rglob("*.launch")) - before)
+        self.assertEqual(len(new), 1, new)
+        text = new[0].read_text(encoding="utf-8", errors="replace")
+        task = re.search(r"scheduled task (mutate-run-shard-\d+)", text)
+        self.assertIsNotNone(task, f"the launch did not take the scheduled-task fallback: {text}")
+        query = subprocess.run(["schtasks", "/Query", "/TN", task.group(1)], capture_output=True, text=True,
+                               check=False)
+        self.assertNotEqual(query.returncode, 0, f"the scheduled task {task.group(1)} was left registered")
+        return proc
+
+
+# The environment a scheduled task's process starts with: none of the launcher's own variables.
+SCRUBBED_KEYS = ("PATH", "SYSTEMROOT", "SystemRoot")
+
+PROBE = r'''
+import json, os, sys
+from pathlib import Path
+Path(sys.argv[1]).write_text(json.dumps({"marker": os.environ.get("SHARD_TEST_MARKER"), "cwd": os.getcwd()}))
+print("probe-output")
+'''
+
+
+class StandInScheduler:
+    """Stands in for `schtasks`: records every call, keeps each task's definition, and on `/Run` starts the task's
+    action as Task Scheduler does, from its definition, in its working directory, with a scrubbed environment."""
+
+    NS = "{http://schemas.microsoft.com/windows/2004/02/mit/task}"
+
+    def __init__(self, refuse: str | None = None, run: bool = True) -> None:
+        self.refuse = refuse
+        self.run = run
+        self.calls: list[list[str]] = []
+        self.tasks: dict[str, ET.Element] = {}
+        self.procs: list[subprocess.Popen] = []
+
+    def __call__(self, args: list[str]) -> subprocess.CompletedProcess:
+        self.calls.append(list(args))
+        if args[0] == self.refuse:
+            return subprocess.CompletedProcess(args, 1, "", f"ERROR: {args[0]} refused (injected)")
+        name = args[args.index("/TN") + 1]
+        if args[0] == "/Create":
+            self.tasks[name] = ET.fromstring(Path(args[args.index("/XML") + 1]).read_bytes())
+        elif args[0] == "/Run" and self.run:
+            command, arguments, workdir = (self.find(name, tag).text for tag in ("Command", "Arguments",
+                                                                                 "WorkingDirectory"))
+            line = f'"{command}" {arguments}' if os.name == "nt" else [command, *shlex.split(arguments)]
+            env = {k: os.environ[k] for k in SCRUBBED_KEYS if k in os.environ}
+            self.procs.append(subprocess.Popen(line, cwd=workdir, env=env, stdin=subprocess.DEVNULL,
+                                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        return subprocess.CompletedProcess(args, 0, "SUCCESS", "")
+
+    def find(self, name: str, tag: str) -> ET.Element:
+        found = self.tasks[name].find(f".//{self.NS}{tag}")
+        if found is None:
+            raise AssertionError(f"task {name} has no {tag}")
+        return found
+
+    def spec_of(self, name: str) -> str:
+        args = shlex.split(self.find(name, "Arguments").text, posix=os.name != "nt")
+        return args[args.index("--spec") + 1].strip('"')
+
+    def wait(self) -> None:
+        for proc in self.procs:
+            proc.wait(timeout=BOUND_S)
+
+
+class ScheduledStartTest(unittest.TestCase):
+    """The scheduled-task fallback on every OS, through a stand-in for `schtasks` (row F45, the dated deviation of
+    2026-12-30 in docs/decisions/0003-PLAN-fast-mutation-runs.md)."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory(prefix="test-mutate-task-")
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.specs = self.root / "specs"
+        self.specs.mkdir()
+        self.cwd = self.root / "launch cwd"  # a space, so the definition's quoting is exercised
+        self.cwd.mkdir()
+        self.out = self.root / "wrapper.log.launch"
+        self.out.write_text("breakaway refused (injected)\n", encoding="utf-8")
+        (self.root / "probe.py").write_text(PROBE, encoding="utf-8")
+        self.result = self.root / "result.json"
+
+    def schedule(self, sched: StandInScheduler, **env: str):
+        argv = [sys.executable, str(self.root / "probe.py"), str(self.result)]
+        started = mutate_run_shard.schedule_once(argv, self.cwd, self.out, env={**os.environ, **env},
+                                                 schtasks=sched, specs=self.specs)
+        self.addCleanup(sched.wait)
+        return started
+
+    def test_a_scheduled_start_carries_the_environment_cwd_and_output(self) -> None:
+        sched = StandInScheduler()
+        started = self.schedule(sched, SHARD_TEST_MARKER="from-the-launcher")
+        wait_for(self.result.exists, "the scheduled wrapper running")
+        sched.wait()
+        seen = json.loads(self.result.read_text(encoding="utf-8"))
+        self.assertEqual(seen["marker"], "from-the-launcher", "the launcher's environment did not reach the wrapper")
+        self.assertEqual(Path(seen["cwd"]).resolve(), self.cwd.resolve())
+        log = self.out.read_text(encoding="utf-8")
+        self.assertTrue(log.startswith("breakaway refused (injected)\n"), log)
+        self.assertIn("probe-output", log, "the wrapper's output did not reach the .launch file")
+        self.assertTrue(started.finish(), "a task that ran counted as never started")
+        self.assertEqual(sorted(p.name for p in self.specs.iterdir()), [], "the spec or the definition was left")
+
+    def test_the_scheduled_task_is_deleted_on_every_path(self) -> None:
+        for run in (True, False):
+            with self.subTest(task_runs=run):
+                sched = StandInScheduler(run=run)
+                started = self.schedule(sched)
+                if run:
+                    wait_for(self.result.exists, "the scheduled wrapper running")
+                    sched.wait()
+                self.assertEqual(started.finish(), run)
+                self.assertIn(["/Delete", "/F", "/TN", started.name], sched.calls)
+                self.assertEqual(sorted(p.name for p in self.specs.iterdir()), [])
+                self.result.unlink(missing_ok=True)
+
+    def test_the_task_definition_runs_on_battery_without_a_limit(self) -> None:
+        sched = StandInScheduler(run=False)
+        started = self.schedule(sched)
+        self.addCleanup(started.finish)
+        settings = {tag: sched.find(started.name, tag).text for tag in
+                    ("DisallowStartIfOnBatteries", "StopIfGoingOnBatteries", "ExecutionTimeLimit", "LogonType")}
+        self.assertEqual(settings, {"DisallowStartIfOnBatteries": "false", "StopIfGoingOnBatteries": "false",
+                                    "ExecutionTimeLimit": "PT0S", "LogonType": "InteractiveToken"})
+        self.assertIsNone(sched.tasks[started.name].find(f"{sched.NS}Triggers"), "a one-shot task needs no trigger")
+        self.assertEqual(sched.find(started.name, "Command").text, sys.executable)
+
+    def test_a_refused_scheduler_leaves_nothing(self) -> None:
+        for step in ("/Create", "/Run"):
+            with self.subTest(refused=step):
+                sched = StandInScheduler(refuse=step)
+                with self.assertRaises(mutate_run_shard.UsageError) as caught:
+                    self.schedule(sched)
+                self.assertIn(f"schtasks {step} exited 1", str(caught.exception))
+                self.assertEqual(sorted(p.name for p in self.specs.iterdir()), [])
+                deleted = [c for c in sched.calls if c[0] == "/Delete"]
+                self.assertEqual(len(deleted), 1 if step == "/Run" else 0, sched.calls)
+                self.assertFalse(self.result.exists())
 
 
 class WaitReadyTest(unittest.TestCase):

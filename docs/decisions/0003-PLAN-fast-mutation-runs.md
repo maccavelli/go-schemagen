@@ -1199,3 +1199,108 @@ only `ValueError`), `FM1-55` (the launcher does), `FM1-56` (the cleanup does not
 | `plants.py --phase FM1` | the Linux machine | 56 plants, 56 caught |
 
 **Exit.** No blocker. F45's row is unchanged: it states the writer's retry, and the readers now follow the same count.
+
+### Deviation, 2026-12-30 (CI's breakaway: the scheduled-task fallback never ran the wrapper)
+
+Owner ruling, verbatim: "Diagnose and fix (Recommended)". The option read: under 0003, red-first, reproduce CI's
+no-breakaway job object on a Windows laptop, find why the scheduled-task fallback writes no ready file, fix it or the
+launcher, plant it.
+
+**Failure.** CI run 52739554720 on the pushed `main` (the job `validate (windows-2025, 1.27.5)`, step "script tests"):
+185 tests, 4 failures, all in `test_mutate_run_shard.py`, each `the wrapper wrote no ready file ... (breakaway refused
+([WinError 5] Access is denied); starting a one-shot scheduled task)`. macOS and Linux passed, and so did both Windows
+laptops before the push: their sessions are in no job that refuses breakaway, so the fallback had never run anywhere.
+
+**Reproduced.** `scripts/no_breakaway_job.py` (new, with `test_no_breakaway_job.py`) runs a command in a fresh job
+object whose limits leave `JOB_OBJECT_LIMIT_BREAKAWAY_OK` unset, as the CI runner's job does. On the first Windows
+laptop, `python -m unittest discover -s scripts -p test_mutate_run_shard.py` inside it gave the same 4 failures with
+the same message, each after the test's 60 s ready wait.
+
+**Cause, with evidence.** The task was created and run, and the wrapper it started died before it wrote the ready file,
+because a scheduled task does not inherit the environment of the process that starts it.
+
+* `schtasks /Query /V /XML` after the reproduction listed 4 tasks `mutate-run-shard-<n>`, each `Last Run Time` the second
+  it was made and `Last Result` 1, run as the launching user with logon type `InteractiveToken`.
+* A probe started through the launcher's own `schedule_once` saw none of the launcher's variables (a marker set in the
+  launcher was absent), the right working directory, session 1 (the console session; the launcher ran in the ssh
+  session), and the user's own `TEMP`.
+* The tests' stand-in wrapper reads `STANDIN_RECORD` from its environment before it writes the ready file, so it raised
+  `KeyError` and exited 1, the tasks' `Last Result`. Production loses the same way: `run-on-host`'s variables
+  (`DEV_HOST_DETACH_DIR` and the rest), the session's `PATH` and any Go setting never reach `run-heavy` and the driver.
+* The wrapper's output was lost: the fallback closed the `.launch` file before the task ran, so no traceback was seen.
+* Not the cause: the short and long forms of the temp path (CI's messages show the runner's user directory both as `RUNNER~1` and in full). The
+  launcher resolves the manifest's directory to the long form, and the wrapper writes the ready file at the very string
+  the launcher waits on, so both forms name one directory.
+
+**Found with it, same fallback.** Every task was left registered (nothing deleted it: 4 on the laptop after the run).
+Each was made by `schtasks /Create /SC ONCE /ST 23:59 /TR`, whose defaults are `DisallowStartIfOnBatteries` and
+`StopIfGoingOnBatteries` both true and a 72 hour execution limit, so on a laptop on battery the task does not start,
+and unplugging a laptop ends a running driver. Deleting a running task leaves its running instance alone (a probe
+outlived its task's deletion on the laptop).
+
+**Nested jobs, seen on the second Windows laptop** (a probe of `IsProcessInJob` and the innermost job's limit flags).
+Its ssh session is in no job, and a breakaway start from it lands in no job. In a job that refuses breakaway, a
+breakaway start is refused (WinError 5), and it is refused too from such a job nested in one that allows it. From a
+job that allows breakaway nested in one that refuses it, the start succeeds and the new process is still in a job,
+the outer one (limit flags 0). Breakaway is decided by the innermost job, and it leaves only that one.
+
+**Cases** (decided under F45's fallback; the MADR's F45 carries a dated note).
+
+| Case | Outcome | Test |
+| :--- | :--- | :--- |
+| Breakaway allowed | unchanged: the wrapper starts with the breakaway flags | the four launch tests, plain, on each Windows laptop |
+| Breakaway refused, the task runs | the task runs `mutate_run_shard.py task-start --spec S`, which reads the spec (the wrapper's argument list, working directory and the launcher's whole environment), deletes it, and runs the wrapper with them, its output appended to the `.launch` file; the trampoline holds no handle and no working directory in the launcher's directories | the four launch tests inside `no_breakaway_job.py` on Windows (`RunShardNoBreakawayTest`), and on every OS `test_a_scheduled_start_carries_the_environment_cwd_and_output` through a stand-in scheduler |
+| The task is left registered | the launcher deletes it once its ready wait ends, on every path (the running instance survives) | `test_the_scheduled_task_is_deleted_on_every_path`; on Windows `RunShardNoBreakawayTest` checks `schtasks` no longer knows the task |
+| A laptop on battery | the task is registered from XML with `DisallowStartIfOnBatteries` and `StopIfGoingOnBatteries` false and no execution limit (the wrapper's `--timeout` bounds the job) | `test_the_task_definition_runs_on_battery_without_a_limit` |
+| Breakaway refused, Task Scheduler refuses (`/Create` or `/Run` fails) | the refusal as before: `launch` exits 2 naming the `schtasks` step and its output; nothing is left (no task, no spec) | `test_a_refused_scheduler_leaves_nothing` |
+| The task is registered but never starts (no interactive session for the user, a policy) | at the ready wait's end `launch` exits 1 with `the scheduled task <name> never started`, deletes the task and removes the unread spec, so it cannot start later; a trampoline that starts after that finds no spec and runs nothing | `test_a_task_that_never_starts_is_named_and_removed` |
+| The task starts and the wrapper ends with no ready file | as for a breakaway start: `launch` exits 1 at the ready wait's end with the `.launch` file's tail, which now holds the wrapper's own output | `test_a_scheduled_start_carries_the_environment_cwd_and_output` (its wrapper's output is in the tail) |
+| Nested jobs, the innermost refuses breakaway (CI's runner; the tests' job inside it) | WinError 5, the fallback, as above | `RunShardNoBreakawayTest` on CI, where its job nests in the runner's; `test_the_command_runs_in_a_job_without_breakaway` |
+| Nested jobs, the innermost allows breakaway and an outer one refuses it | **open, put to the owner:** the start succeeds and the wrapper stays in the outer job (evidence above), so a job that ends its processes would end the driver. No host runs the launcher so today: the hosts' ssh sessions are in no job, and CI's runner job refuses breakaway | none until ruled |
+| Short and long path forms | no translation: the spec carries the launcher's strings unchanged | the spec round trip in `test_a_scheduled_start_carries_the_environment_cwd_and_output`; CI's short `TEMP` |
+| The spec holds the environment | it is written in the user's own `%LOCALAPPDATA%\mutate-run-shard`, readable by the same principals that can read the launcher's environment (the user, SYSTEM, administrators), deleted by the trampoline as it reads it, and by the launcher on every other path | `test_a_task_that_never_starts_is_named_and_removed`, `test_a_refused_scheduler_leaves_nothing` |
+
+**Red first.** On the first Windows laptop, with the new tests over the unfixed launcher, `test_mutate_run_shard.py`
+gave 4 failures and 7 errors: the four launch tests in the job, each `the launch did not take the scheduled-task
+fallback` (the old fallback wrote no task name and no output), and the new fallback tests (7, subtests counted),
+whose calls the old `schedule_once` and `spawn_detached` did not accept (`TypeError`). The same tests' plain run passed there, on the breakaway path. The
+harness's own tests were red against a missing `no_breakaway_job.py` on the laptop and on this macOS machine. Every
+wait is for an event; the never-started case is decided by the spec still being there, not by a clock.
+
+**Fix.** `mutate_run_shard.py`: the fallback above (`schedule_once`, `ScheduledStart`, the `task-start` command);
+`launch` deletes the task in a `finally` after its ready wait. `no_breakaway_job.py` and its tests are new. The
+harness's control test first compared its result with the host's own; inside a job that refuses breakaway (the
+second laptop's run in the harness) that read `refused 5` outside and `allowed` inside, which is how the nested-job
+evidence above was found. The control now asserts `allowed`, which holds on every host.
+
+**Plants.** `FM1-57` (`task-start` drops the spec's environment), `FM1-58` (the task never deleted), `FM1-59` (the
+wrapper's output lost), `FM1-60` (the task refuses to start on battery), `FM1-61` (an unstarted task's spec kept),
+`FM1-62` (a refused scheduler keeps the spec): each caught by its test on the Linux machine, through the stand-in
+scheduler. On the first Windows laptop, through the real Task Scheduler, from a plants file kept out of
+`testdata/plants.json` because its tests run only on Windows: the environment dropped is caught by the launch tests
+in the job, the task never deleted by their `schtasks /Query` check (`was left registered`), and the harness allowing
+breakaway, or never allowing it, by its two tests: 4 plants, 4 caught.
+
+**Clean-up.** The reproductions, and the plant that stops the deletion, left tasks on the first laptop; they were
+deleted with `schtasks /Delete`, and afterwards neither laptop held a `mutate-run-shard-*` task, a spec, or a process
+of the launcher, the wrapper or the runner.
+
+| Gate | Host | Result |
+| :--- | :--- | :--- |
+| `make pre-add-check` (with `test-scripts`, records and markdownlint) | this macOS machine | exit 0 (201 tests) |
+| `make test-scripts` | the Linux machine | exit 0 (201 tests) |
+| `make PYTHON=python test-scripts` | the first Windows laptop, native | exit 0 (201 tests) |
+| `make PYTHON=python test-scripts` inside `no_breakaway_job.py` | the first Windows laptop, native | exit 0 (201 tests, no straggler) |
+| `make PYTHON=python test-scripts` | the second Windows laptop, native | exit 0 (201 tests) |
+| `make PYTHON=python test-scripts` inside `no_breakaway_job.py` | the second Windows laptop, native | exit 0 (201 tests, no straggler) |
+| `plants.py --phase FM1` | the Linux machine | 62 plants, 62 caught |
+| Windows-only plants (above) | the first Windows laptop, native | 4 plants, 4 caught |
+
+The first runs of the harness-wrapped suite on both laptops failed only the old control test (above); every launch test
+passed there through the real Task Scheduler. CI itself is the last check: GitHub's runner refuses breakaway, so its
+`script tests` step now runs both the plain launch tests and `RunShardNoBreakawayTest` through the fallback. If its
+user had no interactive session there, the launch would now say `the scheduled task ... never started` rather than
+wait for a ready file.
+
+**Exit.** CI's four failures are reproduced, explained and fixed. One case is open for the owner: a launcher in a job
+that allows breakaway inside one that refuses it.
