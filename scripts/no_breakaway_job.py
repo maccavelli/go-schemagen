@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """Run a command inside a new Windows job object that refuses breakaway, as GitHub's Windows runner does.
 
-Usage: no_breakaway_job.py [--allow-breakaway] -- CMD...
+Usage: no_breakaway_job.py [--allow-breakaway | --nested] -- CMD...
 
 The command starts suspended, is put in a fresh job whose limits leave `JOB_OBJECT_LIMIT_BREAKAWAY_OK` and
 `JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK` unset (--allow-breakaway, the control, sets the first only: the second would
 take every child out of the job unasked, and no straggler could be seen), and is then resumed, so
 it and every process it starts are in the job from their first instruction; a `CREATE_BREAKAWAY_FROM_JOB` start
 inside it fails with WinError 5. A job nests inside the one this process is in, if any.
+
+--nested puts the command in a second job inside the first, one that allows breakaway: a breakaway start succeeds
+there and leaves only the inner job, so the new process stays in the outer one, which counts it as a straggler.
+The command is assigned to the outer job first, then the inner, as Windows requires to nest them.
 
 When the command ends, a process it left in the job is a straggler: each is counted, the job is ended, and the
 harness exits 1 with a FAIL line even when the command exited 0. Otherwise it exits with the command's status. On
@@ -98,25 +102,40 @@ def active_processes(job, k, ctypes, Accounting) -> int:
     return int(info.ActiveProcesses)
 
 
-def run_in_job(argv: list[str], allow_breakaway: bool = False) -> tuple[int, int]:
-    """Run argv in a new job; return (its exit status, the processes it left in the job, since ended)."""
+def create_job(allow_breakaway: bool, k, ctypes, Extended):
+    job = k.CreateJobObjectW(None, None)
+    _check(job, "CreateJobObjectW", ctypes)
+    limits = Extended()
+    if allow_breakaway:
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_BREAKAWAY_OK
+    ok = k.SetInformationJobObject(job, JobObjectExtendedLimitInformation, ctypes.byref(limits),
+                                   ctypes.sizeof(limits))
+    if not ok:
+        error = ctypes.get_last_error()
+        k.CloseHandle(job)
+        raise OSError(error, "SetInformationJobObject failed")
+    return job
+
+
+def run_in_job(argv: list[str], allow_breakaway: bool = False, nested: bool = False) -> tuple[int, int]:
+    """Run argv in a new job (nested: in a second one inside it that allows breakaway); return (its exit status,
+    the processes it left in the outer job, since ended)."""
     if os.name != "nt":
         raise UsageError("job objects are Windows only")
     ctypes, k, nt, Extended, Accounting = _win32()
-    job = k.CreateJobObjectW(None, None)
-    _check(job, "CreateJobObjectW", ctypes)
+    job = create_job(allow_breakaway, k, ctypes, Extended)
+    inner = None
     try:
-        limits = Extended()
-        if allow_breakaway:
-            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_BREAKAWAY_OK
-        _check(k.SetInformationJobObject(job, JobObjectExtendedLimitInformation, ctypes.byref(limits),
-                                         ctypes.sizeof(limits)), "SetInformationJobObject", ctypes)
+        if nested:
+            inner = create_job(True, k, ctypes, Extended)
         proc = subprocess.Popen(argv, creationflags=CREATE_SUSPENDED)
         handle = None
         try:
             handle = k.OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE | PROCESS_SUSPEND_RESUME, False, proc.pid)
             _check(handle, "OpenProcess", ctypes)
             _check(k.AssignProcessToJobObject(job, handle), "AssignProcessToJobObject", ctypes)
+            if inner:
+                _check(k.AssignProcessToJobObject(inner, handle), "AssignProcessToJobObject (inner)", ctypes)
             status = nt.NtResumeProcess(handle)
             if status != 0:
                 raise OSError(status, f"NtResumeProcess failed (NTSTATUS {status & 0xFFFFFFFF:#x})")
@@ -138,18 +157,23 @@ def run_in_job(argv: list[str], allow_breakaway: bool = False) -> tuple[int, int
                 time.sleep(DRAIN_PAUSE_S)
         return code, stragglers
     finally:
+        if inner:
+            k.CloseHandle(inner)
         k.CloseHandle(job)
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--allow-breakaway", action="store_true", help="the control: a job that allows breakaway")
+    kind = ap.add_mutually_exclusive_group()
+    kind.add_argument("--allow-breakaway", action="store_true", help="the control: a job that allows breakaway")
+    kind.add_argument("--nested", action="store_true",
+                      help="a job that allows breakaway inside one that refuses it")
     ap.add_argument("cmd", nargs="*", help="the command, after --")
     args = ap.parse_args(argv)
     try:
         if not args.cmd:
             raise UsageError("no command given")
-        code, stragglers = run_in_job(args.cmd, args.allow_breakaway)
+        code, stragglers = run_in_job(args.cmd, args.allow_breakaway, args.nested)
     except (UsageError, OSError) as err:
         print(f"no_breakaway_job: {err}", file=sys.stderr)
         return 2

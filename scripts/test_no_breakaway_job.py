@@ -63,6 +63,14 @@ child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
 print(child.pid)
 '''
 
+# Starts a child that breaks away from the innermost job and stays alive; prints its pid.
+BREAKAWAY_STRAGGLER_PROBE = r'''
+import subprocess, sys
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"],
+                         creationflags=0x01000000 | 0x00000008 | 0x00000200)
+print(child.pid)
+'''
+
 JOB_OBJECT_LIMIT_BREAKAWAY_OK = 0x00000800
 JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK = 0x00001000
 
@@ -130,6 +138,20 @@ class NoBreakawayJobTest(unittest.TestCase):
         flags = int(proc.stdout.strip(), 16)
         self.assertEqual(flags & (JOB_OBJECT_LIMIT_BREAKAWAY_OK | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK),
                          JOB_OBJECT_LIMIT_BREAKAWAY_OK)
+
+    def test_the_nested_inner_job_allows_breakaway(self) -> None:
+        proc = harness("--nested", "--", *python(LIMITS_PROBE))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        flags = int(proc.stdout.strip(), 16)
+        self.assertEqual(flags & (JOB_OBJECT_LIMIT_BREAKAWAY_OK | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK),
+                         JOB_OBJECT_LIMIT_BREAKAWAY_OK)
+
+    def test_a_breakaway_from_the_nested_inner_job_stays_in_the_outer(self) -> None:
+        proc = harness("--nested", "--", *python(BREAKAWAY_STRAGGLER_PROBE))
+        pid = int(proc.stdout.strip())
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertEqual(result_line(proc), {"exit": 0, "stragglers": 1})
+        self.assertFalse(alive(pid), "the straggler was left running")
 
     def test_a_refused_open_ends_the_suspended_command(self) -> None:
         ctypes, k, nt, extended, accounting = no_breakaway_job._win32()

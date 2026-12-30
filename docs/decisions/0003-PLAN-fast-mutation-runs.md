@@ -1371,3 +1371,67 @@ the runner.
 | `FM1-63` alone, its expected text corrected | the Linux machine | 1 plant, 1 caught |
 | Windows-only plants (above) | the first Windows laptop, native | 4 plants, 4 caught |
 
+### Deviation, 2026-12-30 (the nested job: a breakaway that succeeds can leave the wrapper in a job)
+
+Owner ruling, verbatim: "Push fix now, nested next (Recommended)". The option read: the nested-job check (start
+suspended, verify no job, else use the task) follows as the next pass. This closes the case left open in the two
+deviations above.
+
+**Windows semantics** (Microsoft Learn, read 2026-12-30).
+
+* [Nested Jobs](https://learn.microsoft.com/en-us/windows/win32/procthread/nested-jobs): a child breaks away from the
+  immediate job and each parent that allows it, "until it reaches a job that does not permit breakaway".
+* [IsProcessInJob](https://learn.microsoft.com/en-us/windows/win32/api/jobapi/nf-jobapi-isprocessinjob): with a NULL
+  job handle it "tests if the process is running under any job"; `PROCESS_QUERY_LIMITED_INFORMATION` suffices; zero
+  means the call failed.
+* [Process creation flags](https://learn.microsoft.com/en-us/windows/win32/procthread/process-creation-flags):
+  `CREATE_SUSPENDED` holds the primary thread until `ResumeThread`.
+* [ResumeThread](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-resumethread):
+  needs `THREAD_SUSPEND_RESUME`; returns the previous suspend count, or `(DWORD)-1`.
+* [CreateToolhelp32Snapshot](https://learn.microsoft.com/en-us/windows/win32/api/tlhelp32/nf-tlhelp32-createtoolhelp32snapshot):
+  `TH32CS_SNAPTHREAD` lists every thread in the system, matched by `th32OwnerProcessID`. It is how the thread is
+  found: `subprocess` closes the thread handle that `CreateProcess` returns.
+
+**Cases.** "Task" is the scheduled-task fallback of the deviation above.
+
+| Case | Outcome | Test |
+| :--- | :--- | :--- |
+| No job | started suspended, verified in no job, resumed | `test_a_wrapper_in_no_job_is_resumed_after_the_query`; the plain launch tests on each Windows laptop |
+| One job that allows breakaway | the same: it breaks away into no job | the same stand-in test |
+| One job that refuses breakaway | the start fails (WinError 5): task, unchanged | `test_a_refused_breakaway_starts_nothing`; `RunShardNoBreakawayTest` |
+| Nested, the inner allows and an outer one refuses | the start succeeds, the query says in a job: ended unrun, task | `test_a_wrapper_still_in_a_job_is_ended_unrun`; `RunShardNestedJobTest` |
+| Nested, both allow | it breaks away from both: resumed | the query's answer decides; the stand-in test of no job |
+| `OpenProcess` or `IsProcessInJob` fails | no job cannot be verified: ended unrun, task | `test_a_failed_query_ends_the_wrapper_unrun` |
+| The resume fails (snapshot, open, `ResumeThread`, or no thread was suspended) | the breakaway start failed, as any other: ended, task | `test_a_failed_resume_ends_the_wrapper`; `ResumeProcessTest` on Windows |
+| The child ends while suspended | it ran nothing: not resumed, task | `test_a_wrapper_that_died_suspended_is_not_resumed` |
+| The launch is interrupted before the resume | the suspended process is ended | `test_an_interrupt_leaves_no_suspended_wrapper` |
+| The suspended process cannot be ended | the `OSError` propagates: `launch` exits 2, no task is started | `test_a_wrapper_that_cannot_be_ended_is_an_error` |
+| The launcher is killed outright between the start and the resume | a suspended process is left that never runs; a job that holds it ends it with the job, and otherwise it stays until the session ends. Known limit: nothing sweeps it | none |
+
+**Red first.** On the first Windows laptop, with the new tests and `--nested` over the unfixed launcher, the four
+launch tests of `RunShardNestedJobTest` failed: no scheduled task was taken, and the harness reported
+`stragglers: 3` (the wrapper, the driver and the runner, left in the outer job). On this macOS machine the new
+stand-in tests gave 10 errors (no `start_breakaway`).
+
+**Fix.** `mutate_run_shard.py`: `start_breakaway`, `process_in_job`, `resume_process`. `no_breakaway_job.py`:
+`--nested`, an outer job that refuses breakaway with an inner one that allows it, the command assigned to the outer
+first.
+
+**Plants.** `FM1-73` to `FM1-77` (the in-job check removed; resumed before the check; not started suspended; a given-up
+wrapper left suspended; a dead wrapper resumed). On the first Windows laptop, from a plants file kept out of
+`testdata/plants.json`: the real query saying no job, a resume that resumes nothing, an unsuspended process counted as
+resumed, and the harness's outer job allowing breakaway: 4 plants, 4 caught.
+
+**Clean-up.** Afterwards neither laptop held a `mutate-run-shard-*` task, a file in the spec directory, or a process
+of the launcher, the wrapper or the runner. The check was run once against a planted spec file and process, and
+reported both.
+
+| Gate | Host | Result |
+| :--- | :--- | :--- |
+| `make pre-add-check` (with `test-scripts`, records and markdownlint) | this macOS machine | exit 0 (229 tests) |
+| `make test-scripts` | the Linux machine | exit 0 (229 tests) |
+| `plants.py --phase FM1` | the Linux machine | 77 plants, 77 caught |
+| `make PYTHON=python test-scripts`, plain | each Windows laptop, native | exit 0 (229 tests) |
+| the same inside `no_breakaway_job.py` | each Windows laptop, native | exit 0 (229 tests, no straggler) |
+| the same inside `no_breakaway_job.py --nested` | each Windows laptop, native | exit 0 (229 tests, no straggler) |
+| Windows-only plants (above) | the first Windows laptop, native | 4 plants, 4 caught |

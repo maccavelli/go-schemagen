@@ -4195,6 +4195,101 @@
         "./output"
       ],
       "expect": "a connection without the token was accepted"
+    },
+    {
+      "id": "FM1-73-in-job-check-removed",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "        if (in_job or process_in_job)(child.pid):\n",
+      "replacement": "        if False:\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_a_wrapper_still_in_a_job_is_ended_unrun ("
+    },
+    {
+      "id": "FM1-74-resume-before-the-check",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "        if (in_job or process_in_job)(child.pid):\n",
+      "replacement": "        (resume or resume_process)(child.pid)\n        if (in_job or process_in_job)(child.pid):\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_a_wrapper_still_in_a_job_is_ended_unrun ("
+    },
+    {
+      "id": "FM1-75-wrapper-not-started-suspended",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": " | CREATE_BREAKAWAY_FROM_JOB | CREATE_SUSPENDED\n",
+      "replacement": " | CREATE_BREAKAWAY_FROM_JOB\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_a_wrapper_in_no_job_is_resumed_after_the_query ("
+    },
+    {
+      "id": "FM1-76-given-up-wrapper-left-suspended",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "        if not resumed:\n",
+      "replacement": "        if False:\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_a_failed_resume_ends_the_wrapper ("
+    },
+    {
+      "id": "FM1-77-dead-wrapper-resumed",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "        elif child.poll() is not None:\n",
+      "replacement": "        elif False:\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_a_wrapper_that_died_suspended_is_not_resumed ("
     }
   ]
 }

@@ -37,6 +37,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -396,10 +397,12 @@ class RunShardNoBreakawayTest(RunShardTest):
     test_a_task_that_never_starts_is_named_and_removed = None
     test_launch_refuses_a_bad_wrap_and_a_zero_timeout = None
 
+    job: tuple[str, ...] = ()  # the harness's options: none is one job that refuses breakaway
+
     def launch(self, manifest: Path, runner: list[str], *extra: str, env: dict[str, str] | None = None):
         full = {**self.env, **(env or {})}
         before = set(self.root.rglob("*.launch"))
-        proc = run_script("no_breakaway_job.py", "--", sys.executable, str(SCRIPTS / "mutate_run_shard.py"),
+        proc = run_script("no_breakaway_job.py", *self.job, "--", sys.executable, str(SCRIPTS / "mutate_run_shard.py"),
                           "launch", "--manifest", str(manifest), "--host", "h",
                           "--wrap", json.dumps([sys.executable, str(self.root / "wrapper.py")]),
                           "--heartbeat-s", "0.05", "--ready-timeout", str(BOUND_S), *extra, "--", *runner,
@@ -409,11 +412,142 @@ class RunShardNoBreakawayTest(RunShardTest):
         self.assertEqual(len(new), 1, new)
         text = new[0].read_text(encoding="utf-8", errors="replace")
         task = re.search(r"scheduled task (mutate-run-shard-\d+)", text)
-        self.assertIsNotNone(task, f"the launch did not take the scheduled-task fallback: {text}")
+        self.assertIsNotNone(task, f"the launch did not take the scheduled-task fallback: {text}{proc.stderr}")
         query = subprocess.run(["schtasks", "/Query", "/TN", task.group(1)], capture_output=True, text=True,
                                check=False)
         self.assertNotEqual(query.returncode, 0, f"the scheduled task {task.group(1)} was left registered")
         return proc
+
+
+@unittest.skipUnless(os.name == "nt", "job objects are Windows only; the decision is tested on every OS below")
+class RunShardNestedJobTest(RunShardNoBreakawayTest):
+    """The launch tests in a nested pair of jobs: the outer refuses breakaway, the inner allows it. The breakaway
+    start succeeds there and leaves only the inner job, so the launcher must see that its wrapper is still in a job
+    and take the scheduled-task fallback (the dated deviation of 2026-12-30, the nested job)."""
+
+    job = ("--nested",)
+
+
+class StandInChild:
+    """A suspended process: records what is done to it."""
+
+    def __init__(self, calls: list[str], code: int | None = None, kill_error: OSError | None = None) -> None:
+        self.pid = 4321
+        self.calls = calls
+        self.code = code
+        self.kill_error = kill_error
+
+    def poll(self) -> int | None:
+        return self.code
+
+    def kill(self) -> None:
+        self.calls.append("kill")
+        if self.kill_error:
+            raise self.kill_error
+
+    def wait(self) -> None:
+        self.calls.append("wait")
+
+
+class StartBreakawayTest(unittest.TestCase):
+    """The breakaway start on every OS, with stand-ins for the Windows calls: the wrapper starts suspended and runs
+    only when it is verified to be in no job; otherwise it is ended unrun and the caller takes the task."""
+
+    def setUp(self) -> None:
+        self.calls: list[str] = []
+        self.flags = 0
+        self.out = io.StringIO()
+
+    def start(self, inside: object = False, resume_error: OSError | None = None, refused: bool = False, **child):
+        stand_in = StandInChild(self.calls, **child)
+
+        def popen(argv, **kwargs):
+            if refused:
+                raise OSError(5, "Access is denied (injected)")
+            self.flags = kwargs["creationflags"]
+            self.calls.append("start")
+            return stand_in
+
+        def in_job(pid: int) -> bool:
+            self.calls.append(f"query {pid}")
+            if isinstance(inside, BaseException):
+                raise inside
+            return inside
+
+        def resume(pid: int) -> None:
+            self.calls.append(f"resume {pid}")
+            if resume_error:
+                raise resume_error
+
+        got = mutate_run_shard.start_breakaway(["x"], Path("."), self.out, popen=popen, in_job=in_job, resume=resume)
+        self.assertIn(got, (None, stand_in))
+        return got
+
+    def test_a_wrapper_in_no_job_is_resumed_after_the_query(self) -> None:
+        self.assertIsNotNone(self.start())
+        self.assertEqual(self.calls, ["start", "query 4321", "resume 4321"])
+        self.assertEqual(self.flags, 0x01000000 | 0x00000008 | 0x00000200 | 0x00000004)
+        self.assertEqual(self.out.getvalue(), "")
+
+    def test_a_wrapper_still_in_a_job_is_ended_unrun(self) -> None:
+        self.assertIsNone(self.start(inside=True))
+        self.assertEqual(self.calls, ["start", "query 4321", "kill", "wait"])
+        self.assertIn("still in a job", self.out.getvalue())
+
+    def test_a_failed_query_ends_the_wrapper_unrun(self) -> None:
+        self.assertIsNone(self.start(inside=OSError("query refused (injected)")))
+        self.assertEqual(self.calls, ["start", "query 4321", "kill", "wait"])
+        self.assertIn("query refused (injected)", self.out.getvalue())
+
+    def test_a_failed_resume_ends_the_wrapper(self) -> None:
+        self.assertIsNone(self.start(resume_error=OSError("resume refused (injected)")))
+        self.assertEqual(self.calls, ["start", "query 4321", "resume 4321", "kill", "wait"])
+        self.assertIn("resume refused (injected)", self.out.getvalue())
+
+    def test_a_wrapper_that_died_suspended_is_not_resumed(self) -> None:
+        self.assertIsNone(self.start(code=1))
+        self.assertEqual(self.calls, ["start", "query 4321", "kill", "wait"])
+        self.assertIn("ended while suspended", self.out.getvalue())
+
+    def test_a_refused_breakaway_starts_nothing(self) -> None:
+        self.assertIsNone(self.start(refused=True))
+        self.assertEqual(self.calls, [])
+        self.assertIn("breakaway refused", self.out.getvalue())
+
+    def test_an_interrupt_leaves_no_suspended_wrapper(self) -> None:
+        with self.assertRaises(KeyboardInterrupt):
+            self.start(inside=KeyboardInterrupt())
+        self.assertEqual(self.calls, ["start", "query 4321", "kill", "wait"])
+
+    def test_a_wrapper_that_cannot_be_ended_is_an_error(self) -> None:
+        with self.assertRaisesRegex(OSError, "terminate refused"):
+            self.start(inside=True, kill_error=OSError("terminate refused (injected)"))
+
+    def test_on_windows_only_an_abandoned_start_takes_the_task(self) -> None:
+        for child in ("the child", None):
+            with self.subTest(child=child), tempfile.TemporaryDirectory(prefix="test-mutate-spawn-") as tmp:
+                out = Path(tmp) / "w.launch"
+                with mock.patch.object(mutate_run_shard, "os", types.SimpleNamespace(name="nt")), \
+                        mock.patch.object(mutate_run_shard, "start_breakaway", lambda *a: child), \
+                        mock.patch.object(mutate_run_shard, "schedule_once", lambda *a: "the task"):
+                    got = mutate_run_shard.spawn_detached(["x"], Path(tmp), out)
+                self.assertEqual(got, child or "the task")
+
+
+@unittest.skipUnless(os.name == "nt", "the real thread resume is Windows only")
+class ResumeProcessTest(unittest.TestCase):
+    def test_a_suspended_process_runs_once_resumed(self) -> None:
+        proc = subprocess.Popen([sys.executable, "-c", "raise SystemExit(5)"], creationflags=0x00000004)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.kill)
+        mutate_run_shard.resume_process(proc.pid)
+        self.assertEqual(proc.wait(timeout=BOUND_S), 5)
+
+    def test_a_process_that_is_not_suspended_is_an_error(self) -> None:
+        proc = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE)
+        self.addCleanup(proc.communicate)
+        with self.assertRaisesRegex(OSError, "no suspended thread"):
+            mutate_run_shard.resume_process(proc.pid)
 
 
 # The environment a scheduled task's process starts with: none of the launcher's own variables.

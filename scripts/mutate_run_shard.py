@@ -20,8 +20,10 @@ run lock while the driver, its child, runs: that lock is the host lock. The laun
 written its ready file, that is once the ticket is queued; it never waits for the driver to start. With
 `DEV_HOST_DETACH_DIR` set (run-on-host's hand-over of its work root), the ready file and the wrapper's log go there and
 `--work-root` names the current directory; otherwise they go to `<manifest dir>/<host>/`. Keeping the host awake is
-the wrapper's (HL14). Detaching: POSIX `start_new_session`; Windows the breakaway creation flags, and a one-shot
-scheduled task when the job this process is in refuses breakaway (GitHub's Windows runner does). A task starts with
+the wrapper's (HL14). Detaching: POSIX `start_new_session`; Windows the breakaway creation flags, the process
+started suspended and resumed only when `IsProcessInJob` says it is in no job. A one-shot scheduled task is used
+instead when the job this process is in refuses breakaway (GitHub's Windows runner does), when the process is still
+in a job (an outer one that refuses it), or when that cannot be verified or the resume fails. A task starts with
 the user's own environment, so it runs `task-start` on a spec in the user's `%LOCALAPPDATA%` holding the wrapping
 command, its working directory and this process's environment; `task-start` deletes the spec as it reads it and
 runs the command with them, its output appended to the `.launch` file. The launcher deletes the task once its ready
@@ -51,6 +53,7 @@ import threading
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from typing import TextIO
 
 from mutate_shard import UsageError, load_manifest
 
@@ -66,6 +69,11 @@ REPLACE_PAUSE_S = 0.02
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 DETACHED_PROCESS = 0x00000008
 CREATE_BREAKAWAY_FROM_JOB = 0x01000000
+CREATE_SUSPENDED = 0x00000004
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+TH32CS_SNAPTHREAD = 0x00000004
+THREAD_SUSPEND_RESUME = 0x0002
+RESUME_FAILED = 0xFFFFFFFF
 TASK_PREFIX = "mutate-run-shard-"
 TASK_NAME = re.compile(re.escape(TASK_PREFIX) + r"\d+")
 OWNER_SUFFIX = ".owner"
@@ -196,19 +204,125 @@ def cmd_drive(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+def _kernel32():
+    """The kernel32 functions used here, typed so a handle is never cut to 32 bits, and the thread entry."""
+    import ctypes
+    from ctypes import wintypes
+
+    class ThreadEntry(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ThreadID", wintypes.DWORD),
+                    ("th32OwnerProcessID", wintypes.DWORD), ("tpBasePri", wintypes.LONG),
+                    ("tpDeltaPri", wintypes.LONG), ("dwFlags", wintypes.DWORD)]
+
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    for name, restype, argtypes in (
+            ("OpenProcess", wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]),
+            ("IsProcessInJob", wintypes.BOOL, [wintypes.HANDLE, wintypes.HANDLE, ctypes.POINTER(wintypes.BOOL)]),
+            ("CreateToolhelp32Snapshot", wintypes.HANDLE, [wintypes.DWORD, wintypes.DWORD]),
+            ("Thread32First", wintypes.BOOL, [wintypes.HANDLE, ctypes.POINTER(ThreadEntry)]),
+            ("Thread32Next", wintypes.BOOL, [wintypes.HANDLE, ctypes.POINTER(ThreadEntry)]),
+            ("OpenThread", wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]),
+            ("ResumeThread", wintypes.DWORD, [wintypes.HANDLE]),
+            ("CloseHandle", wintypes.BOOL, [wintypes.HANDLE])):
+        function = getattr(k, name)
+        function.restype = restype
+        function.argtypes = argtypes
+    return ctypes, wintypes, k, ThreadEntry
+
+
+def process_in_job(pid: int) -> bool:
+    """Windows: whether the process is in any job (`IsProcessInJob` with a NULL job handle). A failed call raises
+    OSError."""
+    ctypes, wintypes, k, _ = _kernel32()
+    handle = k.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        inside = wintypes.BOOL()
+        if not k.IsProcessInJob(handle, None, ctypes.byref(inside)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return bool(inside.value)
+    finally:
+        k.CloseHandle(handle)
+
+
+def resume_process(pid: int) -> None:
+    """Windows: resume the suspended thread of a process started with CREATE_SUSPENDED. `subprocess` closes the
+    thread's handle, so it is found again in a snapshot of the system's threads. OSError when a step fails or no
+    thread of the process was suspended."""
+    ctypes, _, k, ThreadEntry = _kernel32()
+    snapshot = k.CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0)
+    if snapshot == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    resumed = 0
+    try:
+        entry = ThreadEntry(dwSize=ctypes.sizeof(ThreadEntry))
+        more = k.Thread32First(snapshot, ctypes.byref(entry))
+        while more:
+            if entry.th32OwnerProcessID == pid:
+                thread = k.OpenThread(THREAD_SUSPEND_RESUME, False, entry.th32ThreadID)
+                if not thread:
+                    raise ctypes.WinError(ctypes.get_last_error())
+                try:
+                    previous = k.ResumeThread(thread)
+                    if previous == RESUME_FAILED:
+                        raise ctypes.WinError(ctypes.get_last_error())
+                    resumed += previous > 0
+                finally:
+                    k.CloseHandle(thread)
+            more = k.Thread32Next(snapshot, ctypes.byref(entry))
+    finally:
+        k.CloseHandle(snapshot)
+    if not resumed:
+        raise OSError(f"process {pid}: no suspended thread was resumed")
+
+
+def start_breakaway(argv: list[str], cwd: Path, out: TextIO, popen=None, in_job=None, resume=None
+                    ) -> subprocess.Popen | None:
+    """Windows: start argv suspended with breakaway and let it run only once it is verified to be in no job. A
+    breakaway leaves the innermost job and each parent that allows it, so a start that succeeds can leave the
+    process in an outer job. None, with the reason in out, when the start is refused or given up; a process given
+    up is ended having run nothing."""
+    popen = popen or subprocess.Popen
+    flags = CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB | CREATE_SUSPENDED
+    try:
+        child = popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                      creationflags=flags, close_fds=True)
+    except OSError as err:
+        out.write(f"breakaway refused ({err}); starting a one-shot scheduled task\n")
+        return None
+    resumed = False
+    reason = ""
+    try:
+        if (in_job or process_in_job)(child.pid):
+            reason = "the process is still in a job after breakaway"
+        elif child.poll() is not None:
+            reason = "the process ended while suspended"
+        else:
+            (resume or resume_process)(child.pid)
+            resumed = True
+    except OSError as err:
+        reason = str(err)
+    finally:
+        if not resumed:
+            child.kill()
+            child.wait()
+    if resumed:
+        return child
+    out.write(f"breakaway start given up ({reason}); starting a one-shot scheduled task\n")
+    return None
+
+
 def spawn_detached(argv: list[str], cwd: Path, out_path: Path) -> subprocess.Popen | ScheduledStart:
-    """Start argv detached from this process's session, its output in out_path; on Windows, when the job this
-    process is in refuses breakaway, through a one-shot scheduled task instead."""
+    """Start argv detached from this process's session, its output in out_path; on Windows, when it cannot be
+    started outside every job (start_breakaway), through a one-shot scheduled task instead."""
     with open(out_path, "w", encoding="utf-8") as out:
         if os.name != "nt":
             return subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
                                     start_new_session=True, close_fds=True)
-        flags = CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB
-        try:
-            return subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
-                                    creationflags=flags, close_fds=True)
-        except OSError as err:
-            out.write(f"breakaway refused ({err}); starting a one-shot scheduled task\n")
+        child = start_breakaway(argv, cwd, out)
+        if child is not None:
+            return child
     return schedule_once(argv, cwd, out_path)
 
 
