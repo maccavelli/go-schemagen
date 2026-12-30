@@ -26,7 +26,11 @@ the user's own environment, so it runs `task-start` on a spec in the user's `%LO
 command, its working directory and this process's environment; `task-start` deletes the spec as it reads it and
 runs the command with them, its output appended to the `.launch` file. The launcher deletes the task once its ready
 wait ends, and a task that never started is named (exit 1) with its spec removed, so it cannot start later. A
-refused `schtasks` step exits 2 and leaves nothing. A second detached job on the host queues behind the first; given
+refused `schtasks` step, or a failed write, exits 2 and leaves nothing. A launcher that is killed outright deletes
+nothing, so `launch` first sweeps what such a launcher left: each launch holds a lock on `<task>.owner` beside its
+spec until it has deleted the task, the operating system drops the lock when the launcher dies, and a task whose
+owner file can be locked, or has none, is stale: its spec and definition are removed and the task deleted. Only
+tasks with a file in this user's directory are touched. A second detached job on the host queues behind the first; given
 `--max-wait 0`, its wrapper refuses at once with exit 75 in its log, and its driver never starts (HL22).
 
 `drive` is the job. It writes `<host>/driver.pid`, rewrites `<host>/heartbeat.json` (time, pid, sequence number,
@@ -40,6 +44,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -62,6 +67,10 @@ CREATE_NEW_PROCESS_GROUP = 0x00000200
 DETACHED_PROCESS = 0x00000008
 CREATE_BREAKAWAY_FROM_JOB = 0x01000000
 TASK_PREFIX = "mutate-run-shard-"
+TASK_NAME = re.compile(re.escape(TASK_PREFIX) + r"\d+")
+OWNER_SUFFIX = ".owner"
+# What a launch keeps beside its owner file: the spec, the spec once claimed, and the task definition.
+TASK_FILES = (".json", ".json.claimed", ".xml")
 
 
 def write_json(path: Path, data: dict, replace=os.replace) -> None:
@@ -207,13 +216,18 @@ def run_schtasks(args: list[str]) -> subprocess.CompletedProcess:
     return subprocess.run(["schtasks", *args], capture_output=True, text=True, check=False)
 
 
+def specs_path() -> Path | None:
+    """The directory for task specs, or None where there is no %LOCALAPPDATA%."""
+    base = os.environ.get("LOCALAPPDATA", "")
+    return Path(base) / TASK_PREFIX.rstrip("-") if base else None
+
+
 def spec_dir() -> Path:
     """The user's own directory for task specs: %LOCALAPPDATA% is readable only by the user, SYSTEM and the
     administrators, the principals that can read this process's environment anyway."""
-    base = os.environ.get("LOCALAPPDATA", "")
-    if not base:
+    path = specs_path()
+    if path is None:
         raise UsageError("LOCALAPPDATA is not set: no private directory for the scheduled task's spec")
-    path = Path(base) / TASK_PREFIX.rstrip("-")
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -241,14 +255,133 @@ def task_xml(command: str, arguments: str, workdir: Path) -> str:
     return '<?xml version="1.0" encoding="UTF-16"?>\n' + ET.tostring(task, encoding="unicode")
 
 
+def try_lock(fd: int) -> bool:
+    """Lock the open file without waiting; False while another holder has it. The lock goes when fd is closed, also
+    by the operating system when its process dies."""
+    try:
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    return True
+
+
+def same_file(fd: int, path: Path) -> bool:
+    try:
+        return os.path.samestat(os.fstat(fd), os.stat(path))
+    except FileNotFoundError:
+        return False
+
+
+class Owner:
+    """A held lock on a launch's owner file: the launch, or a sweep of a dead one."""
+
+    def __init__(self, path: Path, fd: int) -> None:
+        self.path = path
+        self.fd = fd
+
+    def release(self, remove: bool) -> None:
+        """Drop the lock; with remove, the file too. POSIX removes it under the lock. Windows removes no open file,
+        so it closes first, and a removal refused then means another holds the file, whose it now is."""
+        if remove and os.name != "nt":
+            self.path.unlink(missing_ok=True)
+        if os.name == "nt":
+            import msvcrt
+            os.lseek(self.fd, 0, os.SEEK_SET)
+            msvcrt.locking(self.fd, msvcrt.LK_UNLCK, 1)
+        os.close(self.fd)
+        if remove and os.name == "nt":
+            try:
+                self.path.unlink(missing_ok=True)
+            except PermissionError:
+                pass
+
+
+def claim_owner(specs: Path) -> tuple[str, Owner]:
+    """A new task name and the lock on its owner file, held before any spec or task of that name exists. A sweep
+    that met the file before it was locked has it locked or removed, so another name is taken."""
+    for _ in range(REPLACE_TRIES):
+        name = f"{TASK_PREFIX}{time.time_ns()}"
+        path = specs / f"{name}{OWNER_SUFFIX}"
+        try:
+            fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            time.sleep(REPLACE_PAUSE_S)
+            continue
+        if try_lock(fd):
+            if same_file(fd, path):
+                return name, Owner(path, fd)
+        os.close(fd)
+    raise OSError(f"no owner file could be locked in {specs} in {REPLACE_TRIES} tries")
+
+
+def delete_task(name: str, schtasks) -> bool:
+    """Delete the task; True when it is gone, whether deleted now or never registered."""
+    proc = schtasks(["/Delete", "/F", "/TN", name])
+    if proc.returncode == 0 or schtasks(["/Query", "/TN", name]).returncode != 0:
+        return True
+    print(f"mutate_run_shard: schtasks /Delete of {name} exited {proc.returncode}: "
+          f"{(proc.stdout + proc.stderr).strip()}", file=sys.stderr)
+    return False
+
+
+def sweep_one(specs: Path, name: str, schtasks) -> None:
+    """Remove what a dead launch left under name; do nothing while its launch holds the owner lock. A live launch
+    holds it from before its spec exists until after its task is deleted, so a missing owner file is stale too."""
+    path = specs / f"{name}{OWNER_SUFFIX}"
+    try:
+        fd = os.open(path, os.O_RDWR)
+    except FileNotFoundError:
+        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    if not try_lock(fd):
+        os.close(fd)
+        return
+    owner = Owner(path, fd)
+    gone = False
+    try:
+        for suffix in TASK_FILES:
+            (specs / f"{name}{suffix}").unlink(missing_ok=True)
+        gone = delete_task(name, schtasks)
+    finally:
+        # A task that could not be deleted keeps its owner file, so the next launch tries again.
+        owner.release(remove=gone)
+
+
+def sweep_stale(specs: Path, schtasks=None) -> None:
+    """Sweep what launchers that were killed left in specs. A failure is reported and never stops a launch."""
+    schtasks = schtasks if schtasks is not None else run_schtasks
+    try:
+        entries = [p.name for p in specs.iterdir()]
+    except FileNotFoundError:
+        return
+    except OSError as err:
+        print(f"mutate_run_shard: stale tasks not swept: {err}", file=sys.stderr)
+        return
+    names = set()
+    for entry in entries:
+        match = TASK_NAME.match(entry)
+        if match and entry[match.end():] in (*TASK_FILES, OWNER_SUFFIX):
+            names.add(match.group())
+    for name in sorted(names):
+        try:
+            sweep_one(specs, name, schtasks)
+        except OSError as err:
+            print(f"mutate_run_shard: stale task {name} not swept: {err}", file=sys.stderr)
+
+
 class ScheduledStart:
     """A wrapper started through a one-shot scheduled task. The task's process claims the spec by renaming it, so
     finish() can tell whether it started; its exit is not observable here (poll() is always None)."""
 
-    def __init__(self, name: str, spec: Path, schtasks) -> None:
+    def __init__(self, name: str, spec: Path, schtasks, owner: Owner) -> None:
         self.name = name
         self.spec = spec
         self.schtasks = schtasks
+        self.owner = owner
 
     def poll(self) -> None:
         return None
@@ -261,10 +394,7 @@ class ScheduledStart:
             started = False
         except FileNotFoundError:
             started = True
-        proc = self.schtasks(["/Delete", "/F", "/TN", self.name])
-        if proc.returncode != 0:
-            print(f"mutate_run_shard: schtasks /Delete of {self.name} exited {proc.returncode}: "
-                  f"{(proc.stdout + proc.stderr).strip()}", file=sys.stderr)
+        self.owner.release(remove=delete_task(self.name, self.schtasks))
         return started
 
 
@@ -272,22 +402,22 @@ def schedule_once(argv: list[str], cwd: Path, out_path: Path, env: dict[str, str
                   schtasks=run_schtasks, specs: Path | None = None) -> ScheduledStart:
     """Windows: run argv once, now, as a scheduled task. A scheduled task starts with the user's own environment
     and none of this process's, so the task runs `task-start`, which reads the spec (argv, cwd, this process's
-    environment and the output file) and runs argv with it. A refused `schtasks` step raises UsageError and leaves
-    no task and no spec."""
+    environment and the output file) and runs argv with it. A refused `schtasks` step raises UsageError; that or a
+    failed write leaves no task and no spec. The launch's owner lock is held until the task is deleted."""
     specs = specs if specs is not None else spec_dir()
-    name = f"{TASK_PREFIX}{time.time_ns()}"
+    name, owner = claim_owner(specs)
     spec = specs / f"{name}.json"
     definition = specs / f"{name}.xml"
-    data = {"argv": argv, "cwd": str(cwd), "env": dict(os.environ if env is None else env), "out": str(out_path)}
-    fd = os.open(spec, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump(data, fh)
-    arguments = subprocess.list2cmdline([str(Path(__file__).resolve()), "task-start", "--spec", str(spec)])
-    definition.write_text(task_xml(sys.executable, arguments, specs), encoding="utf-16")
-    with open(out_path, "a", encoding="utf-8") as out:
-        out.write(f"scheduled task {name}\n")
     created = False
     try:
+        data = {"argv": argv, "cwd": str(cwd), "env": dict(os.environ if env is None else env), "out": str(out_path)}
+        fd = os.open(spec, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+        arguments = subprocess.list2cmdline([str(Path(__file__).resolve()), "task-start", "--spec", str(spec)])
+        definition.write_text(task_xml(sys.executable, arguments, specs), encoding="utf-16")
+        with open(out_path, "a", encoding="utf-8") as out:
+            out.write(f"scheduled task {name}\n")
         for args in (["/Create", "/F", "/TN", name, "/XML", str(definition)], ["/Run", "/TN", name]):
             proc = schtasks(args)
             if proc.returncode != 0:
@@ -296,11 +426,13 @@ def schedule_once(argv: list[str], cwd: Path, out_path: Path, env: dict[str, str
     except BaseException:
         spec.unlink(missing_ok=True)
         if created:
-            schtasks(["/Delete", "/F", "/TN", name])
+            owner.release(remove=delete_task(name, schtasks))
+        else:
+            owner.release(remove=True)
         raise
     finally:
         definition.unlink(missing_ok=True)
-    return ScheduledStart(name, spec, schtasks)
+    return ScheduledStart(name, spec, schtasks, owner)
 
 
 def cmd_task_start(args: argparse.Namespace) -> int:
@@ -348,6 +480,9 @@ def cmd_launch(args: argparse.Namespace) -> int:
     manifest = load_manifest(args.manifest)
     if not host_chunks(manifest, args.host):
         raise UsageError(f"host {args.host}: no active chunk in {args.manifest}")
+    specs = specs_path()
+    if specs is not None:
+        sweep_stale(specs)
     root = args.manifest.resolve().parent
     handed = os.environ.get("DEV_HOST_DETACH_DIR", "")
     work = Path(handed) if handed else root / args.host

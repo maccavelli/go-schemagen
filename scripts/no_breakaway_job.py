@@ -4,7 +4,8 @@
 Usage: no_breakaway_job.py [--allow-breakaway] -- CMD...
 
 The command starts suspended, is put in a fresh job whose limits leave `JOB_OBJECT_LIMIT_BREAKAWAY_OK` and
-`JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK` unset (both set with --allow-breakaway, the control), and is then resumed, so
+`JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK` unset (--allow-breakaway, the control, sets the first only: the second would
+take every child out of the job unasked, and no straggler could be seen), and is then resumed, so
 it and every process it starts are in the job from their first instruction; a `CREATE_BREAKAWAY_FROM_JOB` start
 inside it fails with WinError 5. A job nests inside the one this process is in, if any.
 
@@ -111,18 +112,19 @@ def run_in_job(argv: list[str], allow_breakaway: bool = False) -> tuple[int, int
         _check(k.SetInformationJobObject(job, JobObjectExtendedLimitInformation, ctypes.byref(limits),
                                          ctypes.sizeof(limits)), "SetInformationJobObject", ctypes)
         proc = subprocess.Popen(argv, creationflags=CREATE_SUSPENDED)
-        handle = k.OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE | PROCESS_SUSPEND_RESUME, False, proc.pid)
+        handle = None
         try:
+            handle = k.OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE | PROCESS_SUSPEND_RESUME, False, proc.pid)
             _check(handle, "OpenProcess", ctypes)
-            try:
-                _check(k.AssignProcessToJobObject(job, handle), "AssignProcessToJobObject", ctypes)
-                status = nt.NtResumeProcess(handle)
-                if status != 0:
-                    raise OSError(status, f"NtResumeProcess failed (NTSTATUS {status & 0xFFFFFFFF:#x})")
-            except OSError:
-                proc.kill()
-                proc.wait()
-                raise
+            _check(k.AssignProcessToJobObject(job, handle), "AssignProcessToJobObject", ctypes)
+            status = nt.NtResumeProcess(handle)
+            if status != 0:
+                raise OSError(status, f"NtResumeProcess failed (NTSTATUS {status & 0xFFFFFFFF:#x})")
+        except BaseException:
+            # The command is still suspended: end it, or it stays so for ever.
+            proc.kill()
+            proc.wait()
+            raise
         finally:
             if handle:
                 k.CloseHandle(handle)

@@ -12,8 +12,11 @@ import json
 import os
 import subprocess
 import sys
+import types
 import unittest
+from unittest import mock
 
+import no_breakaway_job
 from testsupport import SCRIPTS
 
 HARNESS = str(SCRIPTS / "no_breakaway_job.py")
@@ -120,6 +123,34 @@ class NoBreakawayJobTest(unittest.TestCase):
         self.assertTrue(flags.startswith("0x"), flags)
         self.assertEqual(int(flags, 16) & (JOB_OBJECT_LIMIT_BREAKAWAY_OK | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK), 0)
 
+    def test_the_control_job_sets_only_the_asked_for_breakaway(self) -> None:
+        # Silent breakaway would take every child out of the job, so no straggler could be seen.
+        proc = harness("--allow-breakaway", "--", *python(LIMITS_PROBE))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        flags = int(proc.stdout.strip(), 16)
+        self.assertEqual(flags & (JOB_OBJECT_LIMIT_BREAKAWAY_OK | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK),
+                         JOB_OBJECT_LIMIT_BREAKAWAY_OK)
+
+    def test_a_refused_open_ends_the_suspended_command(self) -> None:
+        ctypes, k, nt, extended, accounting = no_breakaway_job._win32()
+        k.OpenProcess = lambda *args: None
+        started: list[subprocess.Popen] = []
+        real = subprocess.Popen
+
+        def popen(*args, **kwargs):
+            started.append(real(*args, **kwargs))
+            return started[-1]
+
+        with mock.patch.object(no_breakaway_job, "_win32", lambda: (ctypes, k, nt, extended, accounting)), \
+                mock.patch.object(no_breakaway_job.subprocess, "Popen", popen), self.assertRaises(OSError):
+            no_breakaway_job.run_in_job(python("pass"))
+        [proc] = started
+        ended = proc.returncode
+        if ended is None:
+            proc.kill()
+            proc.wait()
+        self.assertIsNotNone(ended, "the command was left suspended")
+
     def test_the_exit_status_passes_through(self) -> None:
         proc = harness("--", *python("import sys; sys.exit(7)"))
         self.assertEqual(proc.returncode, 7, proc.stdout + proc.stderr)
@@ -132,6 +163,28 @@ class NoBreakawayJobTest(unittest.TestCase):
         self.assertEqual(result_line(proc), {"exit": 0, "stragglers": 1})
         self.assertIn("FAIL stragglers:", proc.stderr)
         self.assertFalse(alive(pid), "the straggler was left running")
+
+
+class SuspendedCommandTest(unittest.TestCase):
+    """On every OS, with stand-ins for the Windows calls: a command that cannot be opened is not left suspended."""
+
+    def test_a_refused_open_kills_the_command(self) -> None:
+        ended: list[str] = []
+        proc = types.SimpleNamespace(pid=1, kill=lambda: ended.append("kill"), wait=lambda: ended.append("wait"))
+        kernel = types.SimpleNamespace(CreateJobObjectW=lambda *a: 1, SetInformationJobObject=lambda *a: True,
+                                       OpenProcess=lambda *a: None, CloseHandle=lambda *a: True)
+        ctypes = types.SimpleNamespace(byref=lambda x: x, sizeof=lambda x: 0, get_last_error=lambda: 5)
+
+        def limits():
+            return types.SimpleNamespace(BasicLimitInformation=types.SimpleNamespace(LimitFlags=0))
+
+        with mock.patch.object(no_breakaway_job, "os", types.SimpleNamespace(name="nt")), \
+                mock.patch.object(no_breakaway_job, "_win32", lambda: (ctypes, kernel, None, limits, None)), \
+                mock.patch.object(no_breakaway_job, "subprocess",
+                                  types.SimpleNamespace(Popen=lambda *a, **k: proc)), \
+                self.assertRaisesRegex(OSError, "OpenProcess"):
+            no_breakaway_job.run_in_job(["x"])
+        self.assertEqual(ended, ["kill", "wait"], "the command was left suspended")
 
 
 class NoBreakawayJobElsewhereTest(unittest.TestCase):

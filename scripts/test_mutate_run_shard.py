@@ -19,6 +19,10 @@ The Windows fallback, a one-shot scheduled task when breakaway is refused, is te
 2026-12-30 in docs/decisions/0003-PLAN-fast-mutation-runs.md): on Windows the launch tests run again with each
 launcher inside a job object that refuses breakaway, as on GitHub's runner, through the real Task Scheduler; on every
 OS through a stand-in for `schtasks` that starts the task's action from its definition with a scrubbed environment.
+
+A launcher that is killed leaves its task and spec; the next launch sweeps them (pass 2 of the same deviation). A
+launch is live while it holds the lock on its owner file, so the tests decide live and stale by a process holding
+that lock or having been killed, never by a time.
 """
 from __future__ import annotations
 
@@ -435,13 +439,19 @@ class StandInScheduler:
         self.calls: list[list[str]] = []
         self.tasks: dict[str, ET.Element] = {}
         self.procs: list[subprocess.Popen] = []
+        self.deleted: set[str] = set()
 
     def __call__(self, args: list[str]) -> subprocess.CompletedProcess:
         self.calls.append(list(args))
         if args[0] == self.refuse:
             return subprocess.CompletedProcess(args, 1, "", f"ERROR: {args[0]} refused (injected)")
         name = args[args.index("/TN") + 1]
-        if args[0] == "/Create":
+        if args[0] in ("/Delete", "/Query"):
+            if name not in self.tasks or name in self.deleted:
+                return subprocess.CompletedProcess(args, 1, "", "ERROR: no such task")
+            if args[0] == "/Delete":
+                self.deleted.add(name)
+        elif args[0] == "/Create":
             self.tasks[name] = ET.fromstring(Path(args[args.index("/XML") + 1]).read_bytes())
         elif args[0] == "/Run" and self.run:
             command, arguments, workdir = (self.find(name, tag).text for tag in ("Command", "Arguments",
@@ -523,11 +533,36 @@ class ScheduledStartTest(unittest.TestCase):
         started = self.schedule(sched)
         self.addCleanup(started.finish)
         settings = {tag: sched.find(started.name, tag).text for tag in
-                    ("DisallowStartIfOnBatteries", "StopIfGoingOnBatteries", "ExecutionTimeLimit", "LogonType")}
+                    ("DisallowStartIfOnBatteries", "StopIfGoingOnBatteries", "ExecutionTimeLimit", "LogonType",
+                     "RunLevel")}
         self.assertEqual(settings, {"DisallowStartIfOnBatteries": "false", "StopIfGoingOnBatteries": "false",
-                                    "ExecutionTimeLimit": "PT0S", "LogonType": "InteractiveToken"})
+                                    "ExecutionTimeLimit": "PT0S", "LogonType": "InteractiveToken",
+                                    "RunLevel": "LeastPrivilege"})
         self.assertIsNone(sched.tasks[started.name].find(f"{sched.NS}Triggers"), "a one-shot task needs no trigger")
         self.assertEqual(sched.find(started.name, "Command").text, sys.executable)
+
+    def test_a_failed_write_of_the_spec_or_the_definition_leaves_nothing(self) -> None:
+        # The spec holds the whole environment: a write that fails part way must not leave it.
+        def half_dump(data, fh) -> None:
+            fh.write("{")
+            raise OSError(28, "No space left on device (injected)")
+
+        real_write_text = Path.write_text
+
+        def no_definition(path: Path, *args, **kwargs):
+            if path.suffix == ".xml":
+                real_write_text(path, "<", encoding="utf-8")
+                raise OSError(28, "No space left on device (injected)")
+            return real_write_text(path, *args, **kwargs)
+
+        for name, patch in (("spec", mock.patch.object(mutate_run_shard.json, "dump", half_dump)),
+                            ("definition", mock.patch.object(Path, "write_text", no_definition))):
+            with self.subTest(failed=name):
+                sched = StandInScheduler(run=False)
+                with patch, self.assertRaises(OSError):
+                    self.schedule(sched)
+                self.assertEqual(sorted(p.name for p in self.specs.iterdir()), [])
+                self.assertEqual(sched.calls, [])
 
     def test_a_refused_scheduler_leaves_nothing(self) -> None:
         for step in ("/Create", "/Run"):
@@ -540,6 +575,183 @@ class ScheduledStartTest(unittest.TestCase):
                 deleted = [c for c in sched.calls if c[0] == "/Delete"]
                 self.assertEqual(len(deleted), 1 if step == "/Run" else 0, sched.calls)
                 self.assertFalse(self.result.exists())
+
+
+# A launcher that schedules a task and then waits to be killed. argv: the scripts' directory, the specs directory,
+# the directory to work in, and `real` to register the task with the real Task Scheduler. The task is never run.
+LAUNCHER = r'''
+import subprocess, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import mutate_run_shard
+
+def scheduler(args):
+    if sys.argv[4:] == ["real"] and args[0] != "/Run":
+        return mutate_run_shard.run_schtasks(args)
+    return subprocess.CompletedProcess(args, 0, "", "")
+
+started = mutate_run_shard.schedule_once([sys.executable, "-c", "pass"], Path(sys.argv[3]),
+                                         Path(sys.argv[3]) / "killed.launch", schtasks=scheduler,
+                                         specs=Path(sys.argv[2]))
+print(started.name, flush=True)
+sys.stdin.read()
+'''
+
+
+class SweepCase(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory(prefix="test-mutate-sweep-")
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.specs = self.root / "mutate-run-shard"
+        self.specs.mkdir()
+
+    def launcher(self, *mode: str) -> tuple[str, subprocess.Popen]:
+        """A launcher process holding a scheduled task it has not finished; returns the task's name."""
+        proc = subprocess.Popen([sys.executable, "-c", LAUNCHER, str(SCRIPTS), str(self.specs), str(self.root),
+                                 *mode], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(self.kill, proc)
+        name = proc.stdout.readline().strip()
+        self.assertRegex(name, r"^mutate-run-shard-\d+$")
+        return name, proc
+
+    @staticmethod
+    def kill(proc: subprocess.Popen) -> None:
+        proc.kill()
+        proc.wait(timeout=BOUND_S)
+        proc.stdin.close()
+        proc.stdout.close()
+
+    def files(self) -> list[str]:
+        return sorted(p.name for p in self.specs.iterdir())
+
+    def plant(self, name: str, *suffixes: str) -> None:
+        for suffix in suffixes:
+            (self.specs / f"{name}{suffix}").write_text("{}", encoding="utf-8")
+
+
+class SweepTest(SweepCase):
+    """The sweep of what a killed launcher left, on every OS through the stand-in for `schtasks`."""
+
+    def test_a_live_launch_is_left_alone_and_a_killed_one_is_swept(self) -> None:
+        live, _ = self.launcher()
+        dead, proc = self.launcher()
+        sched = StandInScheduler()
+        sched.tasks = {live: ET.Element("Task"), dead: ET.Element("Task")}
+        both = self.files()
+        self.assertIn(f"{dead}.json", both)
+        mutate_run_shard.sweep_stale(self.specs, schtasks=sched)
+        self.assertEqual((self.files(), sched.calls), (both, []), "a live launch's spec or task was touched")
+        self.kill(proc)
+        mutate_run_shard.sweep_stale(self.specs, schtasks=sched)
+        self.assertEqual(self.files(), [n for n in both if n.startswith(live)])
+        self.assertEqual(sched.deleted, {dead})
+
+    def test_files_with_no_owner_are_stale_and_other_files_are_not_touched(self) -> None:
+        self.plant("mutate-run-shard-1", ".json", ".xml")
+        self.plant("mutate-run-shard-2", ".json.claimed")
+        self.plant("mutate-run-shard-3", ".owner")
+        self.plant("mutate-run-shard-4", ".txt")
+        self.plant("other-5", ".json")
+        sched = StandInScheduler()
+        sched.tasks = {f"mutate-run-shard-{n}": ET.Element("Task") for n in (1, 2, 3, 9)}
+        mutate_run_shard.sweep_stale(self.specs, schtasks=sched)
+        self.assertEqual(self.files(), ["mutate-run-shard-4.txt", "other-5.json"])
+        self.assertEqual(sched.deleted, {f"mutate-run-shard-{n}" for n in (1, 2, 3)},
+                         "a task with no file here is not this user's to delete")
+
+    def test_a_task_that_cannot_be_deleted_keeps_its_owner_for_the_next_sweep(self) -> None:
+        self.plant("mutate-run-shard-1", ".json", ".owner")
+        sched = StandInScheduler(refuse="/Delete")
+        sched.tasks = {"mutate-run-shard-1": ET.Element("Task")}
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            mutate_run_shard.sweep_stale(self.specs, schtasks=sched)
+        self.assertEqual(self.files(), ["mutate-run-shard-1.owner"], "the spec goes; the owner marks the task")
+        self.assertIn("mutate-run-shard-1", err.getvalue())
+        sched.refuse = None
+        mutate_run_shard.sweep_stale(self.specs, schtasks=sched)
+        self.assertEqual((self.files(), sched.deleted), ([], {"mutate-run-shard-1"}))
+
+    def test_a_failing_sweep_is_reported_and_goes_on(self) -> None:
+        self.plant("mutate-run-shard-1", ".json")
+        self.plant("mutate-run-shard-2", ".json")
+
+        def broken(args: list[str]):
+            if "mutate-run-shard-1" in args:
+                raise OSError("no scheduler (injected)")
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            mutate_run_shard.sweep_stale(self.specs, schtasks=broken)
+        self.assertIn("mutate-run-shard-1", err.getvalue())
+        self.assertNotIn("mutate-run-shard-2.json", self.files())
+
+    @unittest.skipIf(os.name == "nt", "Windows refuses to remove an open file, so a sweep cannot take it")
+    def test_an_owner_file_swept_before_it_was_locked_is_not_used(self) -> None:
+        # A sweep can meet a new launch's owner file before the launch has locked it, and remove it.
+        real = mutate_run_shard.try_lock
+        swept: list[str] = []
+
+        def sweeping(fd: int) -> bool:
+            if not swept:
+                [path] = self.specs.glob("*.owner")
+                swept.append(path.name)
+                path.unlink()
+            return real(fd)
+
+        with mock.patch.object(mutate_run_shard, "try_lock", sweeping):
+            name, owner = mutate_run_shard.claim_owner(self.specs)
+        self.addCleanup(owner.release, True)
+        self.assertEqual(self.files(), [f"{name}.owner"], "the launch holds a lock on a file that is gone")
+
+    def test_launch_sweeps_before_it_starts_the_wrapper(self) -> None:
+        self.plant("mutate-run-shard-1", ".json", ".owner")
+        sched = StandInScheduler()
+        sched.tasks = {"mutate-run-shard-1": ET.Element("Task")}
+        run = self.root / "run"
+        (self.root / "src" / "model").mkdir(parents=True)
+        (self.root / "src" / "model" / "m.go").write_text("package model\n", encoding="utf-8")
+        (self.root / "list.txt").write_text("model/m.go:1:5 eq-neq == -> !=\n", encoding="utf-8")
+        proc = run_script("mutate_shard.py", "plan", "--list", str(self.root / "list.txt"), "--out", str(run),
+                          "--host", "h:1:linux", "--chunk-size", "2", "--src", str(self.root / "src"))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        seen: list[list[str]] = []
+
+        def spawn(argv: list[str], cwd: Path, out_path: Path):
+            seen.append(self.files())
+            out_path.write_text("not started (injected)\n", encoding="utf-8")
+
+        env = {"LOCALAPPDATA": str(self.root), "DEV_HOST_DETACH_DIR": ""}
+        with mock.patch.object(mutate_run_shard, "spawn_detached", spawn), mock.patch.dict(os.environ, env), \
+                mock.patch.object(mutate_run_shard, "run_schtasks", sched), \
+                contextlib.redirect_stdout(io.StringIO()):
+            code = mutate_run_shard.main(["launch", "--manifest", str(run / "manifest.json"), "--host", "h",
+                                          "--ready-timeout", "0", "--", "x"])
+        self.assertEqual((code, seen, sched.deleted), (1, [[]], {"mutate-run-shard-1"}))
+
+
+@unittest.skipUnless(os.name == "nt", "the real Task Scheduler is Windows only")
+class SweepSchedulerTest(SweepCase):
+    """The sweep against the real Task Scheduler: a launcher killed outright leaves a registered task and its spec."""
+
+    @staticmethod
+    def registered(name: str) -> bool:
+        return mutate_run_shard.run_schtasks(["/Query", "/TN", name]).returncode == 0
+
+    def test_a_killed_launchers_task_is_deleted_and_a_live_ones_is_kept(self) -> None:
+        live, _ = self.launcher("real")
+        self.addCleanup(mutate_run_shard.run_schtasks, ["/Delete", "/F", "/TN", live])
+        dead, proc = self.launcher("real")
+        self.addCleanup(mutate_run_shard.run_schtasks, ["/Delete", "/F", "/TN", dead])
+        self.kill(proc)
+        self.assertTrue(self.registered(dead), "the killed launcher's task was never registered")
+        mutate_run_shard.sweep_stale(self.specs)
+        self.assertFalse(self.registered(dead), "the killed launcher's task was left registered")
+        self.assertTrue(self.registered(live), "a live launcher's task was deleted")
+        self.assertEqual([n for n in self.files() if not n.startswith(live)], [])
+        self.assertIn(f"{live}.json", self.files())
 
 
 class WaitReadyTest(unittest.TestCase):

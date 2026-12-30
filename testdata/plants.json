@@ -3592,8 +3592,8 @@
       "phase": "FM1",
       "row": "F45",
       "file": "scripts/mutate_run_shard.py",
-      "anchor": "        proc = self.schtasks([\"/Delete\", \"/F\", \"/TN\", self.name])\n",
-      "replacement": "        proc = subprocess.CompletedProcess([], 0, \"\", \"\")\n",
+      "anchor": "    proc = schtasks([\"/Delete\", \"/F\", \"/TN\", name])\n",
+      "replacement": "    proc = subprocess.CompletedProcess([], 0, \"\", \"\")\n",
       "command": [
         "{python}",
         "-m",
@@ -3681,6 +3681,196 @@
         "test_mutate_run_shard.py"
       ],
       "expect": "FAIL: test_a_refused_scheduler_leaves_nothing ("
+    },
+    {
+      "id": "FM1-63-a-failed-write-leaves-the-spec",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "    except BaseException:\n        spec.unlink",
+      "replacement": "    except UsageError:\n        spec.unlink",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_a_failed_write_of_the_spec_or_the_definition_leaves_nothing ("
+    },
+    {
+      "id": "FM1-64-launch-does-not-sweep",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "        sweep_stale(specs)\n",
+      "replacement": "        pass\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_launch_sweeps_before_it_starts_the_wrapper ("
+    },
+    {
+      "id": "FM1-65-sweep-ignores-the-owner-lock",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "    if not try_lock(fd):\n        os.close(fd)\n        return\n",
+      "replacement": "    try_lock(fd)\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_a_live_launch_is_left_alone_and_a_killed_one_is_swept ("
+    },
+    {
+      "id": "FM1-66-a-launch-holds-no-lock",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "        if try_lock(fd):\n",
+      "replacement": "        if True:\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_a_live_launch_is_left_alone_and_a_killed_one_is_swept ("
+    },
+    {
+      "id": "FM1-67-a-removed-owner-file-is-used",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "            if same_file(fd, path):\n",
+      "replacement": "            if True:\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_an_owner_file_swept_before_it_was_locked_is_not_used ("
+    },
+    {
+      "id": "FM1-68-files-without-an-owner-are-kept",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)\n",
+      "replacement": "        return\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_files_with_no_owner_are_stale_and_other_files_are_not_touched ("
+    },
+    {
+      "id": "FM1-69-a-failed-delete-drops-the-owner",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "        owner.release(remove=gone)\n",
+      "replacement": "        owner.release(remove=True)\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_a_task_that_cannot_be_deleted_keeps_its_owner_for_the_next_sweep ("
+    },
+    {
+      "id": "FM1-70-a-failing-sweep-stops",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "            sweep_one(specs, name, schtasks)\n        except OSError as err:\n",
+      "replacement": "            sweep_one(specs, name, schtasks)\n        except UsageError as err:\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "ERROR: test_a_failing_sweep_is_reported_and_goes_on ("
+    },
+    {
+      "id": "FM1-71-task-runs-elevated",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "\"RunLevel\").text = \"LeastPrivilege\"",
+      "replacement": "\"RunLevel\").text = \"HighestAvailable\"",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_the_task_definition_runs_on_battery_without_a_limit ("
+    },
+    {
+      "id": "FM1-72-unopened-command-left-suspended",
+      "phase": "FM1",
+      "row": "F45",
+      "file": "scripts/no_breakaway_job.py",
+      "anchor": "        except BaseException:\n",
+      "replacement": "        except ZeroDivisionError:\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_no_breakaway_job.py"
+      ],
+      "expect": "FAIL: test_a_refused_open_kills_the_command ("
     }
   ]
 }

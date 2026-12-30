@@ -1258,7 +1258,7 @@ the outer one (limit flags 0). Breakaway is decided by the innermost job, and it
 | Nested jobs, the innermost refuses breakaway (CI's runner; the tests' job inside it) | WinError 5, the fallback, as above | `RunShardNoBreakawayTest` on CI, where its job nests in the runner's; `test_the_command_runs_in_a_job_without_breakaway` |
 | Nested jobs, the innermost allows breakaway and an outer one refuses it | **open, put to the owner:** the start succeeds and the wrapper stays in the outer job (evidence above), so a job that ends its processes would end the driver. No host runs the launcher so today: the hosts' ssh sessions are in no job, and CI's runner job refuses breakaway | none until ruled |
 | Short and long path forms | no translation: the spec carries the launcher's strings unchanged | the spec round trip in `test_a_scheduled_start_carries_the_environment_cwd_and_output`; CI's short `TEMP` |
-| The spec holds the environment | it is written in the user's own `%LOCALAPPDATA%\mutate-run-shard`, readable by the same principals that can read the launcher's environment (the user, SYSTEM, administrators), deleted by the trampoline as it reads it, and by the launcher on every other path | `test_a_task_that_never_starts_is_named_and_removed`, `test_a_refused_scheduler_leaves_nothing` |
+| The spec holds the environment | it is written in the user's own `%LOCALAPPDATA%\mutate-run-shard`, readable by the same principals that can read the launcher's environment (the user, SYSTEM, administrators), deleted by the trampoline as it reads it, ~~and by the launcher on every other path~~ (false as written; see pass 2 below) | `test_a_task_that_never_starts_is_named_and_removed`, `test_a_refused_scheduler_leaves_nothing` |
 
 **Red first.** On the first Windows laptop, with the new tests over the unfixed launcher, `test_mutate_run_shard.py`
 gave 4 failures and 7 errors: the four launch tests in the job, each `the launch did not take the scheduled-task
@@ -1304,3 +1304,70 @@ wait for a ready file.
 
 **Exit.** CI's four failures are reproduced, explained and fixed. One case is open for the owner: a launcher in a job
 that allows breakaway inside one that refuses it.
+
+#### Pass 2, 2026-12-30 (the review of the fallback)
+
+Owner rulings, verbatim: "Diagnose and fix (Recommended)", then "Push fix now, nested next (Recommended)". The
+nested-job case stays open for a later pass.
+
+**Findings.** (1) The spec holds the whole environment and could be left behind: it was created before the `try` that
+removes it, so a failed write left it; and only a `finally` deleted the task, so a launcher killed outright (an ssh
+drop) left the task registered and, if the task had not started, the spec too. The case table's claim that the spec
+was deleted "by the launcher on every other path" was false. (2) Nothing tested the task definition's `RunLevel`.
+(3) `no_breakaway_job.py` said `--allow-breakaway` sets both breakaway limits; it sets
+`JOB_OBJECT_LIMIT_BREAKAWAY_OK` only, and a refused `OpenProcess` left the command suspended.
+
+**Fix.** The spec is created inside the `try`. `launch` sweeps first. For (3) the code is what was intended and the
+text is corrected: the control needs an explicit breakaway only, and silent breakaway would take every child out of
+the job unasked, so no straggler could be counted. `OpenProcess` moved inside the handler that kills the command.
+
+**Stale.** A launch takes an operating-system lock on `<task>.owner`, in the spec's directory, before it creates the
+spec, and keeps it until it has deleted the task. The system drops the lock when the process dies. A task name with a
+file in that directory is stale when its owner file can be locked or is missing. No time and no process number
+decides it.
+
+| Case | Outcome | Test |
+| :--- | :--- | :--- |
+| A launch is running, another sweeps (concurrent launches) | its owner lock is held: spec, definition and task are not touched, `schtasks` is not called | `test_a_live_launch_is_left_alone_and_a_killed_one_is_swept`; on Windows also `SweepSchedulerTest` |
+| A launcher was killed | the next launch removes its spec, claimed spec and definition, deletes its task, then its owner file | the same two; `test_launch_sweeps_before_it_starts_the_wrapper` |
+| A launcher was killed after its task started | the registration is deleted; the running instance is left alone, as for `finish` | the deviation's probe above |
+| A launcher was killed after `/Run`, before the task claimed the spec | the sweep removes the spec, so the task runs nothing: a dead launcher's job that has not started is stale | `test_a_task_that_never_starts_is_named_and_removed` (the trampoline with no spec) |
+| Two launches sweep at once | the one that locks the owner file sweeps; the other sees it held and passes | the lock, as in the first case |
+| A sweep meets a new launch's owner file before it is locked | the launch sees the file locked or gone and takes another name (Windows removes no open file) | `test_an_owner_file_swept_before_it_was_locked_is_not_used` |
+| Files with no owner file | stale: a live launch holds its owner file from before the spec exists | `test_files_with_no_owner_are_stale_and_other_files_are_not_touched` |
+| A task with no file in this user's directory (another user's, or nothing left that holds anything) | never touched | the same |
+| The stale task cannot be deleted and is still registered | the spec is removed, the owner file kept, and the next launch tries again | `test_a_task_that_cannot_be_deleted_keeps_its_owner_for_the_next_sweep` |
+| The sweep of one task fails | reported on stderr; the others are swept and the launch goes on | `test_a_failing_sweep_is_reported_and_goes_on` |
+| No `%LOCALAPPDATA%` (not Windows) | no sweep | the launch tests on this macOS machine and the Linux machine |
+| A write of the spec or the definition fails | neither is left, no `schtasks` call | `test_a_failed_write_of_the_spec_or_the_definition_leaves_nothing` |
+
+**Red first.** On this macOS machine, the new tests over the unfixed scripts: 4 failures and 5 errors (the failed
+writes left the spec and the definition, the launch swept nothing, the refused open left the command suspended, and
+there was no sweep or lock). The `RunLevel` assertion and the control job's flags pin what the code already does, so
+their plants are their proof.
+
+**Plants.** `FM1-63` to `FM1-72` (a failed write leaves the spec; no sweep at launch; the sweep ignores the lock; a
+launch holds no lock; a removed owner file is used; files without an owner kept; a failed delete drops the owner; a
+failing sweep stops; the task runs elevated; an unopened command left suspended). `FM1-58` is re-anchored on the one
+`/Delete` call.
+
+On the first Windows laptop, through the real Task Scheduler, from a plants file kept out of `testdata/plants.json`:
+a stale task kept, a launch holding no lock, an unopened command left suspended, and the control job breaking away
+silently: 4 plants, 4 caught.
+
+**Clean-up.** The plant that keeps a task left 4 tasks on the first laptop; they were unregistered. Afterwards neither
+laptop held a `mutate-run-shard-*` task, a file in the spec directory, or a process of the launcher, the wrapper or
+the runner.
+
+| Gate | Host | Result |
+| :--- | :--- | :--- |
+| `make pre-add-check` (with `test-scripts`, records and markdownlint) | this macOS machine | exit 0 (212 tests) |
+| `make test-scripts` | the Linux machine | exit 0 (212 tests) |
+| `make PYTHON=python test-scripts`, plain | the first Windows laptop, native | exit 0 (212 tests) |
+| the same inside `no_breakaway_job.py` | the first Windows laptop, native | exit 0 (212 tests, no straggler) |
+| `make PYTHON=python test-scripts`, plain | the second Windows laptop, native | exit 0 (212 tests) |
+| the same inside `no_breakaway_job.py` | the second Windows laptop, native | exit 0 (212 tests, no straggler) |
+| `plants.py --phase FM1` | the Linux machine | 72 plants, 71 caught: `FM1-63` expected an error where the test fails |
+| `FM1-63` alone, its expected text corrected | the Linux machine | 1 plant, 1 caught |
+| Windows-only plants (above) | the first Windows laptop, native | 4 plants, 4 caught |
+
