@@ -92,7 +92,7 @@ type config struct {
 	progress  io.Writer                                                        // progress lines; nil is os.Stderr
 	command   func(ctx context.Context, name string, args ...string) *exec.Cmd // nil is exec.CommandContext
 	freeSpace func(path string) (uint64, error)                                // nil is diskFree
-	deadline  func(ctx context.Context) (context.Context, context.CancelFunc)  // a mutant's deadline under selClosure; nil is the timeout plus grace
+	deadline  func(ctx context.Context) (context.Context, context.CancelFunc)  // the deadline of the pre-flight's commands and of each mutant; nil is the timeout plus grace
 	env       []string                                                         // variables every go test command adds to the inherited environment
 }
 

@@ -2036,7 +2036,7 @@
       "row": "F11",
       "file": "internal/mutate/exec.go",
       "anchor": "\t\tstageCtx := mctx\n",
-      "replacement": "\t\tstageCtx, _ := cfg.mutantContext(ctx)\n",
+      "replacement": "\t\tstageCtx, _ := cfg.deadlineContext(ctx)\n",
       "command": [
         "go",
         "test",
@@ -2269,6 +2269,57 @@
         "./internal/mutate"
       ],
       "expect": "--- FAIL: TestBuildStage"
+    },
+    {
+      "id": "FM2-19-module-mutant-outside-deadline-seam",
+      "phase": "FM2",
+      "row": "F11",
+      "file": "internal/mutate/exec.go",
+      "anchor": "\tctx, cancel := cfg.deadlineContext(ctx)\n\tdefer cancel()\n\tcmd := cfg.cmd(ctx, \"go\", testArgs(cfg, overlay)...)",
+      "replacement": "\tctx, cancel := context.WithTimeout(ctx, cfg.wait+grace)\n\tdefer cancel()\n\tcmd := cfg.cmd(ctx, \"go\", testArgs(cfg, overlay)...)",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestDeadlines$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestDeadlines"
+    },
+    {
+      "id": "FM2-20-preflight-tests-outside-deadline-seam",
+      "phase": "FM2",
+      "row": "F13",
+      "file": "internal/mutate/exec.go",
+      "anchor": "\tctx, cancel := cfg.deadlineContext(ctx)\n\tdefer cancel()\n\tcmd := cfg.cmd(ctx, \"go\", args...)",
+      "replacement": "\tctx, cancel := context.WithTimeout(ctx, cfg.wait+grace)\n\tdefer cancel()\n\tcmd := cfg.cmd(ctx, \"go\", args...)",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestDeadlines$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestDeadlines"
+    },
+    {
+      "id": "FM2-21-preflight-build-outside-deadline-seam",
+      "phase": "FM2",
+      "row": "F13",
+      "file": "internal/mutate/exec.go",
+      "anchor": "\tctx, cancel := cfg.deadlineContext(ctx)\n\tdefer cancel()\n\tcmd := cfg.cmd(ctx, \"go\", append([]string{\"build\", \"-o\", os.DevNull}, targets...)...)",
+      "replacement": "\tctx, cancel := context.WithTimeout(ctx, cfg.wait+grace)\n\tdefer cancel()\n\tcmd := cfg.cmd(ctx, \"go\", append([]string{\"build\", \"-o\", os.DevNull}, targets...)...)",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestDeadlines$",
+        "./internal/mutate"
+      ],
+      "expect": "--- FAIL: TestDeadlines"
     },
     {
       "id": "EH0-01-plan-without-madr",

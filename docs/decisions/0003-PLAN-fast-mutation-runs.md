@@ -1038,3 +1038,57 @@ Owner rulings, verbatim: "P4 first (Recommended)" and "One dated amendment (Reco
 first of P3 and P4, and every phase after it" (row F36): FM4 and the 0001 S48 amendment land before P4's G-mutate, which
 runs on one host unless dotfiles 0056 has landed. FM3 gains step 5 and FM4 gains step 3. No script, test or plant
 changed.
+
+### Deviation, 2026-12-29 (a wall clock decided the runner's tests)
+
+Owner ruling, verbatim: "Fix the deadline, rerun gates (Recommended)".
+
+**Found.** In the pre-push run on the Windows laptop, `make ci-local` failed `TestMinFreeStops` after 149 s:
+"pre-flight: the unmutated tree's tests did not end within 2m5s", with the free space never checked. Alone, on one rerun,
+it passed in 18 s.
+
+**Cause.** The pre-flight's build, the pre-flight's tests and each mutant run under a deadline of `-timeout` plus a
+2-minute grace (`internal/mutate/exec.go`), a guard against a hung go command. The fixtures set `-timeout` to 5 or 6 s,
+so the guard was 2m5s or 2m6s of wall clock. Each run has an empty build cache of its own (row F28), so on a loaded host
+the pre-flight can outlast it. With `grace` set to -1 h on a copy of the tree, 14 tests failed this way: `TestRun`,
+`TestOnly`, `TestOnlyFile`, `TestProgressLineFormat`, `TestPreflightRefusesFailingTree`, `TestDefaultSelectModule`,
+`TestRunUsesOwnCache`, `TestMinFreeStops`, `TestClosure`, `TestStagedRun`, `TestBuildStage`, `TestPreflightBuilds`,
+`TestScaledTimeout` and `TestSkip`. `TestRunAllInterrupted` already used 24 h.
+
+**Fix.** The guard stays as it was for a real run. All four sites now take it from `deadlineContext` (before,
+`mutantContext`, used by the closure selection alone), so the deadline seam reaches the pre-flight and the module
+selection's mutants too. The package's `TestMain` replaces the guard with a context that never ends. `TestDeadlines` ends
+the deadline itself as each command is made: a pre-flight whose tests or build are ended refuses the run, and an ended
+module mutant is a timeout. Before the fix its four cases all failed. Plants FM2-19, FM2-20 and FM2-21 put one site each
+back on the wall clock. FM2-05's replacement follows the rename.
+
+**Found by the plants.** The first FM2 run after the fix caught 20 of 21: FM2-07 (the flat 20 minutes) was no longer
+caught, because the guard was what had ended its hanging mutant, and go test's own limit ends the test binary with no
+failed test named. `TestScaledTimeout` now returns after its table assertions when one of them failed, before the
+fixture run.
+
+**Clock rule.** No wall-clock deadline decides a test of this package. A new deadline on a go command goes through
+`deadlineContext`; a test that needs one to end ends it through the seam.
+
+**The fixtures' own `-timeout`** (same fix). Owner ruling, verbatim: "Raise for finishing fixtures (Recommended)". The
+option read, "In this same fix": fixtures expected to finish get a generous `-timeout`, and only hang-case fixtures keep a
+short one. The fixtures' `go test -timeout` was 5 s, or a 3 s floor under a 6 s cap. With 7 s added to the finishing
+fixture tests on a copy of the tree, as a loaded host would, 13 tests failed, the pre-flight reporting a tree that fails
+go test. Now every run expected to finish has a 10 minute floor and a 20 minute `-timeout`, and no deadline of the run
+ends first (`TestMain`). A mutant that hangs gets 30 s on its own go test command (`shortHangs`), in a run whose other
+commands keep the long bounds: its timeout is what the case tests. The hang cases are `Sum`'s step made `- 1`, `siteSpin`,
+and `siteNext` in `b`'s tests, which run only if a kill fails to end the mutant. 30 s rather than the old 3 s, because
+`TestStagedRun` also requires the marker a test leaves before it hangs: with the 7 s added, 3 s ended `siteSpin` before
+its marker. With the change the slowed copy passes.
+
+**Gates** (on the committed code unless said).
+
+| Gate | Host | Result |
+| :--- | :--- | :--- |
+| `go test -count=1 ./internal/mutate` | this macOS machine | exit 0 (117 s) |
+| `go test -count=1 ./internal/mutate` | Windows laptop, native | exit 0 (368 s) |
+| `go test -count=3 ./internal/mutate`, the guard fix alone, before the fixtures' `-timeout` change | the failing Windows laptop, native | exit 0 (960 s) |
+| `-race -count=50 GOMAXPROCS=2` of `TestDeadlines`, `TestMinFreeStops`, `TestPreflightRefusesFailingTree`, `TestPreflightBuilds`, `TestStagedRun`, `TestBuildStage`, the guard fix alone, before the fixtures' `-timeout` change (which adds no goroutine or timer) | Linux machine | exit 0 (3,180 s) |
+| `make pre-add-check` | this macOS machine | exit 0 |
+| `plants.py --phase FM1` | second Windows laptop, native | 51 plants, 51 caught |
+| `plants.py --phase FM2` | second Windows laptop, native | 21 plants, 21 caught |

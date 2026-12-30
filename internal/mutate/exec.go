@@ -62,6 +62,10 @@ type testEvent struct {
 // building the mutant and reporting.
 const grace = 2 * time.Minute
 
+// withTimeout makes the deadline of the timeout plus grace. The package's tests
+// replace it in TestMain with one that never ends, so no clock decides them.
+var withTimeout = context.WithTimeout
+
 // runMutant writes the mutant of s into work, and runs go test in dir with an
 // overlay that puts it in place of the file, so the tree is never written.
 func runMutant(ctx context.Context, cfg config, work string, n int, s site, src []byte) (r result) {
@@ -94,7 +98,7 @@ func runMutant(ctx context.Context, cfg config, work string, n int, s site, src 
 		runStages(ctx, cfg, &r, overlay, s.File)
 		return r
 	}
-	ctx, cancel := context.WithTimeout(ctx, cfg.wait+grace)
+	ctx, cancel := cfg.deadlineContext(ctx)
 	defer cancel()
 	cmd := cfg.cmd(ctx, "go", testArgs(cfg, overlay)...)
 	cmd.Dir = cfg.dir
@@ -107,13 +111,15 @@ func runMutant(ctx context.Context, cfg config, work string, n int, s site, src 
 	return r
 }
 
-// mutantContext returns a mutant's one deadline under -select=closure, the
-// timeout plus grace, which spans every stage (row F11), or the test seam's.
-func (cfg *config) mutantContext(ctx context.Context) (context.Context, context.CancelFunc) {
+// deadlineContext returns ctx under the run's hang guard, the timeout plus
+// grace, or under the test seam's deadline. The pre-flight's build, its tests
+// and each mutant have one of their own; a mutant's spans every stage under
+// -select=closure (row F11).
+func (cfg *config) deadlineContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	if cfg.deadline != nil {
 		return cfg.deadline(ctx)
 	}
-	return context.WithTimeout(ctx, cfg.wait+grace)
+	return withTimeout(ctx, cfg.wait+grace)
 }
 
 // runStages runs a mutant's stages in order under one deadline, each a go
@@ -129,7 +135,7 @@ func (cfg *config) mutantContext(ctx context.Context) (context.Context, context.
 // for the mutant, which go test compiles in the module selection (row F04): a
 // mutant that breaks their compilation is invalid, stage 0.
 func runStages(ctx context.Context, cfg config, r *result, overlay, file string) {
-	mctx, cancel := cfg.mutantContext(ctx)
+	mctx, cancel := cfg.deadlineContext(ctx)
 	defer cancel()
 	r.Outcome = survived
 	if !buildStage(mctx, cfg, r, overlay, cfg.plan.build[cfg.plan.byDir[path.Dir(file)]]) {
@@ -230,7 +236,7 @@ func preflight(ctx context.Context, cfg config, chosen []site) (map[string]time.
 		}
 		args = goTestArgs("", cfg.timeout, cfg.skip, union)
 	}
-	ctx, cancel := context.WithTimeout(ctx, cfg.wait+grace)
+	ctx, cancel := cfg.deadlineContext(ctx)
 	defer cancel()
 	cmd := cfg.cmd(ctx, "go", args...)
 	cmd.Dir = cfg.dir
@@ -266,7 +272,7 @@ func preflightBuild(ctx context.Context, cfg config, chosen []site) error {
 	if len(targets) == 0 {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, cfg.wait+grace)
+	ctx, cancel := cfg.deadlineContext(ctx)
 	defer cancel()
 	cmd := cfg.cmd(ctx, "go", append([]string{"build", "-o", os.DevNull}, targets...)...)
 	cmd.Dir = cfg.dir

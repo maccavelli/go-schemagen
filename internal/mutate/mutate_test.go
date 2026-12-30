@@ -25,6 +25,17 @@ import (
 	"time"
 )
 
+// TestMain replaces the run's hang guard, the timeout plus grace, with a
+// deadline that never ends: no clock decides a test of this package, however
+// slow the host. A test of a deadline ends it itself through the deadline seam.
+// go test's own -timeout still ends a hang.
+func TestMain(m *testing.M) {
+	withTimeout = func(ctx context.Context, _ time.Duration) (context.Context, context.CancelFunc) {
+		return context.WithCancel(ctx)
+	}
+	os.Exit(m.Run())
+}
+
 // TestSites lists the operator sites of a fixture and checks each mutant's
 // line: one change at the site, the rest of the file as it was.
 func TestSites(t *testing.T) {
@@ -142,6 +153,75 @@ func TestSkip(t *testing.T) {
 `,
 }
 
+// The go test -timeout of the fixtures' runs. No deadline of the run ends a go
+// command in these tests (TestMain), so -timeout is the one clock left around a
+// fixture's tests. A run expected to finish gets bounds no loaded host reaches.
+// A mutant that hangs gets hangTimeout on its own command (shortHangs): the
+// timeout is what its case tests. It is long enough for what a case does before
+// it hangs, such as leaving its marker.
+const (
+	finishFloor   = "10m"
+	finishTimeout = "20m"
+	hangTimeout   = "30s"
+)
+
+// hang names a mutant that hangs a test: a line only its mutated file holds,
+// the package argument of the go test command that runs the hanging test, and
+// that test, which -skip may leave out.
+type hang struct{ line, pkg, test string }
+
+var (
+	hangSum  = hang{"i = i - 1", "./...", "TestSum"} // moduleFiles' Sum
+	hangSpin = hang{"n = n + 1", pkgA, "TestA"}      // siteSpin
+	// siteNext is killed by a's test in stage 1. b's test would hang on it,
+	// which only a run that goes on after the kill shows (row F10).
+	hangNext = hang{"return n - 1", pkgB, "TestB"}
+)
+
+// commandFunc is config.command.
+type commandFunc = func(ctx context.Context, name string, args ...string) *exec.Cmd
+
+// shortHangs returns next, with -timeout set to hangTimeout on each go test
+// command that would run one of hangs. next is given the run's own arguments,
+// so a recorder records those.
+func shortHangs(next commandFunc, hangs ...hang) commandFunc {
+	return func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		cmd := next(ctx, name, args...)
+		overlay := overlayOf(args)
+		if name != "go" || args[0] != "test" || overlay == "" {
+			return cmd
+		}
+		for _, h := range hangs {
+			if slices.Contains(args, h.pkg) && flagOf(args, "-skip=") != h.test && strings.Contains(mutatedBy(overlay), h.line) {
+				for i, a := range cmd.Args {
+					if strings.HasPrefix(a, "-timeout=") {
+						cmd.Args[i] = "-timeout=" + hangTimeout
+					}
+				}
+			}
+		}
+		return cmd
+	}
+}
+
+// mutatedBy returns the mutated file an overlay puts in place, or "" when it
+// cannot be read, and the mutant then keeps the run's -timeout.
+func mutatedBy(overlay string) string {
+	var o struct{ Replace map[string]string }
+	b, err := os.ReadFile(overlay)
+	if err != nil || json.Unmarshal(b, &o) != nil {
+		return ""
+	}
+	for _, file := range o.Replace {
+		src, err := os.ReadFile(file)
+		if err != nil {
+			return ""
+		}
+		return string(src)
+	}
+	return ""
+}
+
 // TestRun mutates the module and requires each outcome, the failed test of a
 // killed mutant, the same outcomes with two mutants at once, the tests that
 // -skip names not run, and the module's files unchanged afterwards.
@@ -161,7 +241,8 @@ func TestRun(t *testing.T) {
 		"13 eq-neq":         "survived ",
 		"19 continue-break": "invalid ",
 	}
-	base := config{dir: dir, files: "m.go", pkgs: "./...", timeout: "5s", jobs: 1}
+	base := config{dir: dir, files: "m.go", pkgs: "./...", timeout: finishTimeout, jobs: 1,
+		command: shortHangs(exec.CommandContext, hangSum)}
 	rep := checkRun(t, base, want)
 	if c := rep.Counts["."]; c["killed"] != 1 || c["survived"] != 1 || c["invalid"] != 1 || c["timeout"] != 1 {
 		t.Errorf("counts %v", rep.Counts)
@@ -197,7 +278,7 @@ func TestOnly(t *testing.T) {
 	}
 	t.Parallel()
 	dir := writeModule(t, moduleFiles)
-	cfg := config{dir: dir, files: "m.go", pkgs: "./...", timeout: "5s", jobs: 1, only: "m.go:13:36,m.go:6:16"}
+	cfg := config{dir: dir, files: "m.go", pkgs: "./...", timeout: finishTimeout, jobs: 1, only: "m.go:13:36,m.go:6:16"}
 	checkRun(t, cfg, map[string]string{"6 boundary": "killed TestSum", "13 eq-neq": "survived "})
 	cfg.only = "m.go:13:35"
 	if _, err := run(t.Context(), cfg, io.Discard); err == nil || !strings.Contains(err.Error(), "m.go:13:35") {
@@ -259,7 +340,7 @@ func TestRunAllEndedContext(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	cfg := config{dir: t.TempDir(), pkgs: "./...", timeout: "5s", wait: 5 * time.Second, jobs: 2}
+	cfg := config{dir: t.TempDir(), pkgs: "./...", timeout: finishTimeout, wait: 20 * time.Minute, jobs: 2}
 	out, err := runAll(ctx, cfg, t.TempDir(), all, map[string][]byte{"m.go": src})
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("runAll = %v, want the context's cause", err)
@@ -276,7 +357,7 @@ func TestRunAllEndedContext(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "m.go"), src, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg = config{dir: dir, files: "m.go", pkgs: "./...", timeout: "5s", jobs: 1, out: filepath.Join(t.TempDir(), "report.json")}
+	cfg = config{dir: dir, files: "m.go", pkgs: "./...", timeout: finishTimeout, jobs: 1, out: filepath.Join(t.TempDir(), "report.json")}
 	if _, err := run(ctx, cfg, io.Discard); !errors.Is(err, context.Canceled) {
 		t.Errorf("run = %v, want the context's cause", err)
 	}
@@ -641,7 +722,7 @@ func TestProgressLineFormat(t *testing.T) {
 	t.Parallel()
 	dir := writeModule(t, moduleFiles)
 	var progress bytes.Buffer
-	cfg := config{dir: dir, files: "m.go", pkgs: "./...", timeout: "5s", floor: "1s", jobs: 2,
+	cfg := config{dir: dir, files: "m.go", pkgs: "./...", timeout: finishTimeout, floor: finishFloor, jobs: 2,
 		only: "m.go:6:16,m.go:13:36,m.go:19:3", progress: &progress}
 	rep := checkRun(t, cfg, map[string]string{
 		"6 boundary": "killed TestSum", "13 eq-neq": "survived ", "19 continue-break": "invalid ",
@@ -652,7 +733,7 @@ func TestProgressLineFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"select": "module", "last": "", "j": "2", "timeout": "5s", "floor": "1s", "skip": "", "tree": tree}
+	want := map[string]string{"select": "module", "last": "", "j": "2", "timeout": finishTimeout, "floor": finishFloor, "skip": "", "tree": tree}
 	for k, v := range want {
 		if m[k] != v {
 			t.Errorf("method %s=%q, want %q (line %q)", k, m[k], v, lines[0])
@@ -708,7 +789,7 @@ func TestPreflightRefusesFailingTree(t *testing.T) {
 	dir := writeModule(t, failingFiles())
 	var progress bytes.Buffer
 	out := filepath.Join(t.TempDir(), "report.json")
-	cfg := config{dir: dir, files: "m.go", pkgs: "./...", timeout: "5s", floor: "1s", jobs: 1,
+	cfg := config{dir: dir, files: "m.go", pkgs: "./...", timeout: finishTimeout, floor: finishFloor, jobs: 1,
 		only: "m.go:13:36", progress: &progress, out: out}
 	_, err := run(t.Context(), cfg, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "pre-flight") || !strings.Contains(err.Error(), "example.com/m") {
@@ -814,7 +895,7 @@ func TestTreeHashRefuses(t *testing.T) {
 	}
 	for _, c := range []struct{ dir, file, want string }{{outside, "o.go", "not a git repository"}, {empty, "e.go", "tracked"}} {
 		out := filepath.Join(t.TempDir(), "report.json")
-		cfg := config{dir: c.dir, files: c.file, pkgs: "./...", timeout: "5s", floor: "1s", jobs: 1, out: out}
+		cfg := config{dir: c.dir, files: c.file, pkgs: "./...", timeout: finishTimeout, floor: finishFloor, jobs: 1, out: out}
 		if _, err := run(ctx, cfg, io.Discard); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("run in %s = %v, want a refusal naming %q", c.dir, err, c.want)
 		}
@@ -940,7 +1021,7 @@ func TestTreeHash(t *testing.T) {
 		t.Errorf("treeHash of a dirty tree = %v, want a refusal", err)
 	}
 	out := filepath.Join(t.TempDir(), "report.json")
-	cfg := config{dir: a, files: "h.go", pkgs: "./...", timeout: "5s", floor: "1s", jobs: 1, out: out}
+	cfg := config{dir: a, files: "h.go", pkgs: "./...", timeout: finishTimeout, floor: finishFloor, jobs: 1, out: out}
 	if _, err := run(ctx, cfg, io.Discard); err == nil || !strings.Contains(err.Error(), "uncommitted") {
 		t.Errorf("run over a dirty tree = %v, want a refusal", err)
 	}
@@ -960,7 +1041,7 @@ func TestListMatchesSites(t *testing.T) {
 	dir := writeModule(t, moduleFiles)
 	rec := &recorder{}
 	var out bytes.Buffer
-	rep, err := run(t.Context(), config{dir: dir, files: "m.go", pkgs: "./...", timeout: "5s", list: true, command: rec.command}, &out)
+	rep, err := run(t.Context(), config{dir: dir, files: "m.go", pkgs: "./...", timeout: finishTimeout, list: true, command: rec.command}, &out)
 	if err != nil || rep != nil {
 		t.Fatalf("run -list = %v, %v; want no report and no error", rep, err)
 	}
@@ -991,7 +1072,7 @@ func TestOnlyFile(t *testing.T) {
 	if err := os.WriteFile(list, []byte("m.go:13:36,\r\n m.go:6:16"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := config{dir: dir, files: "m.go", pkgs: "./...", timeout: "5s", floor: "1s", jobs: 1, onlyFile: list}
+	cfg := config{dir: dir, files: "m.go", pkgs: "./...", timeout: finishTimeout, floor: finishFloor, jobs: 1, onlyFile: list}
 	checkRun(t, cfg, map[string]string{"6 boundary": "killed TestSum", "13 eq-neq": "survived "})
 	both := cfg
 	both.only = "m.go:6:16"
@@ -1013,7 +1094,7 @@ func TestDefaultSelectModule(t *testing.T) {
 	t.Parallel()
 	dir := writeModule(t, moduleFiles)
 	rec := &recorder{}
-	cfg := config{dir: dir, files: "m.go", pkgs: "./...", timeout: "5s", floor: "1s", jobs: 1, only: "m.go:13:36", command: rec.command}
+	cfg := config{dir: dir, files: "m.go", pkgs: "./...", timeout: finishTimeout, floor: finishFloor, jobs: 1, only: "m.go:13:36", command: rec.command}
 	checkRun(t, cfg, map[string]string{"13 eq-neq": "survived "})
 	tests := rec.goTests()
 	if len(tests) != 2 {
@@ -1077,7 +1158,7 @@ func TestRunUsesOwnCache(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "out"), []byte(seen), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := config{dir: dir, files: "c.go", pkgs: "./...", timeout: "5s", floor: "1s", jobs: 1}
+	cfg := config{dir: dir, files: "c.go", pkgs: "./...", timeout: finishTimeout, floor: finishFloor, jobs: 1}
 	checkRun(t, cfg, map[string]string{"4 boundary": "survived "})
 	b, err := os.ReadFile(seen)
 	if err != nil {
@@ -1141,7 +1222,7 @@ func TestMinFreeStops(t *testing.T) {
 		return 1 << 10, nil
 	}
 	out := filepath.Join(t.TempDir(), "report.json")
-	cfg := config{dir: dir, files: "m.go", pkgs: "./...", timeout: "5s", floor: "1s", jobs: 1,
+	cfg := config{dir: dir, files: "m.go", pkgs: "./...", timeout: finishTimeout, floor: finishFloor, jobs: 1,
 		only: "m.go:13:36,m.go:19:3", minFree: 5 << 30, freeSpace: free, out: out}
 	_, err := run(t.Context(), cfg, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "-min-free") {
@@ -1311,12 +1392,11 @@ const (
 	pkgH = "example.com/s/h"
 )
 
-// stagedConfig returns a -select=closure config over the staged fixture with
-// the small floor and cap of row F12 (owner ruling 2026-12-27, case 6): 3 s and
-// 6 s, far above the fixture's tests, which take milliseconds.
+// stagedConfig returns a -select=closure config over the staged fixture, with
+// the floor and cap of row F12 set as for every run expected to finish.
 func stagedConfig(dir, last, only string) config {
 	return config{dir: dir, files: "a/a.go,e/e.go,f/f.go,g/g.go", pkgs: "./...", sel: selClosure, last: last,
-		timeout: "6s", floor: "3s", jobs: 1, only: only}
+		timeout: finishTimeout, floor: finishFloor, jobs: 1, only: only}
 }
 
 // TestClosure requires the closure of a package to be the test packages whose
@@ -1338,7 +1418,7 @@ func TestClosure(t *testing.T) {
 		{"./a/... ./b/...", map[string][]string{pkgA: {pkgA, pkgB}, pkgB: {pkgB}, pkgE: nil},
 			map[string][]string{pkgA: nil, pkgF: nil, pkgG: nil}},
 	} {
-		cfg := config{dir: dir, pkgs: c.pkgs, sel: selClosure, last: "./b", timeout: "6s", floor: "3s"}
+		cfg := config{dir: dir, pkgs: c.pkgs, sel: selClosure, last: "./b", timeout: finishTimeout, floor: finishFloor}
 		if err := cfg.resolve(); err != nil {
 			t.Fatal(err)
 		}
@@ -1425,6 +1505,61 @@ func (d *deadlines) snapshot() []*firedContext {
 	return slices.Clone(d.all)
 }
 
+// TestDeadlines requires each deadline the run puts on a go command to be the
+// one the deadline seam gives, and its end to end that command: the pre-flight
+// refuses the run, for its tests under either selection and for its build, and
+// a module selection's mutant is a timeout (rows F11 and F13). The test ends
+// the deadline itself as the command is made, so no clock decides it. A
+// closure mutant's deadline is TestStagedRun's and TestBuildStage's case.
+func TestDeadlines(t *testing.T) {
+	needGo(t)
+	t.Parallel()
+	module := writeModule(t, moduleFiles)
+	staged := fixtureModule(t, "staged", "example.com/s")
+	moduleCfg := config{dir: module, files: "m.go", pkgs: "./...", timeout: finishTimeout, floor: finishFloor, jobs: 1, only: "m.go:13:36"}
+	const testsEnd = "pre-flight: the unmutated tree's tests did not end within"
+	for _, c := range []struct {
+		name    string
+		cfg     config
+		verb    string // the go command whose deadline the test ends
+		overlay bool   // a mutant's command, not the pre-flight's
+		refusal string // the run's error; "" wants the mutant a timeout
+	}{
+		{"module pre-flight", moduleCfg, "test", false, testsEnd},
+		{"closure pre-flight build", stagedConfig(staged, "./b", siteZeroF), "build", false,
+			"pre-flight: the unmutated tree's build did not end within"},
+		{"closure pre-flight tests", stagedConfig(staged, "./b", sitePos), "test", false, testsEnd},
+		{"module mutant", moduleCfg, "test", true, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			dl := &deadlines{}
+			cfg := c.cfg
+			cfg.deadline = dl.next
+			cfg.out = filepath.Join(t.TempDir(), "report.json")
+			cfg.command = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+				if name == "go" && args[0] == c.verb && (overlayOf(args) != "") == c.overlay {
+					for _, d := range dl.snapshot() {
+						d.fire()
+					}
+				}
+				return exec.CommandContext(ctx, name, args...)
+			}
+			rep, err := run(t.Context(), cfg, io.Discard)
+			switch {
+			case c.refusal != "":
+				if err == nil || !strings.Contains(err.Error(), c.refusal) {
+					t.Errorf("run = %v, want %q", err, c.refusal)
+				}
+			case err != nil:
+				t.Fatal(err)
+			case len(rep.Mutants) != 1 || rep.Mutants[0].Outcome != timedOut:
+				t.Errorf("mutants %+v, want one timeout", rep.Mutants)
+			}
+		})
+	}
+}
+
 // stagedWant is the expected result of one mutant of TestStagedRun.
 type stagedWant struct {
 	site    string
@@ -1478,7 +1613,7 @@ func TestStagedRun(t *testing.T) {
 	}
 	rec := &stageRecorder{dir: dir, markers: t.TempDir()}
 	cfg := stagedConfig(dir, "./b", strings.Join(only, ","))
-	cfg.command = rec.command
+	cfg.command = shortHangs(rec.command, hangSpin, hangNext)
 	rep := stagedRun(t, cfg)
 	checkStaged(t, rec, rep, wants)
 
@@ -1486,7 +1621,7 @@ func TestStagedRun(t *testing.T) {
 	// run last (F03).
 	rec = &stageRecorder{dir: dir, markers: t.TempDir()}
 	cfg = stagedConfig(dir, "./a", sitePos)
-	cfg.command = rec.command
+	cfg.command = shortHangs(rec.command, hangSpin, hangNext)
 	rep = stagedRun(t, cfg)
 	checkStaged(t, rec, rep, []stagedWant{{sitePos, killed, 3, []string{"TestA"}, [][]string{{pkgB, pkgC}, {pkgA}}, []string{"a", "b", "c"}}})
 
@@ -1755,17 +1890,22 @@ func TestScaledTimeout(t *testing.T) {
 	if got := def.stageTimeout([]string{"q"}); got != 2*time.Minute {
 		t.Errorf("the default floor and cap: stageTimeout(1s) = %s, want 2m", got)
 	}
+	// Wrong bounds would leave the hanging mutant below to go test's -timeout
+	// alone, since no deadline ends it here: stop before it is run.
+	if t.Failed() {
+		return
+	}
 
 	needGo(t)
 	dir := fixtureModule(t, "staged", "example.com/s")
 	rec := &stageRecorder{dir: dir, markers: t.TempDir()}
 	cfg := stagedConfig(dir, "./b", siteLimit+","+siteSpin)
-	cfg.command = rec.command
+	cfg.command = shortHangs(rec.command, hangSpin)
 	rep := stagedRun(t, cfg)
 	if got := rep.Mutants[1].Outcome; got != timedOut {
 		t.Errorf("%s, which hangs a's test: %s, want timeout", siteSpin, got)
 	}
-	cfg.floorD, cfg.wait = 3*time.Second, 6*time.Second
+	cfg.floorD, cfg.wait = 10*time.Minute, 20*time.Minute
 	for i := range rep.Mutants {
 		pkgs, flags := rec.stagesOf(i)
 		if len(pkgs) == 0 {
