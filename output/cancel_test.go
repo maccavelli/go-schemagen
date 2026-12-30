@@ -1,12 +1,17 @@
 package output
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -164,11 +169,13 @@ func TestCheckCancel(t *testing.T) {
 }
 
 // TestCheckCancelReapsGo pins how the go command is bound to Check's context
-// (row B5). Its configuration case decides plant EH4-06 at once, with no timer.
-// The behavioral case of the PLAN (a helper holding the output pipe) waits on
-// the owner's ruling on its wall-clock verdict (EH4, pass 1) and is not built.
+// (row B5). Its configuration case decides plant EH4-06 at once, with no timer,
+// and its builder case that compileFor runs that command. The behavioral case,
+// a helper holding the output pipe, is decided by event order with no timer
+// (owner, 2026-12-30): without the two pins it could hang until go test's own
+// -timeout, so it runs only after both passed.
 func TestCheckCancelReapsGo(t *testing.T) {
-	t.Run("wait-delay-configured", func(t *testing.T) {
+	configured := t.Run("wait-delay-configured", func(t *testing.T) {
 		prev := waitDelay
 		waitDelay = 1234 * time.Millisecond
 		t.Cleanup(func() { waitDelay = prev })
@@ -184,6 +191,150 @@ func TestCheckCancelReapsGo(t *testing.T) {
 			t.Errorf("command arguments %q, want %q", cmd.Args[1:], want)
 		}
 	})
+	used := t.Run("compileFor-uses-builder", func(t *testing.T) {
+		dir := crossFixture(t)
+		rec := newRecordingGo(t)
+		built := recordCommands(t, nil)
+		if err := checkWith(context.Background(), rec.bin, dir, "widgets", uses, testLayout); err != nil {
+			t.Fatal(err)
+		}
+		runs := len(rec.calls(t))
+		if runs == 0 || len(*built) != runs {
+			t.Fatalf("newCrossCompileCommand built %d commands for %d runs of go: compileFor builds its own", len(*built), runs)
+		}
+		for _, cmd := range *built {
+			if cmd.ProcessState == nil {
+				t.Error("a command of newCrossCompileCommand was never run: compileFor ran another")
+			}
+		}
+	})
+	t.Run("canceled-before-start", func(t *testing.T) {
+		dir := crossFixture(t)
+		rec := newRecordingGo(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		built := recordCommands(t, cancel)
+		err := checkWith(ctx, rec.bin, dir, "widgets", uses, testLayout)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Check error = %v, want context.Canceled", err)
+		}
+		if len(*built) != 1 || (*built)[0].Process != nil || len(rec.calls(t)) != 0 {
+			t.Errorf("%d commands built and go calls %q, want one command that never started", len(*built), rec.calls(t))
+		}
+	})
+	if !configured || !used {
+		t.Fatal("helper-pipe-closed-on-cancel not run: without the WaitDelay and builder pins it could hang")
+	}
+	t.Run("helper-pipe-closed-on-cancel", cancelWithHeldPipe)
+}
+
+// recordCommands sets the commandBuilt seam to keep each command and then run
+// then, when it is not nil; the seam is restored when the test ends.
+func recordCommands(t *testing.T, then func()) *[]*exec.Cmd {
+	t.Helper()
+	var built []*exec.Cmd
+	prev := commandBuilt
+	commandBuilt = func(cmd *exec.Cmd) {
+		built = append(built, cmd)
+		if then != nil {
+			then()
+		}
+	}
+	t.Cleanup(func() { commandBuilt = prev })
+	return &built
+}
+
+// cancelWithHeldPipe cancels Check while a helper of the stub go, which
+// outlives it, holds the pipe Check reads the go command's output from. The
+// helper connects to the test once it runs and lives until the release file is
+// written, which happens only in cleanup, so a Check that returns did so while
+// the pipe was held. Every wait is for an event: no timer decides.
+func cancelWithHeldPipe(t *testing.T) {
+	prev := waitDelay
+	waitDelay = 50 * time.Millisecond
+	t.Cleanup(func() { waitDelay = prev })
+
+	// Every directory and the stub are made before the temporary directory
+	// moves to scratch, which is then compileFor's alone.
+	dir, scratch := crossFixture(t), t.TempDir()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := filepath.Join(t.TempDir(), "release")
+	bin := newStubGo(t, "helper\n\n"+release+"\n"+listener.Addr().String()+"\n")
+	built := recordCommands(t, nil)
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(name, scratch)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	var checkErr error
+	var conn net.Conn
+	helper := 0
+	t.Cleanup(func() {
+		cancel()
+		if err := os.WriteFile(release, nil, 0o600); err != nil {
+			t.Error(err)
+		}
+		if helper > 0 {
+			if p, err := os.FindProcess(helper); err == nil {
+				_ = p.Kill() // it may already have left on the release file.
+			}
+		}
+		_ = listener.Close() // closed already when Check returned.
+		if conn != nil {
+			_, _ = io.Copy(io.Discard, conn) // ends when the helper is gone.
+			_ = conn.Close()
+		}
+		<-done
+	})
+	go func() {
+		checkErr = checkWith(ctx, bin, dir, "widgets", uses, testLayout)
+		close(done)
+		_ = listener.Close() // ends an Accept no helper will reach.
+	}()
+
+	if conn, err = listener.Accept(); err != nil {
+		<-done
+		t.Fatalf("Check returned before the helper started: %v (accept: %v)", checkErr, err)
+	}
+	reply := bufio.NewReader(conn)
+	line, err := reply.ReadString('\n')
+	if err != nil {
+		t.Fatalf("the helper's process ID could not be read: %q, %v", line, err)
+	}
+	if helper, err = strconv.Atoi(strings.TrimSpace(line)); err != nil || helper <= 0 {
+		t.Fatalf("the helper's process ID is unreadable: %q", line)
+	}
+	select {
+	case <-done:
+		t.Fatalf("Check returned before the cancellation: %v", checkErr)
+	default:
+	}
+	cancel()
+	<-done
+
+	if _, err := io.WriteString(conn, "alive?\n"); err != nil {
+		t.Fatalf("the helper was gone when Check returned: %v", err)
+	}
+	if line, err := reply.ReadString('\n'); err != nil || line != "alive\n" {
+		t.Fatalf("the helper was gone when Check returned: %q, %v", line, err)
+	}
+	if !errors.Is(checkErr, context.Canceled) {
+		t.Errorf("Check error = %v, want context.Canceled", checkErr)
+	}
+	if len(*built) != 1 || (*built)[0].ProcessState == nil {
+		t.Errorf("the go command was not waited for: %d commands built", len(*built))
+	}
+	left, err := os.ReadDir(scratch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 0 {
+		t.Errorf("Check left its scratch directory behind: %v", left)
+	}
 }
 
 // cancelWriteFixture is an output directory with the five files at v1 and two

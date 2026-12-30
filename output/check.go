@@ -329,6 +329,11 @@ func compileFor(ctx context.Context, goBin, dir, sub string, files []emit.File, 
 // changes it, restoring it when it ends.
 var waitDelay = 2 * time.Second
 
+// commandBuilt is the seam that shows compileFor runs the builder's command
+// (row B5): when an in-package test that is not parallel sets it, it is called
+// with each command newCrossCompileCommand returns.
+var commandBuilt func(*exec.Cmd)
+
 // newCrossCompileCommand is the go command compileFor runs: `go test -c`
 // writing into binDir, with the overlay at overlayPath, for pkgs. It is bound
 // to ctx, which kills it when canceled, and its output pipes are drained for
@@ -337,6 +342,9 @@ var waitDelay = 2 * time.Second
 func newCrossCompileCommand(ctx context.Context, goBin, overlayPath, binDir string, pkgs []string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, goBin, slices.Concat([]string{"test", "-c", "-o", binDir, "-overlay", overlayPath}, pkgs)...) //nolint:gosec // G204: the go command, with paths Check makes.
 	cmd.WaitDelay = waitDelay
+	if commandBuilt != nil {
+		commandBuilt(cmd)
+	}
 	return cmd
 }
 

@@ -7,18 +7,72 @@
 //	line 1: the version `go env GOVERSION` reports, for example go1.27.5
 //	line 2 (optional): "need-gotoolchain-local": report go0.0.0 unless GOTOOLCHAIN is set to local
 //
-// Only `go env GOVERSION` is answered; any other arguments exit 2. The one environment variable it
-// reads is GOTOOLCHAIN, and only when line 2 asks for it. A copy whose line 1 is "noop" does nothing
-// and exits 0 whatever its arguments: a generator that writes no file, for parity.py's tests. A copy whose
-// line 1 is "record" (output's tests) logs its argv to the file line 3 names, copies the -overlay file to
-// the path line 4 names, and exits 0.
+// Only `go env GOVERSION` is answered; any other arguments exit 2. A copy whose line 1 is "noop" does
+// nothing and exits 0 whatever its arguments: a generator that writes no file, for parity.py's tests. A
+// copy whose line 1 is "record" (output's tests) logs its argv to the file line 3 names, copies the
+// -overlay file to the path line 4 names, and exits 0. A copy whose line 1 is "helper" (output's tests)
+// starts a second copy of itself, the helper, which inherits its output, and waits for it: the helper
+// connects to the address line 4 names and lives until the file line 3 names exists.
+//
+// It reads two environment variables: GOTOOLCHAIN, only when line 2 asks for it, and STUBGO_HOLD, the
+// address by which the helper mode tells the second copy that it is the helper.
 package main
 
 import (
+	"bufio"
 	"fmt"
+	"io"
+	"net"
 	"os"
+	"os/exec"
 	"strings"
+	"time"
 )
+
+// holdEnv marks the helper: its value is the test's address.
+const holdEnv = "STUBGO_HOLD"
+
+// startHelper is the "helper" mode (0005-PLAN, EH4): it runs a copy of this binary as the helper, on this
+// process's output, so the helper holds the pipes the caller reads, and waits for it. The caller's
+// cancellation kills this process, not the helper.
+func startHelper(exe string, lines []string) {
+	if len(lines) < 4 {
+		fmt.Fprintln(os.Stderr, "stubgo: helper mode needs cfg lines 3 (release) and 4 (address)")
+		os.Exit(2)
+	}
+	cmd := exec.Command(exe, lines[2])
+	cmd.Env = append(os.Environ(), holdEnv+"="+lines[3])
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		fmt.Fprintf(os.Stderr, "stubgo: helper: %v\n", err)
+		os.Exit(2)
+	}
+}
+
+// hold is the helper: it sends its process ID to addr, answers each line it is sent with "alive", and
+// exits when the release file exists, or when the connection ends, so it never outlives the test.
+func hold(addr, release string) {
+	conn, err := net.Dial("tcp", addr)
+	if err == nil {
+		_, err = fmt.Fprintln(conn, os.Getpid())
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "stubgo: %v\n", err)
+		os.Exit(2)
+	}
+	go func() {
+		for in := bufio.NewScanner(conn); in.Scan(); {
+			_, _ = io.WriteString(conn, "alive\n")
+		}
+		os.Exit(0)
+	}()
+	for {
+		if _, err := os.Stat(release); err == nil {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
 
 // record is the "record" mode (0005-PLAN, EH2): it appends the full argv, one line, to the log file line 3
 // names, and when -overlay <path> is among the arguments copies that file to the path line 4 names, then
@@ -63,6 +117,10 @@ func main() {
 		fmt.Fprintf(os.Stderr, "stubgo: %v\n", err)
 		os.Exit(2)
 	}
+	if addr := os.Getenv(holdEnv); addr != "" && len(os.Args) == 2 {
+		hold(addr, os.Args[1])
+		return
+	}
 	data, err := os.ReadFile(exe + ".cfg")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "stubgo: %v\n", err)
@@ -74,6 +132,10 @@ func main() {
 	}
 	if lines[0] == "record" {
 		record(lines)
+		return
+	}
+	if lines[0] == "helper" {
+		startHelper(exe, lines)
 		return
 	}
 	if len(os.Args) != 3 || os.Args[1] != "env" || os.Args[2] != "GOVERSION" {

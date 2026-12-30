@@ -4059,6 +4059,23 @@
         "./output"
       ],
       "expect": "--- FAIL: TestWriteMkdirAllFailureRemovesTemps"
+    },
+    {
+      "id": "EH4-12-compile-builds-own-command",
+      "phase": "EH4",
+      "row": "B5",
+      "file": "output/check.go",
+      "anchor": "\tcmd := newCrossCompileCommand(ctx, goBin, overlayPath, bin, pkgs)\n",
+      "replacement": "\tcmd := exec.CommandContext(ctx, goBin, slices.Concat([]string{\"test\", \"-c\", \"-o\", bin, \"-overlay\", overlayPath}, pkgs)...)\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCheckCancelReapsGo$",
+        "./output"
+      ],
+      "expect": "newCrossCompileCommand built 0 commands for 1 runs of go"
     }
   ]
 }

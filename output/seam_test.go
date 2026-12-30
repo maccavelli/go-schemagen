@@ -60,23 +60,30 @@ type recordingGo struct{ bin, log, overlay string }
 
 func newRecordingGo(t *testing.T) recordingGo {
 	t.Helper()
+	dir := t.TempDir()
+	r := recordingGo{log: filepath.Join(dir, "calls.log"), overlay: filepath.Join(dir, "overlay.json")}
+	r.bin = newStubGo(t, "record\n\n"+r.log+"\n"+r.overlay+"\n")
+	return r
+}
+
+// newStubGo is a copy of the stub go with cfg beside it, which names its mode.
+func newStubGo(t *testing.T, cfg string) string {
+	t.Helper()
 	src, err := os.ReadFile(stubBinary(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
-	r := recordingGo{bin: filepath.Join(dir, "gostub"), log: filepath.Join(dir, "calls.log"), overlay: filepath.Join(dir, "overlay.json")}
+	bin := filepath.Join(t.TempDir(), "gostub")
 	if filepath.Ext(os.Args[0]) == ".exe" {
-		r.bin += ".exe"
+		bin += ".exe"
 	}
-	if err := os.WriteFile(r.bin, src, 0o700); err != nil {
+	if err := os.WriteFile(bin, src, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	cfg := "record\n\n" + r.log + "\n" + r.overlay + "\n"
-	if err := os.WriteFile(r.bin+".cfg", []byte(cfg), 0o600); err != nil {
+	if err := os.WriteFile(bin+".cfg", []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return r
+	return bin
 }
 
 // calls returns the argv lines the stub logged, none when it never ran.

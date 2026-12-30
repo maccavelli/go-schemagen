@@ -295,13 +295,15 @@ documentation plant run by hand on a scratch copy.
 | EH4-08 | B14 | `RenderFile` ignores its context | `emit.TestRenderFileCancel` |
 | EH4-09 | B18 | drop `Build`'s nil-context check | `model.TestNilContext`: a panic |
 | EH4-10 | B19 | `Build` increments an unguarded package-level counter | `model.TestBuildConcurrent` under `-race`: a data race |
+| EH4-11 | C3 | the staged temporary files are not removed when `MkdirAll` fails (step 9) | `output.TestWriteMkdirAllFailureRemovesTemps` |
+| EH4-12 | B5 | `compileFor` builds its own command | `output.TestCheckCancelReapsGo` builder subtest, on its assertion |
 | EH5-01 | B12 | each import re-reads the current generation instead of holding the entry one | `output.TestCheckImporterLifetime` (c) |
 | EH5-02 | B12 | the generation is never reset | `output.TestCheckImporterLifetime` (b) |
 | EH5-03 | B12 | the router delegates non-GOROOT external imports to the shared generation's source importer instead of the per-`Check` external importer | `output.TestCheckImporterLifetime` (d): the shared-generation spy records external module imports and the second `Check` reuses the stale package |
 | EH5-04 | B19 | the generation's import mutex is removed | `output.TestCheckConcurrently` under `-race`: a data race |
 | EH6-01 | X3 | put the "no engine code" sentence back into the root `README.md` on a scratch copy | the X3 docs check reports it |
 
-~~65~~ 79 plants *(2026-12-29, records pass: 78 in `testdata/plants.json` (1 in EH0, 22 in EH1, 16 in EH2, 25 in EH3, 10 in EH4, 4 in EH5) and EH6-01 by hand; the EH1 passes' running totals of 54, 57 and 58 counted a different set)* *(2026-12-28, pass 2: was 48; 2026-12-29, pass 3: was 50; pass 4: was 55; EH3 pass 2: was 56; EH3 pass
+~~65~~ ~~79~~ 81 plants *(2026-12-30, EH4: EH4-11 (pass 1) and EH4-12 (pass 2) added, so 80 are in `testdata/plants.json` when EH5's 4 land, 12 of them in EH4)* *(2026-12-29, records pass: 78 in `testdata/plants.json` (1 in EH0, 22 in EH1, 16 in EH2, 25 in EH3, 10 in EH4, 4 in EH5) and EH6-01 by hand; the EH1 passes' running totals of 54, 57 and 58 counted a different set)* *(2026-12-28, pass 2: was 48; 2026-12-29, pass 3: was 50; pass 4: was 55; EH3 pass 2: was 56; EH3 pass
 3: was 58; pass 4: was 62)*: 64 in `testdata/plants.json` (1 in EH0, 12 in
 EH1, 16 in EH2 *(2026-12-29, pass 4: was 15)*, 21 in EH3 *(2026-12-29, EH3 pass 2: was 12; pass 3: was 14; pass 4: was 18)*, 10 in EH4, 4 in EH5) and EH6-01 by hand. 37 decided rows carry at least one plant *(C12
 and C13 added)*; C8 carries none, as the MADR states.
@@ -686,30 +688,49 @@ entry.
      `newCrossCompileCommand` with a fresh context, assert `cmd.WaitDelay == waitDelay` and cancel cleanup on `cmd`
      runs (nil ctx / cancel function checked), then restore. Plant EH4-06 fails HERE in milliseconds with
      `FAIL ... cmd.WaitDelay is 0, want 1.234s` (exact string recorded for `expect`), never via `go test -timeout`.
-   - `helper-pipe-closed-on-cancel`: set `waitDelay` seam to `50 * time.Millisecond`. Use
-     `t.Setenv("TMPDIR", scratchParent)`, `t.Setenv("TMP", scratchParent)` and `t.Setenv("TEMP", scratchParent)`
-     (non-parallel test) so `compileFor`'s `os.MkdirTemp("", ...)` lands inside `scratchParent`, a directory the
-     test can inspect without production hooks. Run `Check` (on a goroutine feeding a buffered `done` channel)
-     on a fixture carrying `only_linux.go` (so cross-compilation always runs) with stub `go` in `helper` mode.
-     In `helper` mode (new `.cfg` line 1 `"helper"`, line 3 release-file path, line 4 started-file path): the stub
-     spawns a copy of itself (`os.Executable()`, hold mode selected by an environment variable) with stdout and
-     stderr inherited from the stub (so the helper holds the write ends of the pipes `Check` reads). The helper
-     writes a readiness file and blocks polling every 20 ms for the release file. The stub waits for the
-     readiness file, writes the helper PID and `started` to the started-file path, and then blocks on its child
-     process (it does not exit early — being killed by `CommandContext` is what leaves the helper holding the pipe).
-     The main test goroutine polls for the started file (with a 10 s timeout that fails the test via `t.Fatal`
-     after cleanup if the stub never reported ready), calls `cancel()`, and runs exactly one `select` on the main
-     test goroutine:
-     `select { case err = <-done: case <-timer.C (4 s): timedOut = true; os.WriteFile(releasePath, ...); err = <-done }`
-     (`timer` is `time.NewTimer(4 * time.Second)` with `defer timer.Stop()`; `timedOut` is a plain local bool read
-     only on the main goroutine). The `<-done` after `os.WriteFile(releasePath, ...)` always completes because
-     writing the release file lets the helper exit and close its output pipe. The subtest passes iff `!timedOut`,
-     `errors.Is(err, context.Canceled)`, and `os.ReadDir(scratchParent)` is empty when `Check` returns. Otherwise
-     it fails with a named assertion (never a `go test -timeout` panic). Register `t.Cleanup` BEFORE starting `Check`
-     that idempotently writes the release file and calls `os.FindProcess(helperPID)` + `proc.Kill()` (ignoring
-     errors, never `proc.Wait()` on a grandchild PID) so no helper survives even on `t.Fatal` paths. Assert the
-     helper PID recorded in `started` is positive before relying on cleanup. Run `TestCheckCancelReapsGo` in
-     race50 as listed under Gates.
+   - ~~`helper-pipe-closed-on-cancel`: set `waitDelay` seam to `50 * time.Millisecond`. Use~~
+     ~~`t.Setenv("TMPDIR", scratchParent)`, `t.Setenv("TMP", scratchParent)` and `t.Setenv("TEMP", scratchParent)`~~
+     ~~(non-parallel test) so `compileFor`'s `os.MkdirTemp("", ...)` lands inside `scratchParent`, a directory the~~
+     ~~test can inspect without production hooks. Run `Check` (on a goroutine feeding a buffered `done` channel)~~
+     ~~on a fixture carrying `only_linux.go` (so cross-compilation always runs) with stub `go` in `helper` mode.~~
+     ~~In `helper` mode (new `.cfg` line 1 `"helper"`, line 3 release-file path, line 4 started-file path): the stub~~
+     ~~spawns a copy of itself (`os.Executable()`, hold mode selected by an environment variable) with stdout and~~
+     ~~stderr inherited from the stub (so the helper holds the write ends of the pipes `Check` reads). The helper~~
+     ~~writes a readiness file and blocks polling every 20 ms for the release file. The stub waits for the~~
+     ~~readiness file, writes the helper PID and `started` to the started-file path, and then blocks on its child~~
+     ~~process (it does not exit early — being killed by `CommandContext` is what leaves the helper holding the pipe).~~
+     ~~The main test goroutine polls for the started file (with a 10 s timeout that fails the test via `t.Fatal`~~
+     ~~after cleanup if the stub never reported ready), calls `cancel()`, and runs exactly one `select` on the main~~
+     ~~test goroutine:~~
+     ~~`select { case err = <-done: case <-timer.C (4 s): timedOut = true; os.WriteFile(releasePath, ...); err = <-done }`~~
+     ~~(`timer` is `time.NewTimer(4 * time.Second)` with `defer timer.Stop()`; `timedOut` is a plain local bool read~~
+     ~~only on the main goroutine). The `<-done` after `os.WriteFile(releasePath, ...)` always completes because~~
+     ~~writing the release file lets the helper exit and close its output pipe. The subtest passes iff `!timedOut`,~~
+     ~~`errors.Is(err, context.Canceled)`, and `os.ReadDir(scratchParent)` is empty when `Check` returns. Otherwise~~
+     ~~it fails with a named assertion (never a `go test -timeout` panic). Register `t.Cleanup` BEFORE starting `Check`~~
+     ~~that idempotently writes the release file and calls `os.FindProcess(helperPID)` + `proc.Kill()` (ignoring~~
+     ~~errors, never `proc.Wait()` on a grandchild PID) so no helper survives even on `t.Fatal` paths. Assert the~~
+     ~~helper PID recorded in `started` is positive before relying on cleanup. Run `TestCheckCancelReapsGo` in~~
+     ~~race50 as listed under Gates.~~
+
+   *(Amended 2026-12-30, owner: "Event order, no timer (Recommended)", on EH4 pass 1's OPEN-1. The bullet above
+   is superseded: its 4 s timer and 10 s poll decided the verdict.)*
+   - `compileFor-uses-builder`: through the seam `commandBuilt`, called with each command the builder returns,
+     require one built and run command for each run of the stub `go` (plant EH4-12).
+     `canceled-before-start`: a context canceled between building the command and starting it returns
+     `context.Canceled` and launches nothing.
+   - `helper-pipe-closed-on-cancel`, run only when `wait-delay-configured` and `compileFor-uses-builder` passed
+     (the parent fails by name otherwise): `waitDelay` 50 ms; `TMPDIR`, `TMP` and `TEMP` moved to an empty
+     scratch directory; `Check` on a goroutine over `only_linux.go` with the stub `go` in `helper` mode (`.cfg`
+     line 3 the release-file path, line 4 the test's loopback TCP address). The stub starts a copy of itself,
+     marked by `STUBGO_HOLD`, on its own stdout and stderr, and waits for it. The helper connects to the test
+     and sends its process ID: that connection is the started event, on every OS, with no poll. The test blocks
+     on it (`Check` returning first closes the listener, so that is a named failure), calls `cancel()`, and
+     receives `Check`'s return with no timer. It then requires an answer from the helper (alive, so holding the
+     pipe), `context.Canceled`, the command waited for and the scratch directory empty. Cleanup, registered
+     before `Check` starts, writes the release file, kills the helper by its process ID and waits for its
+     connection to end. The helper also leaves when that connection ends, so it does not outlive a test binary
+     ended by `-timeout`. Run `TestCheckCancelReapsGo` in race50 as listed under Gates.
 5. `Write` (B6): check before each stage, rename and stale removal; before the first publication mutation, remove
    temps and change nothing; after one, finish the in-flight call, do no further publication mutation, clean temps
    without the canceled context, and return an error wrapping `ctx.Err()` with the replaced, pending and
@@ -991,7 +1012,7 @@ The pointers into the 0001 records landed. This PLAN's status is `implemented` o
 ## Execution Record
 
 Phase EH0 ran pass 1 but is **not closed** (its exit items are listed in EH0 step 10 and the review entry at the end
-of this section). ~~EH1 to EH6 have not run.~~ *(2026-12-28: EH1 pass 1 ran, see its entry at the end of this section; ~~EH2 to EH6 have not run.~~)* *(2026-12-29: EH0 closed (`8e0012f`); EH1 (`78310a4`), EH2 (`6e43454`) and EH3 (`f96e517`) are committed; EH4 to EH6 have not run.)* Each pass is recorded here as `### EHn, pass k (date)`: the tree it
+of this section). ~~EH1 to EH6 have not run.~~ *(2026-12-28: EH1 pass 1 ran, see its entry at the end of this section; ~~EH2 to EH6 have not run.~~)* *(2026-12-29: EH0 closed (`8e0012f`); EH1 (`78310a4`), EH2 (`6e43454`) and EH3 (`f96e517`) are committed; EH4 to EH6 have not run.)* *(2026-12-30: EH4 closed in two passes; EH5 and EH6 have not run.)* Each pass is recorded here as `### EHn, pass k (date)`: the tree it
 built on, the phase host by kind, the commands and their exit codes, the failing-first evidence, the plants output,
 the parity evidence, and a dated entry for every deviation.
 
@@ -2475,3 +2496,50 @@ wrapper.
    import case was added red first. No tool is committed.
 3. The 0001 MADR's rows SM01, SM07, SM11, SM12 and SM16 still state the signatures without a context. They are
    0001's records, outside EH4's files; EH6 step 3 or FM4 carries a dated pointer.
+
+### EH4, pass 2 (2026-12-30)
+
+**Ruling on OPEN-1** (owner, 2026-12-30): "Event order, no timer (Recommended)". The option read: the test observes
+`Check`'s return before writing the release file; it runs only after the `WaitDelay` config subtest passes, plus a
+seam proving `compileFor` uses the builder; about 150 lines of helper stub; cost: a regression outside those two
+checks hangs until `go test`'s own `-timeout`, not an assertion. MADR row B5's test cell and step 4 amended.
+
+**Built.** `testdata/stubgo`'s `helper` mode; the seam `commandBuilt` in `output/check.go`; `newStubGo` in
+`output/seam_test.go`; in `TestCheckCancelReapsGo` the subtests `compileFor-uses-builder`, `canceled-before-start` and
+`helper-pipe-closed-on-cancel`; plant EH4-12. The started event is the helper's loopback TCP connection to the test
+(an event on every OS with no poll), in place of pass 1's started file.
+
+**Cases of the behavioral subtest.**
+
+| # | Input or state | Outcome |
+| :--- | :--- | :--- |
+| 1 | The helper never starts and the stub or `Check` returns | `Check returned before the helper started`, with `Check`'s error |
+| 2 | The stub or the helper blocks before the connection, or `Check` never returns after `cancel()` | no timer: `go test`'s own `-timeout` ends the run (the accepted cost); the helper leaves with its connection |
+| 3 | Windows: killing the stub ends that process only | the helper keeps the inherited pipe handles, as on Unix; cleanup waits for it to end before the temporary directories are removed |
+| 4 | The connection is made but the process ID cannot be read or parsed | a named failure; cleanup's release file and the closed connection end the helper |
+| 5 | The context is canceled before the command starts | `os/exec` starts nothing; `Check` returns `context.Canceled` (row B4; `canceled-before-start`) |
+| 6 | The helper is gone when `Check` returns | `the helper was gone when Check returned`: it did not hold the pipe |
+
+**Red first.** With the seam declared and not called: `newCrossCompileCommand built 0 commands for 1 runs of go`, and
+`canceled-before-start` returned nil; the behavioral subtest was refused by name. With the seam called and no `helper`
+mode: `Check returned before the helper started` (case 1). Then green. `canceled-before-start` pins existing `os/exec`
+behavior behind the new seam.
+
+**Broken on a scratch copy**, each failing by its own message, no helper left after any: the builder's command
+discarded (`was never run`); the context's error not wrapped; the scratch directory kept (`left its scratch directory
+behind`); `Check` returning without waiting (`was not waited for`); the helper leaving early (`the helper was gone`);
+an unreadable process ID. `cmd.WaitDelay = 0` set after the builder, which neither pin sees: `test timed out after
+30s`, the accepted cost, and the proof that the helper holds the pipe.
+
+**Verification**, this macOS machine through `run-heavy` unless said:
+
+* `make test`: exit 0.
+* `GOMAXPROCS=2 go test -race -count=50 -run '^TestCheckCancelReapsGo$' ./output`: exit 0.
+* `make plants PHASE=EH4`: 12 plants, 12 caught, 0 failed; EH4-06 on `cmd.WaitDelay is 0s, want 1.234s`, EH4-12 on
+  its assertion.
+* `go test -run 'TestCheckCancelReapsGo|TestCheckPreflightNoToolLaunch' ./output` on both Windows laptops and the
+  Linux machine: ok on each, every subtest passed. No OS-conditional subtest.
+* `make pre-add-check`: exit 0.
+
+**Exit.** No blocker; B4, B5, B6, B14's `RenderFile` half, B18 and B19's model half are tested; EH4-01 to EH4-12
+caught; race50 green; the parity checks of pass 1 stand (no engine output changed since). **EH4 is closed.**
