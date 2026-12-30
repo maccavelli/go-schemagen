@@ -148,9 +148,10 @@ class NoBreakawayJobTest(unittest.TestCase):
 
     def test_a_breakaway_from_the_nested_inner_job_stays_in_the_outer(self) -> None:
         proc = harness("--nested", "--", *python(BREAKAWAY_STRAGGLER_PROBE))
-        pid = int(proc.stdout.strip())
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
-        self.assertEqual(result_line(proc), {"exit": 0, "stragglers": 1})
+        # A probe that fails also exits 1: only the result line tells it from a straggler.
+        self.assertEqual(result_line(proc), {"exit": 0, "stragglers": 1}, proc.stdout + proc.stderr)
+        pid = int(proc.stdout.strip())
         self.assertFalse(alive(pid), "the straggler was left running")
 
     def test_a_refused_open_ends_the_suspended_command(self) -> None:
@@ -180,9 +181,9 @@ class NoBreakawayJobTest(unittest.TestCase):
 
     def test_a_straggler_is_reported_and_ended(self) -> None:
         proc = harness("--", *python(STRAGGLER_PROBE))
-        pid = int(proc.stdout.strip())
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
-        self.assertEqual(result_line(proc), {"exit": 0, "stragglers": 1})
+        self.assertEqual(result_line(proc), {"exit": 0, "stragglers": 1}, proc.stdout + proc.stderr)
+        pid = int(proc.stdout.strip())
         self.assertIn("FAIL stragglers:", proc.stderr)
         self.assertFalse(alive(pid), "the straggler was left running")
 
