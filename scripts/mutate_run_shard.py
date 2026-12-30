@@ -32,7 +32,9 @@ refused `schtasks` step, or a failed write, exits 2 and leaves nothing. A launch
 nothing, so `launch` first sweeps what such a launcher left: each launch holds a lock on `<task>.owner` beside its
 spec until it has deleted the task, the operating system drops the lock when the launcher dies, and a task whose
 owner file can be locked, or has none, is stale: its spec and definition are removed and the task deleted. Only
-tasks with a file in this user's directory are touched. A second detached job on the host queues behind the first; given
+tasks with a file in this user's directory are touched. A launcher killed between the suspended start and the
+resume leaves a process that never runs: `<task>.suspended`, written under such a lock, holds its pid and
+creation time, and the same sweep ends it when every thread of it is still suspended (row F48). A second detached job on the host queues behind the first; given
 `--max-wait 0`, its wrapper refuses at once with exit 75 in its log, and its driver never starts (HL22).
 
 `drive` is the job. It writes `<host>/driver.pid`, rewrites `<host>/heartbeat.json` (time, pid, sequence number,
@@ -73,10 +75,16 @@ CREATE_SUSPENDED = 0x00000004
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 TH32CS_SNAPTHREAD = 0x00000004
 THREAD_SUSPEND_RESUME = 0x0002
-RESUME_FAILED = 0xFFFFFFFF
+THREAD_FAILED = 0xFFFFFFFF
+PROCESS_TERMINATE = 0x0001
+SYNCHRONIZE = 0x00100000
+ERROR_INVALID_PARAMETER = 87
+WAIT_OBJECT_0 = 0
+END_WAIT_MS = 30000
 TASK_PREFIX = "mutate-run-shard-"
 TASK_NAME = re.compile(re.escape(TASK_PREFIX) + r"\d+")
 OWNER_SUFFIX = ".owner"
+MARKER_SUFFIX = ".suspended"
 # What a launch keeps beside its owner file: the spec, the spec once claimed, and the task definition.
 TASK_FILES = (".json", ".json.claimed", ".xml")
 
@@ -223,6 +231,10 @@ def _kernel32():
             ("Thread32Next", wintypes.BOOL, [wintypes.HANDLE, ctypes.POINTER(ThreadEntry)]),
             ("OpenThread", wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]),
             ("ResumeThread", wintypes.DWORD, [wintypes.HANDLE]),
+            ("SuspendThread", wintypes.DWORD, [wintypes.HANDLE]),
+            ("GetProcessTimes", wintypes.BOOL, [wintypes.HANDLE, *[ctypes.POINTER(wintypes.FILETIME)] * 4]),
+            ("TerminateProcess", wintypes.BOOL, [wintypes.HANDLE, wintypes.UINT]),
+            ("WaitForSingleObject", wintypes.DWORD, [wintypes.HANDLE, wintypes.DWORD]),
             ("CloseHandle", wintypes.BOOL, [wintypes.HANDLE])):
         function = getattr(k, name)
         function.restype = restype
@@ -246,15 +258,14 @@ def process_in_job(pid: int) -> bool:
         k.CloseHandle(handle)
 
 
-def resume_process(pid: int) -> None:
-    """Windows: resume the suspended thread of a process started with CREATE_SUSPENDED. `subprocess` closes the
-    thread's handle, so it is found again in a snapshot of the system's threads. OSError when a step fails or no
-    thread of the process was suspended."""
+def _open_threads(pid: int) -> list:
+    """Windows: a THREAD_SUSPEND_RESUME handle on each thread of the process, from a snapshot of the system's threads.
+    The caller closes them. A failed step closes those opened and raises OSError."""
     ctypes, _, k, ThreadEntry = _kernel32()
     snapshot = k.CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0)
     if snapshot == ctypes.c_void_p(-1).value:
         raise ctypes.WinError(ctypes.get_last_error())
-    resumed = 0
+    threads = []
     try:
         entry = ThreadEntry(dwSize=ctypes.sizeof(ThreadEntry))
         more = k.Thread32First(snapshot, ctypes.byref(entry))
@@ -263,37 +274,204 @@ def resume_process(pid: int) -> None:
                 thread = k.OpenThread(THREAD_SUSPEND_RESUME, False, entry.th32ThreadID)
                 if not thread:
                     raise ctypes.WinError(ctypes.get_last_error())
-                try:
-                    previous = k.ResumeThread(thread)
-                    if previous == RESUME_FAILED:
-                        raise ctypes.WinError(ctypes.get_last_error())
-                    resumed += previous > 0
-                finally:
-                    k.CloseHandle(thread)
+                threads.append(thread)
             more = k.Thread32Next(snapshot, ctypes.byref(entry))
+    except BaseException:
+        for thread in threads:
+            k.CloseHandle(thread)
+        raise
     finally:
         k.CloseHandle(snapshot)
+    return threads
+
+
+def resume_process(pid: int) -> None:
+    """Windows: resume the suspended thread of a process started with CREATE_SUSPENDED. `subprocess` closes the
+    thread's handle, so it is found again. OSError when a step fails or no thread of the process was suspended."""
+    ctypes, _, k, _ = _kernel32()
+    threads = _open_threads(pid)
+    resumed = 0
+    try:
+        for thread in threads:
+            previous = k.ResumeThread(thread)
+            if previous == THREAD_FAILED:
+                raise ctypes.WinError(ctypes.get_last_error())
+            resumed += previous > 0
+    finally:
+        for thread in threads:
+            k.CloseHandle(thread)
     if not resumed:
         raise OSError(f"process {pid}: no suspended thread was resumed")
 
 
-def start_breakaway(argv: list[str], cwd: Path, out: TextIO, popen=None, in_job=None, resume=None
-                    ) -> subprocess.Popen | None:
+def _creation_time(k, ctypes, wintypes, handle) -> int:
+    times = [wintypes.FILETIME() for _ in range(4)]
+    if not k.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return times[0].dwHighDateTime << 32 | times[0].dwLowDateTime
+
+
+class ProcessApi:
+    """The Windows calls of end_suspended (the seam its tests replace)."""
+
+    def __init__(self) -> None:
+        self.ctypes, self.wintypes, self.k, _ = _kernel32()
+
+    def error(self) -> OSError:
+        return self.ctypes.WinError(self.ctypes.get_last_error())
+
+    def open(self, pid: int):
+        """A handle on the running process, or None when no process has the pid or it has exited."""
+        handle = self.k.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | SYNCHRONIZE, False, pid)
+        if not handle:
+            if self.ctypes.get_last_error() == ERROR_INVALID_PARAMETER:
+                return None
+            raise self.error()
+        if self.k.WaitForSingleObject(handle, 0) == WAIT_OBJECT_0:
+            self.k.CloseHandle(handle)
+            return None
+        return handle
+
+    def created(self, handle) -> int:
+        return _creation_time(self.k, self.ctypes, self.wintypes, handle)
+
+    def threads(self, pid: int) -> list:
+        return _open_threads(pid)
+
+    def suspend(self, thread) -> int:
+        previous = self.k.SuspendThread(thread)
+        if previous == THREAD_FAILED:
+            raise self.error()
+        return previous
+
+    def resume(self, thread) -> None:
+        if self.k.ResumeThread(thread) == THREAD_FAILED:
+            raise self.error()
+
+    def terminate(self, handle) -> None:
+        """End the process and wait until it has exited, so its handles and working directory are free."""
+        if not self.k.TerminateProcess(handle, 1):
+            raise self.error()
+        if self.k.WaitForSingleObject(handle, END_WAIT_MS) != WAIT_OBJECT_0:
+            raise OSError("the process was told to end and has not exited")
+
+    def close(self, handle) -> None:
+        self.k.CloseHandle(handle)
+
+
+def process_created(pid: int) -> int:
+    """Windows: the creation time of the process, which with its pid names it for good."""
+    api = ProcessApi()
+    handle = api.open(pid)
+    if handle is None:
+        raise OSError(f"process {pid} is gone")
+    try:
+        return api.created(handle)
+    finally:
+        api.close(handle)
+
+
+def end_suspended(pid: int, created: int, api=None) -> None:
+    """End the process a killed launcher left suspended: the one with this pid and creation time, and only when every
+    thread was already suspended, so it never ran. Otherwise the suspends taken here are undone. OSError when that
+    cannot be decided. Nothing on POSIX."""
+    if api is None:
+        if os.name != "nt":
+            return
+        api = ProcessApi()
+    handle = api.open(pid)
+    if handle is None:
+        return
+    try:
+        if api.created(handle) != created:
+            return
+        threads = api.threads(pid)
+        suspended, previous, ended = [], [], False
+        try:
+            for thread in threads:
+                previous.append(api.suspend(thread))
+                suspended.append(thread)
+            if not previous:
+                raise OSError(f"process {pid}: no thread to examine")
+            if min(previous) >= 1:
+                api.terminate(handle)
+                ended = True
+        finally:
+            if not ended:
+                for thread in suspended:
+                    api.resume(thread)
+            for thread in threads:
+                api.close(thread)
+    finally:
+        api.close(handle)
+
+
+class SuspendedMarker:
+    """`<task>.suspended` in the spec directory: the pid and creation time of a wrapper started suspended, under the
+    owner lock a sweep honours, so a launcher killed before the resume leaves what the next launch needs to end it."""
+
+    def __init__(self, specs: Path) -> None:
+        specs.mkdir(parents=True, exist_ok=True)
+        name, self.owner = claim_owner(specs)
+        self.path = specs / f"{name}{MARKER_SUFFIX}"
+
+    def write(self, pid: int, created: int) -> None:
+        self.path.write_text(json.dumps({"pid": pid, "created": created}) + "\n", encoding="utf-8")
+
+    def release(self, remove: bool) -> None:
+        """Drop the lock; with remove, the marker and owner file too. A removal that fails is reported and left to
+        the next sweep."""
+        if remove:
+            try:
+                self.path.unlink(missing_ok=True)
+            except OSError as err:
+                print(f"mutate_run_shard: {self.path.name} not removed: {err}", file=sys.stderr)
+                remove = False
+        self.owner.release(remove)
+
+
+def reap_marker(path: Path) -> None:
+    """Deal with a dead launch's marker, if there is one, and remove it; OSError keeps it for the next sweep."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        pid, created = data["pid"], data["created"]
+        if type(pid) is not int or type(created) is not int or pid <= 0:
+            raise ValueError("not a process id and a creation time")
+    except FileNotFoundError:
+        return
+    except (ValueError, KeyError, TypeError) as err:
+        print(f"mutate_run_shard: corrupt marker {path.name} removed: {err}", file=sys.stderr)
+    else:
+        end_suspended(pid, created)
+    path.unlink()
+
+
+def start_breakaway(argv: list[str], cwd: Path, out: TextIO, specs: Path | None = None, popen=None,
+                    in_job=None, resume=None, created=None) -> subprocess.Popen | None:
     """Windows: start argv suspended with breakaway and let it run only once it is verified to be in no job. A
     breakaway leaves the innermost job and each parent that allows it, so a start that succeeds can leave the
     process in an outer job. None, with the reason in out, when the start is refused or given up; a process given
-    up is ended having run nothing."""
+    up is ended having run nothing. With specs, a marker there names the process while it is suspended."""
     popen = popen or subprocess.Popen
     flags = CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB | CREATE_SUSPENDED
+    try:
+        marker = SuspendedMarker(specs) if specs is not None else None
+    except OSError as err:
+        out.write(f"breakaway start given up (no marker: {err}); starting a one-shot scheduled task\n")
+        return None
     try:
         child = popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
                       creationflags=flags, close_fds=True)
     except OSError as err:
+        if marker:
+            marker.release(remove=True)
         out.write(f"breakaway refused ({err}); starting a one-shot scheduled task\n")
         return None
     resumed = False
     reason = ""
     try:
+        if marker:
+            marker.write(child.pid, (created or process_created)(child.pid))
         if (in_job or process_in_job)(child.pid):
             reason = "the process is still in a job after breakaway"
         elif child.poll() is not None:
@@ -304,9 +482,16 @@ def start_breakaway(argv: list[str], cwd: Path, out: TextIO, popen=None, in_job=
     except OSError as err:
         reason = str(err)
     finally:
-        if not resumed:
-            child.kill()
-            child.wait()
+        settled = resumed
+        try:
+            if not resumed:
+                child.kill()
+                child.wait()
+                settled = True
+        finally:
+            # A process that could not be ended keeps its marker, unlocked, for the next sweep.
+            if marker:
+                marker.release(remove=settled)
     if resumed:
         return child
     out.write(f"breakaway start given up ({reason}); starting a one-shot scheduled task\n")
@@ -320,7 +505,7 @@ def spawn_detached(argv: list[str], cwd: Path, out_path: Path) -> subprocess.Pop
         if os.name != "nt":
             return subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
                                     start_new_session=True, close_fds=True)
-        child = start_breakaway(argv, cwd, out)
+        child = start_breakaway(argv, cwd, out, specs_path())
         if child is not None:
             return child
     return schedule_once(argv, cwd, out_path)
@@ -459,9 +644,10 @@ def sweep_one(specs: Path, name: str, schtasks) -> None:
     try:
         for suffix in TASK_FILES:
             (specs / f"{name}{suffix}").unlink(missing_ok=True)
+        reap_marker(specs / f"{name}{MARKER_SUFFIX}")
         gone = delete_task(name, schtasks)
     finally:
-        # A task that could not be deleted keeps its owner file, so the next launch tries again.
+        # A marker not dealt with, or a task not deleted, keeps its owner file, so the next launch tries again.
         owner.release(remove=gone)
 
 
@@ -478,7 +664,7 @@ def sweep_stale(specs: Path, schtasks=None) -> None:
     names = set()
     for entry in entries:
         match = TASK_NAME.match(entry)
-        if match and entry[match.end():] in (*TASK_FILES, OWNER_SUFFIX):
+        if match and entry[match.end():] in (*TASK_FILES, MARKER_SUFFIX, OWNER_SUFFIX):
             names.add(match.group())
     for name in sorted(names):
         try:

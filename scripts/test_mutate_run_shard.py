@@ -527,7 +527,7 @@ class StartBreakawayTest(unittest.TestCase):
         for child in ("the child", None):
             with self.subTest(child=child), tempfile.TemporaryDirectory(prefix="test-mutate-spawn-") as tmp:
                 out = Path(tmp) / "w.launch"
-                with mock.patch.object(mutate_run_shard, "os", types.SimpleNamespace(name="nt")), \
+                with mock.patch.object(mutate_run_shard, "os", types.SimpleNamespace(name="nt", environ={})), \
                         mock.patch.object(mutate_run_shard, "start_breakaway", lambda *a: child), \
                         mock.patch.object(mutate_run_shard, "schedule_once", lambda *a: "the task"):
                     got = mutate_run_shard.spawn_detached(["x"], Path(tmp), out)
@@ -866,9 +866,59 @@ class SweepTest(SweepCase):
         self.assertEqual((code, seen, sched.deleted), (1, [[]], {"mutate-run-shard-1"}))
 
 
+# A launcher like SUSPENDING with a real suspended process. The breakaway flag is dropped, so the start works inside
+# any job object. argv: the scripts' directory, the specs directory, the directory to work in.
+REAL_SUSPENDING = r"""
+import subprocess, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import mutate_run_shard
+
+def popen(argv, **kwargs):
+    kwargs["creationflags"] &= ~mutate_run_shard.CREATE_BREAKAWAY_FROM_JOB
+    return subprocess.Popen(argv, **kwargs)
+
+def resume(pid):
+    print(pid, flush=True)
+    sys.stdin.read()
+
+root = Path(sys.argv[3])
+with open(root / "wrapper.launch", "w", encoding="utf-8") as out:
+    mutate_run_shard.start_breakaway([sys.executable, "-c", "open('ran', 'w').close()"], root, out,
+                                     Path(sys.argv[2]), popen=popen, in_job=lambda pid: False, resume=resume)
+"""
+
+
+class Watched:
+    """A handle on a process that is not this one's child (Windows)."""
+
+    def __init__(self, pid: int) -> None:
+        import ctypes
+        from ctypes import wintypes
+        self.k = ctypes.WinDLL("kernel32", use_last_error=True)
+        self.k.OpenProcess.restype = wintypes.HANDLE
+        self.k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        self.k.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        self.k.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        self.k.CloseHandle.argtypes = [wintypes.HANDLE]
+        self.handle = self.k.OpenProcess(0x00100001, False, pid)  # SYNCHRONIZE | PROCESS_TERMINATE
+        if not self.handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    def alive(self) -> bool:
+        return self.k.WaitForSingleObject(self.handle, 0) == 0x102  # WAIT_TIMEOUT
+
+    def end(self) -> None:
+        if self.alive():
+            self.k.TerminateProcess(self.handle, 1)
+            self.k.WaitForSingleObject(self.handle, int(BOUND_S * 1000))
+        self.k.CloseHandle(self.handle)
+
+
 @unittest.skipUnless(os.name == "nt", "the real Task Scheduler is Windows only")
 class SweepSchedulerTest(SweepCase):
-    """The sweep against the real Task Scheduler: a launcher killed outright leaves a registered task and its spec."""
+    """The sweep against the real Task Scheduler and real processes: a launcher killed outright leaves a registered
+    task and its spec, or a suspended process and its marker."""
 
     @staticmethod
     def registered(name: str) -> bool:
@@ -886,6 +936,287 @@ class SweepSchedulerTest(SweepCase):
         self.assertTrue(self.registered(live), "a live launcher's task was deleted")
         self.assertEqual([n for n in self.files() if not n.startswith(live)], [])
         self.assertIn(f"{live}.json", self.files())
+
+    def test_a_killed_launchers_suspended_process_is_ended(self) -> None:
+        proc = subprocess.Popen([sys.executable, "-c", REAL_SUSPENDING, str(SCRIPTS), str(self.specs),
+                                 str(self.root)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(self.kill, proc)
+        child = Watched(int(proc.stdout.readline()))
+        self.addCleanup(child.end)
+        mutate_run_shard.sweep_stale(self.specs)
+        self.assertTrue(child.alive(), "a live launch's suspended process was ended")
+        self.kill(proc)
+        self.assertTrue(child.alive(), "the reproduction needs a process that outlives its launcher")
+        mutate_run_shard.sweep_stale(self.specs)
+        self.assertFalse(child.alive(), "the killed launcher's suspended process was left behind")
+        self.assertFalse((self.root / "ran").exists(), "the wrapper ran")
+        self.assertEqual(self.files(), [])
+
+    def marked(self, offset: int, **popen) -> subprocess.Popen:
+        """A process with a marker naming it, its creation time off by offset, and a free owner."""
+        proc = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE,
+                                **popen)
+        self.addCleanup(proc.communicate)
+        self.addCleanup(proc.kill)
+        born = mutate_run_shard.process_created(proc.pid) + offset
+        (self.specs / "mutate-run-shard-1.suspended").write_text(json.dumps({"pid": proc.pid, "created": born}),
+                                                                 encoding="utf-8")
+        return proc
+
+    @staticmethod
+    def suspend_counts(pid: int) -> list[int]:
+        api = mutate_run_shard.ProcessApi()
+        counts = []
+        for thread in api.threads(pid):
+            counts.append(api.suspend(thread))
+            api.resume(thread)
+            api.close(thread)
+        return counts
+
+    def test_a_running_process_is_left_running(self) -> None:
+        proc = self.marked(0)
+        mutate_run_shard.sweep_stale(self.specs)
+        self.assertIsNone(proc.poll(), "a running process was ended")
+        self.assertEqual(set(self.suspend_counts(proc.pid)), {0}, "a thread was left suspended")
+        self.assertEqual(self.files(), [])
+
+    def test_a_process_created_at_another_time_is_not_touched(self) -> None:
+        proc = self.marked(1, creationflags=0x00000004)
+        mutate_run_shard.sweep_stale(self.specs)
+        self.assertIsNone(proc.poll(), "another process was ended")
+        self.assertEqual(self.suspend_counts(proc.pid), [1])
+        self.assertEqual(self.files(), [])
+
+
+# A launcher that starts its wrapper suspended (a stand-in) and then waits to be killed just before the resume.
+# argv: the scripts' directory, the specs directory.
+SUSPENDING = r"""
+import io, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import mutate_run_shard
+
+class Child:
+    pid = 4321
+    def poll(self): return None
+    def kill(self): pass
+    def wait(self): pass
+
+def resume(pid):
+    print("at-resume", flush=True)
+    sys.stdin.read()
+
+mutate_run_shard.start_breakaway(["x"], Path("."), io.StringIO(), Path(sys.argv[2]), popen=lambda *a, **k: Child(),
+                                 in_job=lambda pid: False, resume=resume, created=lambda pid: 77)
+"""
+
+
+class SuspendedMarkerTest(SweepCase):
+    """The marker of a suspended start and its sweep, on every OS with stand-ins (MADR row F48)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.ended: list[tuple[int, int]] = []
+        self.out = io.StringIO()
+        self.err = io.StringIO()
+        self.sched = StandInScheduler()
+
+    def sweep(self, fail: bool = False, during=None) -> None:
+        def end(pid: int, created: int) -> None:
+            self.ended.append((pid, created))
+            if during:
+                during()
+            if fail:
+                raise OSError("suspend refused (injected)")
+
+        with mock.patch.object(mutate_run_shard, "end_suspended", end), contextlib.redirect_stderr(self.err):
+            mutate_run_shard.sweep_stale(self.specs, schtasks=self.sched)
+
+    def marker(self, content: str = '{"pid": 4321, "created": 77}', name: str = "mutate-run-shard-1") -> None:
+        (self.specs / f"{name}.suspended").write_text(content, encoding="utf-8")
+        (self.specs / f"{name}.owner").write_text("", encoding="utf-8")
+
+    def start(self, child: StandInChild, inside: bool = False, created=lambda pid: 77, resume=lambda pid: None):
+        def popen(argv, **kwargs):
+            child.calls.append("start")
+            return child
+
+        with contextlib.redirect_stderr(self.err):
+            return mutate_run_shard.start_breakaway(["x"], Path("."), self.out, self.specs, popen=popen,
+                                                    in_job=lambda pid: inside, resume=resume, created=created)
+
+    def test_a_killed_launchers_marker_is_acted_on_and_a_live_ones_is_not(self) -> None:
+        proc = subprocess.Popen([sys.executable, "-c", SUSPENDING, str(SCRIPTS), str(self.specs)],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(self.kill, proc)
+        self.assertEqual(proc.stdout.readline().strip(), "at-resume")
+        live = self.files()
+        self.sweep()
+        self.assertEqual((self.ended, self.files()), ([], live), "a live launch's marker was touched")
+        self.kill(proc)
+        self.sweep()
+        self.assertEqual(self.ended, [(4321, 77)], "the killed launcher's suspended process was left behind")
+        self.assertEqual(self.files(), [])
+
+    def test_the_marker_is_there_at_the_resume_and_gone_after(self) -> None:
+        seen: list[dict] = []
+
+        def resume(pid: int) -> None:
+            seen.extend(json.loads(p.read_text(encoding="utf-8")) for p in self.specs.glob("*.suspended"))
+
+        self.assertIsNotNone(self.start(StandInChild([]), resume=resume))
+        self.assertEqual((seen, self.files()), ([{"pid": 4321, "created": 77}], []))
+
+    def test_a_given_up_start_leaves_no_marker(self) -> None:
+        calls: list[str] = []
+        self.assertIsNone(self.start(StandInChild(calls), inside=True))
+        self.assertEqual((calls, self.files()), (["start", "kill", "wait"], []))
+
+    def test_a_marker_that_cannot_be_written_gives_the_start_up(self) -> None:
+        def refused(*args):
+            raise OSError("refused (injected)")
+
+        calls: list[str] = []
+        self.assertIsNone(self.start(StandInChild(calls), created=refused))
+        self.assertEqual((calls, self.files()), (["start", "kill", "wait"], []))
+        calls.clear()
+        with mock.patch.object(mutate_run_shard, "claim_owner", refused):
+            self.assertIsNone(self.start(StandInChild(calls)))
+        self.assertEqual(calls, [], "a wrapper was started that no sweep could find")
+        self.assertIn("refused (injected)", self.out.getvalue())
+
+    def test_a_wrapper_that_cannot_be_ended_keeps_its_marker(self) -> None:
+        with self.assertRaisesRegex(OSError, "terminate refused"):
+            self.start(StandInChild([], kill_error=OSError("terminate refused (injected)")), inside=True)
+        self.sweep()
+        self.assertEqual((self.ended, self.files()), ([(4321, 77)], []))
+
+    def test_a_marker_that_cannot_be_removed_does_not_fail_the_launch(self) -> None:
+        real = Path.unlink
+
+        def held(path: Path, *args, **kwargs):
+            if path.suffix == ".suspended":
+                raise PermissionError(13, "held (injected)", str(path))
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "unlink", held):
+            self.assertIsNotNone(self.start(StandInChild([])))
+        self.assertIn("held (injected)", self.err.getvalue())
+        self.assertEqual(sorted(Path(n).suffix for n in self.files()), [".owner", ".suspended"])
+
+    def test_a_corrupt_marker_is_removed_and_no_process_touched(self) -> None:
+        for content in ("", "{", "[]", "{}", '{"pid": 0, "created": 77}', '{"pid": true, "created": 77}',
+                        '{"pid": 4321, "created": "77"}'):
+            with self.subTest(content=content):
+                self.err = io.StringIO()
+                self.marker(content)
+                self.sweep()
+                self.assertEqual((self.ended, self.files()), ([], []))
+                self.assertIn("corrupt", self.err.getvalue())
+
+    def test_an_undecided_marker_is_kept_for_the_next_sweep(self) -> None:
+        self.marker()
+        self.sweep(fail=True)
+        self.assertEqual(self.files(), ["mutate-run-shard-1.owner", "mutate-run-shard-1.suspended"])
+        self.assertIn("suspend refused", self.err.getvalue())
+        self.sweep()
+        self.assertEqual((len(self.ended), self.files()), (2, []))
+
+    def test_two_sweeps_act_once(self) -> None:
+        self.marker()
+        self.sweep(during=lambda: mutate_run_shard.sweep_stale(self.specs, schtasks=self.sched))
+        self.assertEqual((self.ended, self.files()), ([(4321, 77)], []))
+
+
+class StandInProcesses:
+    """Stands in for the Windows process calls of end_suspended: one process, its threads' suspend counts."""
+
+    def __init__(self, counts: list[int], created: int = 77, gone: bool = False, fail: str = "") -> None:
+        self.counts = list(counts)
+        self.birth = created
+        self.gone = gone
+        self.fail = fail
+        self.ended = False
+        self.open_handles = 0
+
+    def refuse(self, step: str) -> None:
+        if self.fail == step:
+            raise OSError(f"{step} refused (injected)")
+
+    def open(self, pid: int):
+        self.refuse("open")
+        if self.gone:
+            return None
+        self.open_handles += 1
+        return "process"
+
+    def created(self, handle) -> int:
+        return self.birth
+
+    def threads(self, pid: int) -> list[int]:
+        self.refuse("threads")
+        self.open_handles += len(self.counts)
+        return list(range(len(self.counts)))
+
+    def suspend(self, thread: int) -> int:
+        if thread:
+            self.refuse("suspend")
+        self.counts[thread] += 1
+        return self.counts[thread] - 1
+
+    def resume(self, thread: int) -> None:
+        self.counts[thread] -= 1
+
+    def terminate(self, handle) -> None:
+        self.refuse("terminate")
+        self.ended = True
+
+    def close(self, handle) -> None:
+        self.open_handles -= 1
+
+
+class EndSuspendedTest(unittest.TestCase):
+    """What the sweep does to the process a marker names, on every OS through stand-ins for the Windows calls."""
+
+    def end(self, api: StandInProcesses) -> StandInProcesses:
+        try:
+            mutate_run_shard.end_suspended(4321, 77, api)
+        finally:
+            self.assertEqual(api.open_handles, 0, "a handle was left open")
+        return api
+
+    def test_a_process_still_suspended_is_ended(self) -> None:
+        self.assertTrue(self.end(StandInProcesses([1])).ended, "a never-run process was left behind")
+
+    def test_a_resumed_process_is_left_running(self) -> None:
+        api = self.end(StandInProcesses([0, 0]))
+        self.assertEqual((api.ended, api.counts), (False, [0, 0]))
+
+    def test_one_running_thread_leaves_the_process_alone(self) -> None:
+        for counts in ([1, 0], [0, 1]):
+            with self.subTest(counts=counts):
+                api = self.end(StandInProcesses(counts))
+                self.assertEqual((api.ended, api.counts), (False, counts))
+
+    def test_a_reused_pid_is_not_touched(self) -> None:
+        api = self.end(StandInProcesses([1], created=78))
+        self.assertEqual((api.ended, api.counts), (False, [1]), "another process was touched")
+
+    def test_a_process_that_is_gone_is_nothing(self) -> None:
+        self.assertFalse(self.end(StandInProcesses([1], gone=True)).ended)
+
+    def test_a_failed_step_undoes_the_suspends_and_raises(self) -> None:
+        for step, counts in (("open", [1]), ("threads", [1]), ("suspend", [0, 0]), ("terminate", [1]),
+                             ("no thread", [])):
+            with self.subTest(failed=step):
+                api = StandInProcesses(counts, fail=step)
+                with self.assertRaises(OSError):
+                    self.end(api)
+                self.assertEqual((api.ended, api.counts), (False, counts))
+
+    def test_on_posix_nothing_is_done(self) -> None:
+        with mock.patch.object(mutate_run_shard, "os", types.SimpleNamespace(name="posix")):
+            self.assertIsNone(mutate_run_shard.end_suspended(os.getpid(), 1))
 
 
 class WaitReadyTest(unittest.TestCase):

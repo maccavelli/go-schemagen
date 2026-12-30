@@ -4290,6 +4290,82 @@
         "test_mutate_run_shard.py"
       ],
       "expect": "FAIL: test_a_wrapper_that_died_suspended_is_not_resumed ("
+    },
+    {
+      "id": "FM1-78-marker-not-written",
+      "phase": "FM1",
+      "row": "F48",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "            marker.write(child.pid, (created or process_created)(child.pid))\n",
+      "replacement": "            pass\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_a_killed_launchers_marker_is_acted_on_and_a_live_ones_is_not ("
+    },
+    {
+      "id": "FM1-79-creation-time-not-checked",
+      "phase": "FM1",
+      "row": "F48",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "        if api.created(handle) != created:\n",
+      "replacement": "        if False:\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_a_reused_pid_is_not_touched ("
+    },
+    {
+      "id": "FM1-80-resume-and-terminate-swapped",
+      "phase": "FM1",
+      "row": "F48",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "            if min(previous) >= 1:\n",
+      "replacement": "            if min(previous) < 1:\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_a_process_still_suspended_is_ended ("
+    },
+    {
+      "id": "FM1-81-one-suspended-thread-is-enough",
+      "phase": "FM1",
+      "row": "F48",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "            if min(previous) >= 1:\n",
+      "replacement": "            if max(previous) >= 1:\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_one_running_thread_leaves_the_process_alone ("
     }
   ]
 }
