@@ -1793,6 +1793,14 @@ the argument.
 loader thread that exits between the snapshot and its open could raise "thread N is gone" instead of the expected
 "no suspended thread".
 
+**Red first.** On a scratch copy of `scripts/`, never the tree itself, with `skip_reused=True` changed to `False`
+in `resume_process` (the scratch log `pass5/red.log`): `ResumeStandInTest` unchanged ran 1 test, OK; flipped, it failed
+on `test_a_reused_thread_id_is_skipped_by_the_resume` with `AssertionError: a reused thread id stopped the resume:
+ThreadGone("thread 0 now names another process's thread")`.
+
+**Commit message.** The hook-written message of 80331c3, which holds passes 3 to 5, lists none of pass 5's items (the
+`api` seam of `resume_process`, `ResumeStandInTest`, plant FM1-88).
+
 **Gates for pass 5** (one host, plus one Windows run).
 
 | Gate | Host | Result |
@@ -1804,3 +1812,25 @@ loader thread that exits between the snapshot and its open could raise "thread N
 **Where this stopped (2026-12-31, owner's pause of all work).** Passes 3 to 5 are committed as one commit on branch
 `suspended-sweep`; nothing is pushed. Not done: a review of pass 5, and the pre-push run described above. Next step:
 review pass 5's change.
+*Done since (below): the review of pass 5 and the pre-push run.*
+
+#### Pre-push full host run, 2026-12-31
+
+Pass 5 was reviewed and approved. The one full host run for this phase then ran on the clean branch at 80331c3, which
+covers every unpushed commit (a0508ba, 224c9f2, e45e0ee, 80331c3). Every leg exited 0.
+
+| Gate | Host | Result |
+| :--- | :--- | :--- |
+| `make pre-add-check` through `run-heavy` | this macOS machine | exit 0 (262 tests, 25 skipped) |
+| `make plants` through `run-heavy` | this macOS machine | exit 0: 259 plants, 259 caught, 0 failed |
+| `make test` through `run-heavy` | this macOS machine | exit 0 |
+| `make test` | the Linux host | exit 0 |
+| `make PYTHON=python3 test-scripts` | the Linux host | exit 0 (262 tests, 25 skipped) |
+| `make PYTHON=python test-scripts`, plain | the first Windows laptop, native | exit 0 (262 tests, 2 skipped) |
+| the same inside `no_breakaway_job.py` | the same laptop | exit 0 (262 tests, 2 skipped, no straggler) |
+| `make PYTHON=python plants-windows` | the same laptop | exit 0: 5 plants, 5 caught, 0 failed |
+| leftovers check, after its self-test | the same laptop | self-test reported both; then 0 leftovers |
+| `make PYTHON=python test-scripts`, plain | the second Windows laptop, native | exit 0 (262 tests, 2 skipped) |
+| leftovers check, after its self-test | the second Windows laptop | self-test reported both; then 0 leftovers |
+
+Nothing is pushed. Next step: the push, on the owner's word.
