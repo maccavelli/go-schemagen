@@ -2588,3 +2588,31 @@ build callback`; `a connection without the token was accepted`.
 
 **Exit.** No blocker; the six points and the token check are each tested and their plants caught. **EH4 stays
 closed.**
+
+### Deviation: five plants left stale by EH4 pass 1, re-anchored (2026-12-30)
+
+**What was stale.** `make plants` reported `anchor occurs 0 times` for EH3-02, EH3-05 and EH3-06 (`load/limits.go`) and
+for P2-12 and P2-15 (`model/model.go`, rows SM02 and SM04 of
+`0001-PLAN-shared-go-stdlib-schema-generator.md`), so none of the five was applied.
+
+**Why.** `3a5c67c` (EH4 pass 1, a `context.Context` in every public operation) rewrote both files and did not
+re-anchor them. EH4's own verification ran `make plants PHASE=EH4` only.
+
+**Ruling** (owner, 2026-12-30): "Fix on main first (Recommended)".
+
+**New anchors.** Rows, tests and `expect` strings are unchanged, and each plant breaks the same property as before.
+
+| Plant | Old anchor | New anchor | Break |
+| :--- | :--- | :--- | :--- |
+| P2-12 | `p.Resolve != nil`, then `p.Resolve(m, n)` | the same guard, then `callback(ctx, ...p.Resolve(m, n))` | `Finish` runs in `Resolve`'s place |
+| P2-15 | the `p.Finish(m, n)` call and its closing braces | the `callback(ctx, ...p.Finish(m, n))` call and its closing braces | `m.Ext` is cleared after `Finish` |
+| EH3-02 | `io.ReadAll(io.LimitReader(r, ...))` | `io.ReadAll(io.LimitReader(checkedReader{...}, ...))` | the limit is dropped; the context check stays |
+| EH3-05 | `admit(context.Background(), ...)`, then `decodeSchema` | `admit(ctx, ...)`, the `decode` check, then `decodeSchema` | the decode runs before the caps |
+| EH3-06 | `NewLoader`, then `l.admit(` | `l.enter(ctx, "ParseSchema")`, then `l.admit(` | `ParseSchema` adds its own `DuplicateKey` walk |
+
+**Evidence**, this macOS machine through `run-heavy`:
+
+* Each of the five run alone: caught. The failing lines: `hooks ran [finish finish], want resolve then finish`;
+  `Ext = <nil>`; `read 100000 bytes, want at most 101`; `json: unknown field "bogusKeyword" is no *LimitError`;
+  `ParseSchema walked 2 times, want 1`.
+* `make plants`: 249 plants, 249 caught, 0 failed.

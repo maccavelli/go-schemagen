@@ -2462,3 +2462,9 @@ tests and the plants' `expect` strings are unchanged, and each plant breaks the 
 | P2-28 | S52 | `f96e517` (input checks moved to `checkInput`) | `model/bounds.go`, `checkInput` | the schema is read before it is checked |
 
 With the re-anchored plants and FM2-25, `make plants` on the Linux machine caught 204 of 204.
+
+### P2-12 and P2-15 re-anchored (2026-12-30)
+
+`3a5c67c` (0005 EH4 pass 1) left both anchors absent from `model/model.go`; they now anchor on the `callback(ctx, ...)`
+form of the same hook calls, and both are caught. See the 2026-12-30 deviation in
+`0005-PLAN-public-engine-fidelity-confinement-and-bounds.md`.
