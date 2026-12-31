@@ -3086,3 +3086,30 @@ shared pass was abandoned: the generation's file set still holds 2 of the check'
 **Gates**, this macOS machine, each through `run-heavy`: `go test -count=1 ./output` exit 0; `make plants PHASE=EH5`
 18 plants, 18 caught; `make plants PHASE=EH4` 19 plants, 19 caught; `make pre-add-check`, `make check-records` and
 `make markdownlint` exit 0 each. No race repeat: the new leg is sequential. Nothing is committed.
+
+### EH5, commit, rebase and pre-push host run (2026-12-31)
+
+**Commit.** Passes 1 to 5, each reviewed, pass 5 approved, are one commit on the scratch branch, then rebased onto
+`main` at `2710710` (the five re-anchored plants, the suspended-process sweep and its host-run record). The rebased
+commit is `0a3f637`.
+
+**Rebase.** One conflict, in this PLAN: both sides appended at its end (the deviation entry for the five stale
+plants on `main`, the EH5 pass entries here). Kept both, `main`'s entry first. `testdata/plants.json` merged without a
+conflict: it parses, 277 rows, 277 unique ids (FM1 87, EH4 19, EH5 18). No Go file conflicted.
+
+**Quick gates after the rebase**, this macOS machine, each through `run-heavy`: `go vet ./...` exit 0;
+`make pre-add-check` exit 0; `make plants` 277 plants, 277 caught, 0 failed; `make parity` against the ACP clone,
+920 files compared, identical, exit 0.
+
+**Full host run**, once for the phase (owner, 2026-12-30: "a full host run per phase before a push, not at every
+pass"):
+
+| Host | Command | Through | Result |
+| :--- | :--- | :--- | :--- |
+| this macOS machine | `make test` | `run-heavy` | exit 0, every package ok |
+| the Linux machine, native, no WSL | `make test` | `run-on-host --need linux --no-wsl --race` | exit 0, every package ok |
+| the Linux machine, native, no WSL | `GOMAXPROCS=2 go test -race -count=50 -timeout 3h ./output` | `run-on-host --need linux --no-wsl --race --timeout 10800` | exit 0, `output` ok in 3,477 s |
+| the Windows laptop | `make test` | `run-on-host --need windows` | exit 0, every package ok |
+
+The race repeat takes `-timeout 3h`: fifty runs of `output` under `-race` outlast `go test`'s default 10 minutes
+(3,477 s here). No exit 75, no dropped connection, no host substituted. Nothing is pushed.
