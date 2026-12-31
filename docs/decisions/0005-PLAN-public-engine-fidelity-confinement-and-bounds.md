@@ -1,6 +1,6 @@
 ---
 status: "in-progress"
-date: 2026-12-29
+date: 2026-12-31
 associated-madr: "0005-MADR-public-engine-fidelity-confinement-and-bounds.md"
 ---
 # Implement value-schema fidelity, output-path confinement and the decided load caps in the public engine
@@ -198,7 +198,7 @@ stated, in the same commit as the code. Plant identifiers are detailed under "Pl
 | B7 | EH3 | `load.TestBoundedAcquisition`; `load.TestNestingCap` (128 passes, 129 fails with a pointer, also under an `x-` value and a `default`) | EH3-02, EH3-03 |
 | B8 | EH3 | `load.TestRunBudget`; `paritygen.TestSharedSession` | EH3-04 |
 | B9 | EH0, EH3 | EH0's baseline; `load.TestCapsBeforeDecode`; `load.TestOneWalkPerInput` (schema, meta and manifest through one session each count 1 walk; a duplicate key inside a `default` object is still refused); existing duplicate-key, wrong-case, null-`deprecated`, extension and S50 cases in `load/load_test.go` and `acpload/load_test.go` (lines 153 to 161, direct `ParseManifest` duplicate check kept) and engine cases `refuse-duplicate-key.txtar`, `refuse-keyword-case.txtar`, `refuse-deprecated-null.txtar` unchanged | EH3-05, EH3-06, EH3-13 |
-| B12 | EH5 | `output.TestCheckImporterLifetime` cases (a) to (d), with a spy on the shared generation's importer recording `(path, *types.Package)` results and the `importerLimit` and `afterFirstImport` seams; `output.TestCheckConcurrently` (parallel, no global seam mutation) extended with concurrent real CAS generation swaps; the E1 warm comparison on `<bench-host>` (median at most `1.10 * M`, where `M` is EH0's median re-recorded at `%.12g` precision in EH0 closure, spread at most 10%, no reset in set) | EH5-01 to EH5-03 |
+| B12 | EH5 | `output.TestCheckImporterLifetime` cases (a) to (d), with a spy on the shared generation's importer recording `(path, *types.Package)` results and the `importerLimit` and `afterFirstImport` seams; `output.TestCheckConcurrently` (parallel, no global seam mutation) extended with concurrent real CAS generation swaps; the E1 warm comparison on `<bench-host>` (median at most `1.10 * M`, where `M` is EH0's median re-recorded at `%.12g` precision in EH0 closure, spread at most 10%, no reset in set); *(2026-12-30, pass 2, owner: "Cache stdlib answers (Recommended)")* case (g), with the `classifyImport` seam counting the router's `build.Default.Import` calls per key | EH5-01 to EH5-03, EH5-05 *(2026-12-30)*, EH5-06 *(2026-12-30, pass 2)* |
 | B13 | EH3 | `model.TestRefHopCap`: 64 and 65 hops, a branch, a cross-file merge, the S49 no-indirection cycles, productive pointer, array and map recursion, and a 20-level binary fan-out `$ref` DAG checked with a node-visit counter bounded well under 1,000 (memoized, no wall clock) | EH3-07, EH3-14 |
 | B14 | EH3, EH4 | `load.TestOneWalkPerInput` meta and manifest cases through the session (EH3) and unchanged direct `ParseManifest` duplicate refusal in `acpload/load_test.go` line 159; `emit.TestRenderFileCancel` (EH4); B8's manifest case | EH3-12, EH4-08 |
 | B15 | EH3 | `load.TestCaps` enum cases: 10,000 loads, 10,001 fails with the pointer, two lists of 6,000 load, 10,001 under `default` and under `x-` load, an override of 5, a manifest fragment through the loader | EH3-08 |
@@ -305,9 +305,11 @@ documentation plant run by hand on a scratch copy.
 | EH5-02 | B12 | the generation is never reset | `output.TestCheckImporterLifetime` (b) |
 | EH5-03 | B12 | the router delegates non-GOROOT external imports to the shared generation's source importer instead of the per-`Check` external importer | `output.TestCheckImporterLifetime` (d): the shared-generation spy records external module imports and the second `Check` reuses the stale package |
 | EH5-04 | B19 | the generation's import mutex is removed | `output.TestCheckConcurrently` under `-race`: a data race |
+| EH5-05 | B12 | *(Added 2026-12-30, EH5 pass 1.)* a generation is replaced only past the limit, not at it | `output.TestCheckImporterLifetime` (b) at-the-limit case |
+| EH5-06 | B12 | *(Added 2026-12-30, EH5 pass 2, owner: "Cache stdlib answers (Recommended)".)* the router skips the generation's store of standard-library answers and asks `build.Default.Import` on every pass | `output.TestCheckImporterLifetime` (g) |
 | EH6-01 | X3 | put the "no engine code" sentence back into the root `README.md` on a scratch copy | the X3 docs check reports it |
 
-~~65~~ ~~79~~ ~~81~~ 88 plants *(2026-12-30, EH4 pass 3: EH4-13 to EH4-19 added, so 87 are in `testdata/plants.json` when EH5's 4 land, 19 of them in EH4)* *(2026-12-30, EH4: EH4-11 (pass 1) and EH4-12 (pass 2) added, so 80 are in `testdata/plants.json` when EH5's 4 land, 12 of them in EH4)* *(2026-12-29, records pass: 78 in `testdata/plants.json` (1 in EH0, 22 in EH1, 16 in EH2, 25 in EH3, 10 in EH4, 4 in EH5) and EH6-01 by hand; the EH1 passes' running totals of 54, 57 and 58 counted a different set)* *(2026-12-28, pass 2: was 48; 2026-12-29, pass 3: was 50; pass 4: was 55; EH3 pass 2: was 56; EH3 pass
+~~65~~ ~~79~~ ~~81~~ ~~88~~ ~~89~~ 90 plants *(2026-12-30, EH5 pass 2: EH5-06 added, so 89 are in `testdata/plants.json` with EH5's 6, and EH6-01 by hand)* *(2026-12-30, EH5 pass 1: EH5-05 added, so 88 are in `testdata/plants.json` with EH5's 5, and EH6-01 by hand)* *(2026-12-30, EH4 pass 3: EH4-13 to EH4-19 added, so 87 are in `testdata/plants.json` when EH5's 4 land, 19 of them in EH4)* *(2026-12-30, EH4: EH4-11 (pass 1) and EH4-12 (pass 2) added, so 80 are in `testdata/plants.json` when EH5's 4 land, 12 of them in EH4)* *(2026-12-29, records pass: 78 in `testdata/plants.json` (1 in EH0, 22 in EH1, 16 in EH2, 25 in EH3, 10 in EH4, 4 in EH5) and EH6-01 by hand; the EH1 passes' running totals of 54, 57 and 58 counted a different set)* *(2026-12-28, pass 2: was 48; 2026-12-29, pass 3: was 50; pass 4: was 55; EH3 pass 2: was 56; EH3 pass
 3: was 58; pass 4: was 62)*: 64 in `testdata/plants.json` (1 in EH0, 12 in
 EH1, 16 in EH2 *(2026-12-29, pass 4: was 15)*, 21 in EH3 *(2026-12-29, EH3 pass 2: was 12; pass 3: was 14; pass 4: was 18)*, 10 in EH4, 4 in EH5) and EH6-01 by hand. 37 decided rows carry at least one plant *(C12
 and C13 added)*; C8 carries none, as the MADR states.
@@ -806,7 +808,9 @@ race50 green on the phase host; the four parity checks pass.
      then memoize per `(path, absSrcDir)` the result of `build.Default.Import(path, absSrcDir, 0)` (the exact call
      `srcimporter.ImportFrom` makes at `srcimporter.go` line 71 — NOT `FindOnly` and NOT a `go list` module lookup,
      because `srcimporter` itself resolves via `&build.Default`, `go/importer/importer.go` `case "source"`).
-     GOROOT iff `err == nil && bp.Goroot`. GOROOT calls go to `s.gen.imp.ImportFrom`. The FIRST non-GOROOT import
+     GOROOT iff `err == nil && bp.Goroot`. *(2026-12-30, EH5 pass 2, owner: "Cache stdlib answers (Recommended)": a
+     GOROOT answer is also kept on the generation, for its life, under the per-pass memo; other answers stay per pass.
+     See "EH5, pass 2 (2026-12-30)".)* GOROOT calls go to `s.gen.imp.ImportFrom`. The FIRST non-GOROOT import
      sets `s.external = true` and returns sentinel `errExternalImport` WITHOUT calling `s.gen.imp.ImportFrom`.
      After EVERY `checkPackage` call in `checkHostGeneration`, if `impSet.external` is set, discard the partial
      check result and return sentinel `errExternalRestart` immediately (do not continue to later phases of that
@@ -862,6 +866,11 @@ race50 green on the phase host; the four parity checks pass.
      return type); run a second `Check` and assert it fails naming the `lib.Use` type mismatch (proves fresh
      import on the second private pass, not a cached `*types.Package`). Do NOT assert shared `Base()` unchanged
      (partial pass 1 parses root's local files into `gen.fset`, and `FileSet.AddFile` always advances `Base()`).
+     *(Corrected 2026-12-30, EH5 pass 1: the GOPATH fixture above cannot resolve. `build.Default` has an empty
+     `Dir`, so in module mode a path outside the standard library is resolved by `go list` in the process's working
+     directory, not the importing file's (`go/build/build.go` lines 1233 to 1238 in go1.27.5); GOPATH is not
+     searched. (d) is built as MADR row B12 states it: a `replace`d local module beside the fixture module, with the
+     test's working directory moved into the fixture module by `t.Chdir`.)*
 4. The E1 comparison on `<bench-host>` (this macOS machine, Apple M1 Pro — NOT a `pick-host` test host). Run
    `python3 scripts/bench_runs.py --mode warm --bench BenchmarkRegenerateACP --package internal/parity/cmd/paritygen`
    through `run-heavy` on `<bench-host>` (the same runner mode and local runner command as EH0's recorded
@@ -881,13 +890,14 @@ race50 green on the phase host; the four parity checks pass.
    end; expected ~31 iterations, well under the 46 bound). Record 0001's E1 line-454 target beside these numbers
    for information only. Missing the `1.10 * M` bound, spread > 10% on two runs (one rerun per S43, then stop), or
    any reset inside the set is a stop for the owner.
-5. Plants EH5-01 to EH5-04; race50 for `TestCheckImporterLifetime` and `TestCheckConcurrently`. Before running
+5. Plants EH5-01 to EH5-04 *(2026-12-30: and EH5-05 (pass 1) and EH5-06 (pass 2))*; race50 for `TestCheckImporterLifetime` and `TestCheckConcurrently`. Before running
    plants, verify `testdata/plants.json` has a `phase` field `"EH5"` for all 4 and their `command` runs only the
    relevant package tests.
 
 **Files:** `output/check.go` (or `output/check.go` plus a new `output/importer.go` if kept cleaner, listed in Files
 before commit), `output/check_test.go` and a new `output/importer_test.go` for `TestCheckImporterLifetime`;
-`testdata/plants.json`; documents as below.
+`testdata/plants.json`; documents as below. *(2026-12-30, EH5 pass 1: `output/importer.go` is new; and
+`output/cancel_test.go`, whose `recordImports` (EH4 pass 3) replaced the `sharedImporter` this phase removes.)*
 **Exit:** no blocker; B12 and B19's `Check` half tested; EH5-01 to EH5-04 caught on scratch copies via `make plants
 PHASE=EH5`; race50 green on the phase host; E1 comparison on `<bench-host>` green against the `1.10 * M` bound,
 spread bound and zero-reset probe; the four parity checks pass. `TestCheckConcurrently` and `TestCheckImporterLifetime`
@@ -944,6 +954,9 @@ when a decision or fact changes) before any further pass. Each pass is a fresh a
 - EH1 pass 3 (2026-12-28): "Pass 3: fix both (Recommended)"; pass 4: "Pass 4: add the case (Recommended)".
 - EH2 pass 3 (2026-12-29): "Pass 3: fix all (Recommended)"; pass 4: "Refuse any .go-named folder (Recommended)".
 - EH3 pass 3: "Pass 3: fix all (Recommended)"; pass 4: "Pass 4: cycle refusal wins (Recommended)"; pass 5: "Pass 5: add the tests (Recommended)" (all 2026-12-29).
+- EH5 pass 3 (2026-12-30): "Pass 3: scope the cache (Recommended)".
+- EH5 pass 4 (2026-12-31): "C2: release + path keys (Recommended)", with the pass 3 review's fixes.
+- EH5 pass 5 (2026-12-31): "Pass 5: add the leg + plant (Recommended)".
 
 ## Interactions
 
@@ -2616,3 +2629,460 @@ re-anchor them. EH4's own verification ran `make plants PHASE=EH4` only.
   `Ext = <nil>`; `read 100000 bytes, want at most 101`; `json: unknown field "bogusKeyword" is no *LimitError`;
   `ParseSchema walked 2 times, want 1`.
 * `make plants`: 249 plants, 249 caught, 0 failed.
+
+### EH5, pass 1 (2026-12-30)
+
+**Approval.** The PLAN, approved 2026-12-28, and the owner's order of 2026-12-30: "Recorded order: EH4–EH6, then P4
+(Recommended)". Built in a scratch clone at `9673e5f`; every heavy run on this macOS machine through `run-heavy`. By
+the owner's rule of 2026-12-30 ("a full host run per phase before a push, not at every pass"), no three-OS or other
+host step ran in this pass; it runs once, when EH5 has cleared review, before the push.
+
+**Result. Stopped at step 4.** Every B12 and B19 case is built and tested, and every plant is caught, but the E1 warm
+median is over its bound (OPEN-1). Nothing is committed.
+
+**Re-ground at `9673e5f`.** No decided row is contradicted. Moved facts: `checkHost` is at `output/check.go` 169 to
+208 (step 2's 114 to 141), `sharedImporter` at 534 to 537 (396 to 399), `checkPackage`'s file set at 476 (343),
+`moduleImporter`'s at 411 (287), `moduleImporter.next` at 381 (258), `servingImporter.next` at 458 (326), the
+`lockedImporter` at 539 to 556 (401 to 418), and `TestCheckConcurrently` at `output/check_test.go` 157 to 174 (156 to
+173). EH4 threaded `ctx` and the `tree` through `checkHost`, so the pass function is
+`checkHostGeneration(ctx, gen, allowExternal, t, sub, root, version, rootFiles, underFiles, l)`, and `checkPackage`
+takes the file set last, which keeps plants EH4-14, EH4-16 and EH4-17's anchors. EH4 pass 3's `recordImports`
+(`output/cancel_test.go`) replaced the `sharedImporter` this phase removes. `srcimporter.go` lines 68 to 71 stand in
+go1.27.5. New fact: `build.Default` has an empty `Dir`, so in module mode a path outside the standard library is
+resolved by `go list` in the process's working directory (`go/build/build.go` lines 1233 to 1238); step 3's GOPATH
+fixture for (d) cannot resolve, and (d) is built as MADR row B12 words it (step 3's dated correction).
+
+**Clock check.** No EH5 test is decided by a wall clock: (c) is ordered by channels; when the pause never comes,
+`Check` A's return is the named failure. The race50 run's `-timeout 3600s` is a harness cap, not a verdict.
+
+**Cases the PLAN leaves implicit, decided before code.**
+
+| # | Input or state | Where decided | Outcome | Pinned by |
+| :--- | :--- | :--- | :--- | :--- |
+| 1 | `Base()` one under the limit; exactly at it; past it | B12 "at least the limit" | kept; replaced; replaced | (b); EH5-02, EH5-05 |
+| 2 | No shared generation yet | step 2 | the first acquisition makes one; the next returns it | (f) |
+| 3 | Two acquisitions race to replace one generation | B12 | one compare-and-swap wins; the loser retries and returns the winner | `TestCheckConcurrently` under `-race`; reading |
+| 4 | An import path that does not resolve on a shared pass | B12, derived | not standard library: the private pass runs and the source importer's error names the path; the shared generation is never asked | (e) |
+| 5 | A path outside the standard library imported by a module package under the root | B12 | the nested check's import fails, the flag is set, and the pass restarts | reading |
+| 6 | The router's flag after a `checkPackage` call | step 2 | read before the call's error, so a restart wins over the partial pass's error | (d), (e) |
+| 7 | The private generation | B12 | never stored in `sharedGeneration`; dropped when `Check` returns | (d), (e): the shared pointer unchanged |
+| 8 | `afterFirstImport` | step 3 | once per pass, after the first import returns, outside the generation's lock | (c) |
+| 9 | `unsafe` | B12, derived | `build.Default.Import` marks it `Goroot`: the shared generation, which answers `types.Unsafe` | reading |
+| 10 | `recordImports`' probes (EH4 pass 3) | moved fact | now standard-library paths (`bufio`, `bytes`, `hash/crc32`, `text/tabwriter`), so the router sends them to the fake generation it installs | `TestCheckCancel`; EH4-14 to EH4-17 caught |
+| 11 | The cross-platform compile | step 2 | runs once after the host check, on the host lists, whichever pass completed | existing `TestCheckOtherPlatforms` |
+
+**Red first.** The generation, the router and the threading were first built with today's behaviour (never reset, no
+classification, no pause hook), and the new tests were run: (b) `a check past the limit kept its generation`; (c)
+`Check A returned before its first import paused it: <nil>`; (d) `first check: the shared generation was asked for
+nonroot.example/lib 1 times` and `Check after the import changed = <nil>` (the stale cached package); (e) `the shared
+generation was asked for nonroot.example/missing 1 times`. (a), (f), `TestCheckConcurrently` and `TestCheckCancel`
+passed, as they pin kept behaviour. With the implementation, all passed.
+
+**Plants.** EH5-05 is added (a generation replaced only past the limit). EH4-15's anchor follows the reshaped
+`tested, err = checkPackage(` line. `make plants PHASE=EH5`: 5 plants, 5 caught, 0 failed, on `Check A made no import
+on its own generation after the reset` (EH5-01), `a check past the limit kept its generation` (EH5-02), `first check:
+the shared generation was asked for nonroot.example/lib 1 times` (EH5-03), `race detected during execution of test`
+(EH5-04) and `a check at the limit kept its generation` (EH5-05). `make plants PHASE=EH4`: 19 plants, 19 caught.
+
+**Verification**, this macOS machine through `run-heavy`:
+
+* `make test`: exit 0, every package ok.
+* Race50, `GOMAXPROCS=2 go test -race -count=50 -timeout 3600s -run '^(TestCheckImporterLifetime|TestCheckConcurrently)$' ./output`:
+  exit 0, 897 s.
+* `make pre-add-check`: exit 0. `CGO_ENABLED=0 golangci-lint run ./...` for darwin, linux and windows: 0 issues each.
+* `make parity` against a scratch clone at `10a80569eb84`: `920 files compared, identical`; no `*_gen.go` or engine
+  case changed.
+* Benchmark bounds: **exit 1.** E1 warm median **441,551,611 ns/op** (bound 436,535,000), min 430,030,833, max
+  452,852,764, spread 5.2%; B/op 258,623,226.5 (bound 263,062,374; EH4 pass 1: 251,149,880); allocs/op 3,472,324.5;
+  31 iterations. Load averages (1, 5, 15 minutes) before 7.26, 8.09, 13.57; after 18.85, 11.19, 10.69.
+* Not run, after the stop: the zero-reset generation probe of step 4 (prepared in a scratch clone, not run).
+
+**OPEN-1: E1 is over its time bound.** 441.6 ms against 436.5 ms, 8% above EH4 pass 1's 408.4 ms. Spread is in bounds,
+so S43's rerun does not apply. B/op rose 7.5 MB (3%), which load does not explain. The likely cause, not measured:
+the shared pass's router calls `build.Default.Import` for each import, on top of the same call `srcimporter` makes,
+and keeps the answer only for one pass, so each `Check` reads every imported standard-library directory twice.
+Options:
+
+1. *Keep a standard-library answer on the generation (Recommended).* A path the router found in GOROOT stays found
+   for the generation's life (the standard library cannot change under one toolchain, B12 "Staleness"); other answers
+   stay per pass. Cost: a pass 2 with one test and one plant, a profile before and after, and the bench again.
+2. *Rerun the bench once as noise.* The host's load rose during the set. Cost: none if it passes, but the 3% B/op rise
+   stays, and a loaded host decides the gate.
+3. *Raise the bound.* Amend `scripts/bench_bounds.json`, this PLAN and MADR row B12. Cost: a looser E1 budget for P4
+   and after.
+
+Doing nothing leaves EH5 uncommitted and EH6 and P4 waiting.
+
+*(Closed 2026-12-30, owner: "Cache stdlib answers (Recommended)". Option 1 is taken; see "EH5, pass 2 (2026-12-30)".)*
+
+**Files.** `output/check.go`, `output/importer.go` (new), `output/check_test.go`, `output/importer_test.go` (new),
+`output/cancel_test.go`, `testdata/plants.json`, `docs/architecture.md`, `CHANGELOG.md`, this PLAN. Uncommitted in the
+scratch clone.
+
+### EH5, pass 2 (2026-12-30)
+
+**Deviation (2026-12-30), closing OPEN-1.** Found: pass 1's E1 warm median was over its bound, and B/op rose 3% over
+EH4 pass 1. Ruling, owner, verbatim: "Cache stdlib answers (Recommended)". Decision: a generation keeps the router's
+standard-library answers for its life, so a shared pass asks `build.Default.Import` once per import key per generation,
+not once per pass; every other answer stays per pass. Step 2's per-pass memo (`importerSet.class`) is kept as is; the
+generation's store sits under it. MADR row B12 is amended the same day (its "Staleness" and "Memory" facts named only
+`*types.Package` objects as what a generation keeps). Scope added to the phase: test case (g), plant EH5-06, a profile
+before the change, and the bench again. Files: none beyond pass 1's.
+
+**Decided rows for the cache (2026-12-30).**
+
+| # | Condition | Outcome | Pinned by |
+| :--- | :--- | :--- | :--- |
+| 12 | A shared pass classifies an import key (path, absolute importing directory, as row B12 normalizes it) that the generation has already found in GOROOT | answered from the generation; `build.Default.Import` is not called | `output.TestCheckImporterLifetime` (g): two checks on one generation ask once per key; EH5-06 |
+| 13 | A fresh generation, after a reset, meets a key its predecessor found in GOROOT | asked again, once: no answer crosses generations | (g): a check past the limit asks each key once more, and the next check under the limit asks nothing |
+| 14 | A key that is not in GOROOT, or does not resolve | kept for the pass only, never on the generation; every shared pass asks again | (g): `nonroot.example/missing` asked once on each of two checks |
+| 15 | A private pass | never classifies, so it neither reads nor fills the store | reading; (d) |
+| 16 | Two checks on one generation classify the same new key at once | both may ask; the answers are equal, and the store keeps one; the store is safe for concurrent use | `TestCheckConcurrently` under `-race`; reading |
+| 17 | A key found in GOROOT that later stops resolving there within the generation's life (a vendored copy under a GOPATH `src` tree created mid-process) | ~~still answered as GOROOT until the next generation, as the ruling's "stays found for the generation's life" states~~ *(Amended 2026-12-30, EH5 pass 3, owner: "Pass 3: scope the cache (Recommended)". The worst case was a wrong result, not a stale answer: the kept answer sent the path to the shared generation, whose source importer loaded the vendored copy into it, and a check that should fail passed. Such a key is never kept: an import from below a GOPATH root's `src` keeps its answer for its pass only, row 18.)* | ~~reading; not tested~~ (i); EH5-07 |
+
+The key stays (path, directory) and not the path alone: `go/build/build.go` (go1.27.5) lines 687 to 723 search a
+GOPATH `vendor` directory above the importing directory before GOROOT, so the answer can depend on the directory.
+The ruling's "once per import path" is met per directory; the E1 loop imports each path from one directory per package.
+*(2026-12-30, EH5 pass 3: nothing pinned the directory part until (g)'s two-directory leg and plant EH5-08.)*
+
+**Profile before and after the change** (this macOS machine, not through `run-heavy`: a single-package benchmark, whose shares and
+byte counts, not its wall time, were read). `go test -run '^$' -bench '^BenchmarkRegenerateACP$' -benchmem -benchtime
+10x -cpuprofile -memprofile`, 11 iterations each, on pass 1's tree and on a scratch clone of `9673e5f` (EH4).
+`go tool pprof -peek 'go/build.\(\*Context\).Import$'`:
+
+| | EH4 | EH5 pass 1 | EH5 pass 2 |
+| :--- | ---: | ---: | ---: |
+| Bytes under `build.Default.Import` from the router | none | 76.72 MB | 9.03 MB |
+| CPU under it from the router | none | 0.21 s | 0.03 s |
+| Bytes under it from `srcimporter` | 253.16 MB | 230.58 MB | 236.08 MB |
+| Bytes under `output.Check` | 859.23 MB | 933.69 MB | not read |
+| B/op printed by that run | 274,320,752 | 281,824,607 | 275,106,082 |
+
+Pass 1's 74.5 MB rise under `Check` over EH4 is the router's 76.7 MB, about 7 MB a regeneration, which is the 7.5 MB
+B/op rise of OPEN-1: the cause the ruling names. After the change the router's share is the first regeneration's only.
+
+**Built.** `output/importer.go`: `importGeneration.inGoroot` (a `sync.Map` of `importKey`), `(*importGeneration).goroot`,
+and the `classifyImport` seam (the `build.Default.Import` call, a package variable that only a test that is not
+parallel replaces, restoring it in `t.Cleanup`). `importerSet.goroot` keeps its per-pass memo and asks the generation
+under it. `output/importer_test.go`: case (g) and `countClassifications`. `testdata/plants.json`: EH5-06.
+`docs/architecture.md`: the importer section names the kept answers. No other file changed in this pass.
+
+**Red first.** With the seam in and the store not yet built, (g) failed: `two checks on one generation: strings from
+<tmp>/001 was classified 2 times, want 1` and `two checks on a fresh generation: ... classified 4 times, want 2`; its
+unresolved-path assertion passed, as it pins kept per-pass behaviour. With the store, (g) and every other case passed.
+
+**Clock check.** (g) is decided by call counts and generation pointers; no wall clock decides it.
+
+**Result.** Passed every gate of the pass; nothing is committed. This macOS machine, every heavy run through
+`run-heavy`:
+
+* E1, `python3 scripts/bench_runs.py --mode warm --bench BenchmarkRegenerateACP --package
+  internal/parity/cmd/paritygen`: **exit 0.** Warm median **422,283,312.5 ns/op** (bound 436,535,000; EH4 pass 1
+  408.4 ms; EH5 pass 1 441,551,611), min 410,183,931, max 435,826,764, spread 6.1%; B/op **253,624,069** (bound
+  263,062,374; EH4 pass 1 251,149,880, so +1.0%; EH5 pass 1 258,623,226.5); allocs/op 3,431,536.5; 31 iterations.
+  Load averages (1, 5, 15 minutes) at its start 35.27, 38.96, 31.79; at its end 29.54, 37.51, 31.40. One set; S43's
+  rerun did not apply.
+* The zero-reset generation probe of step 4, on the scratch probe clone with this pass's `output/importer.go`, one
+  `-count=11` set: 31 iterations, one generation, last `Base()` 93,653,028 (under 134,217,728).
+* `make plants PHASE=EH5`: 6 plants, 6 caught (EH5-06 on `two checks on one generation: strings from`).
+  `make plants PHASE=EH4`: 19 plants, 19 caught.
+* Race50, `GOMAXPROCS=2 go test -race -count=50 -timeout 3600s -run '^(TestCheckImporterLifetime|TestCheckConcurrently)$'
+  ./output`: exit 0, 956 s. The whole package, `GOMAXPROCS=2 go test -race -count=50 -timeout 7000s ./output`: exit 0,
+  1,116 s.
+* `make test`: exit 0, 11 packages ok. `make pre-add-check`: exit 0. `CGO_ENABLED=0 make lint` for darwin, linux and
+  windows: 0 issues each. `make parity` against the scratch clone at `10a80569eb84`: `920 files compared, identical`.
+  `check_records.py --check-all` and `make markdownlint` after this entry: exit 0.
+
+**Files.** Pass 1's list, and the MADR (row B12's amendment). Uncommitted in the scratch clone.
+
+### EH5, pass 3 (2026-12-30)
+
+**Deviation (2026-12-30): a third pass, after review.** A review of passes 1 and 2 returned FIX REQUIRED:
+
+1. *Row 17 was wrong in kind.* For a path present in GOROOT/src, `importGo` hands the lookup back
+   (`go/build/build.go` lines 1189 to 1192 in go1.27.5), and the lookup then searches a `vendor` directory above
+   the importing directory under each GOPATH root's `src` before GOROOT (lines 686 to 723), in module mode too. A
+   kept GOROOT answer therefore let the shared generation's source importer, which repeats that lookup, load a
+   vendored copy into the shared generation. The reviewer's probe: GOPATH at a temporary directory, the checked
+   directory `$GOPATH/src/x`; check 1 on standard-library `strings`; then `vendor/strings` with `V() int` and check 2;
+   then `V() string` and check 3. The spy showed `"strings"` imported into the shared generation as package path
+   `x/vendor/strings`, and check 3 returned `<nil>` for `var _ int = strings.V()`. With EH5-06 planted, check 3 failed
+   as it should. This broke B12 "Scope" (standard-library packages only).
+2. *The key's directory part was unpinned.* Row 12 and the paragraph under the pass 2 table decide the key is (path,
+   absolute directory); with path-only keys planted, `TestCheckImporterLifetime` passed.
+3. *Minor.* After a pass's first import outside the standard library, the router still classified every later
+   import of the same `checkPackage`, each a `build.Default.Import` that in module mode can start `go list`, against
+   B12 "Cost" (the pass "stops ... at the first non-GOROOT import").
+4. *Minor.* In (c), the cleanups released Check A and then restored the seams while A could still be running: a
+   race on the failure path only.
+
+Open question: does a workload of many small checks, each in a new directory, need a heap measurement? B12's 0.26
+bytes per `Base()` byte was measured before the cache.
+
+Ruling, owner, verbatim: "Pass 3: scope the cache (Recommended)". Decision: keep a standard-library answer on the
+shared generation only when the importing directory is outside every GOPATH `src` root; elsewhere keep it for the
+pass. Add the reviewer's probe as a test, a two-directory key test, and the early exit once a package is known
+external. Rerun the bench. MADR row B12 is amended the same day (Scope, Staleness, Cost, and pass 2's sentence that
+row 17 followed). Row 17 above is amended. Files: pass 2's list; no new file.
+
+**Decided rows added (2026-12-30).**
+
+| # | Condition | Outcome | Pinned by |
+| :--- | :--- | :--- | :--- |
+| 18 | A shared pass classifies a key whose directory is below the `src` directory of a `build.Default.GOPATH` root, compared as `go/build` compares them (as given, then with symbolic links evaluated) | the answer is kept for the pass only, never on the generation, and never read from it; the next pass asks again, so a `vendor` copy that appears sends the next check to a private generation *(Extended 2026-12-31, EH5 pass 4, owner: "C2: release + path keys (Recommended)". A directory inside GOROOT likewise: from there the vendor search of GOROOT/src and `gorootFirst` read it.)* | (i), the reviewer's probe as a test; EH5-07; *(2026-12-31)* (l), EH5-10 |
+| 19 | One path imported from two directories on one generation, both outside every GOPATH `src` | ~~each (path, directory) key is asked once~~ *(Reversed 2026-12-31, EH5 pass 4, owner: "C2: release + path keys (Recommended)". From a directory outside GOROOT and every GOPATH `src`, a path that is not local is keyed by the path alone: it is asked once in all, and the second directory asks nothing. See "EH5, pass 4 (2026-12-31)".)* | (g), two-directory leg, inverted; EH5-08, re-anchored |
+| 20 | A shared pass that has met an import outside the standard library | every later import of that pass gets the sentinel at once, with no classification and no import | (h); EH5-09 |
+| 21 | `build.Default.GOPATH` empty, or naming no root above the directory | outside every GOPATH `src`: a GOROOT answer is kept, as in pass 2 *(Extended 2026-12-31, EH5 pass 4, owner: "C2: release + path keys (Recommended)". Kept only when the directory is also outside GOROOT, and then by path, rows 19, 25 and 26.)* | (g): its directories are temporary ones outside GOPATH and GOROOT |
+| 22 | `build.Default.GOPATH` assigned within a process (only code that sets the field can) | whether a directory is inside is read per directory once per pass, on lookup as on store, so no kept answer is served for a directory now inside *(Extended 2026-12-31, EH5 pass 4, owner: "C2: release + path keys (Recommended)". `build.Default.GOROOT` is read the same way, with GOPATH.)* | reading; (i) sets it before its first check |
+| 23 | A directory exactly a GOPATH root's `src`, or below it under `testdata` | inside when below `src` as `go/build`'s vendor search counts it; `src` itself is outside, as there; a `testdata` directory counts as inside, which only costs a question per pass *(Extended 2026-12-31, EH5 pass 4, owner: "C2: release + path keys (Recommended)". Any directory below GOROOT counts as inside, not only one below its `src`, which also only costs a question per pass.)* | reading; *(2026-12-31)* (o), EH5-17 for the `src/` test |
+
+**Built.** `output/importer.go`: `importerSet.keep`, a per-pass memo by directory of `outsideGopathSrc`, which
+compares each `build.Default.GOPATH` root with the directory as `go/build`'s `Context.hasSubdir` does (`hasSubdir`,
+`lexicalSubdir`) and wants a path from the root that starts `src/`, as its vendor search does;
+`(*importGeneration).goroot` takes `keep` and reads and fills the store only when it is true; `ImportFrom` answers
+`errExternalImport` at once once `external` is set. `output/check.go`: the router is made with its `keep` map. The
+comments on `importGeneration` and `sharedGeneration` say which answers are kept. `output/importer_test.go`: (g)'s
+two-directory leg, (h) `lifetimeStopsAtExternal`, (i) `lifetimeVendorInGopath` (the probe, with `build.Default.GOPATH`
+set on the field and restored in `t.Cleanup`, since `build.Default` reads the environment once; the fixture is checked
+first by asserting `build.Default.Import("strings", dir, 0)` gives `x/vendor/strings`, not GOROOT), and (c)'s cleanup:
+one cleanup, registered after `installSpiedGeneration`'s so it runs first, releases Check A and waits for its goroutine
+to exit before the seams are restored. `testdata/plants.json`: EH5-07 to EH5-09; EH5-03's and EH5-06's anchors follow
+the reshaped lines (EH5-06 now passes `false` to the generation, so it never keeps). `docs/architecture.md` (the
+importer section, the line the review cited and the kept-answers paragraph) and `CHANGELOG.md`.
+
+**Red first**, on pass 2's code with the new tests in: (h) `a shared pass classified imports after
+its first one outside the standard library: map[{nonroot.example/first <tmp>}:1 {nonroot.example/second <tmp>}:1
+{strings <tmp>}:1]`; (i) `check after the vendored strings changed = <nil>, want the type error it causes` and, twice,
+`the shared generation imported "strings" as package path "x/vendor/strings"`. (g)'s two-directory leg passed, as it
+pins kept behaviour; it is seen failing through EH5-08. With the fix, all nine cases passed.
+
+**Clock check.** (h) and (i) are decided by call counts, package paths and `Check`'s results; (c)'s new cleanup waits
+on an event (the goroutine's exit). No wall clock decides any case.
+
+**Open question: heap over many small checks, each in a new directory.** Measured, not a gate: a scratch copy of this
+pass's tree with a throwaway test in package `output`, never in the tree, on this macOS
+machine. A fresh generation, one warm check, then 3,000 checks of a stub package whose generated file imports five
+standard-library packages, sampling heap after two `runtime.GC()` calls every 1,000 checks; once all from one
+directory (the store stays at 5 keys) and once from a new directory each time (the store gains 5 keys a check):
+
+| | One directory | A new directory each check |
+| :--- | ---: | ---: |
+| `Base()` growth a check | 259 | 259 |
+| Heap growth a check, after GC | 832 B | 1,595 B (1,587 to 1,605) |
+| Heap per `Base()` byte | 3.21 | 6.13 to 6.20 |
+| Store after 3,000 checks | 5 keys | 15,005 keys |
+
+The store costs about 152 bytes a key (763 bytes a check over five keys) and is bounded only through `Base()`: a
+generation of such checks resets after about 499,000 of them, by which time the heap has grown by about 796 MB, against
+about 415 MB from one directory. Tiny files cost 3.2 heap bytes per `Base()` byte before any store, against the 0.26 B12
+measured for ACP's large files, so B12's "Memory" figure does not carry to this workload with or without the cache.
+No E1 or ACP-loop number moves: the ACP loop checks from fixed directories. This pass changes nothing for it; it is a
+finding put to the owner, not a decided row.
+
+**Plants.** `make plants PHASE=EH5`: 9 plants, 9 caught, 0 failed. The new ones: EH5-07 (answers kept below a GOPATH
+`src` too) on `check after the vendored strings changed = <nil>, want the type error it causes`; EH5-08 (the store keyed
+by path alone) on `two directories on one generation: strings from`; EH5-09 (no early exit) on `a shared pass
+classified imports after its first one outside the standard library`. EH5-03 and EH5-06 are still caught on their
+pass 1 and 2 messages. `make plants PHASE=EH4`: 19 plants, 19 caught.
+
+**Result.** Passed every gate of the pass; nothing is committed. This macOS machine, every heavy run through
+`run-heavy`:
+
+* E1, `python3 scripts/bench_runs.py --mode warm --bench BenchmarkRegenerateACP --package
+  internal/parity/cmd/paritygen`: **exit 0.** Warm median **417,787,951.5 ns/op** (bound 436,535,000; pass 2
+  422,283,312.5), min 411,680,486, max 429,951,819, spread 4.4%; B/op **253,657,982.5** (bound 263,062,374; pass 2
+  253,624,069); allocs/op 3,431,720.5; 31 iterations. Load averages (1, 5, 15 minutes) at its start 8.85, 6.37, 8.45;
+  at its end 7.52, 6.20, 8.35. One set; S43's rerun did not apply.
+* The zero-reset generation probe of step 4, on the scratch probe clone with this pass's `output/importer.go` and
+  `output/check.go`, one `-count=11` set: 31 iterations, one generation, last `Base()` 93,653,028 (under 134,217,728).
+* Race50, `GOMAXPROCS=2 go test -race -count=50 -timeout 7000s ./output` (the whole package, so (a) to (i) and
+  `TestCheckConcurrently`): exit 0, 1,216 s.
+* `make test`: exit 0, 11 packages ok. `CGO_ENABLED=0 make lint` for darwin, linux and windows: 0 issues each. `make
+  parity` against the scratch clone at `10a80569eb84`: `920 files compared, identical`. `make pre-add-check` after
+  this entry: see the hand-back.
+
+**Files.** Pass 2's list: `output/importer.go`, `output/check.go`, `output/importer_test.go`, `testdata/plants.json`,
+`docs/architecture.md`, `CHANGELOG.md`, the MADR (row B12) and this PLAN. Uncommitted in the scratch clone.
+
+
+### EH5, pass 4 (2026-12-31)
+
+**Deviation (2026-12-31): a fourth pass, after review and a memory finding.** Two things opened it.
+
+1. *Pass 3's open question.* Heap over many small checks grows with no bound but `Base()`: 832 B a check from one
+   directory and 1,595 B from a new directory each check, against B12's 0.26 B per `Base()` byte. Research (scratch,
+   never in the tree) traced it: every check's own files stay in the generation's `token.FileSet` (816 B a check,
+   already so at `9673e5f`, where nothing bounded it), and pass 2's store adds about 152 B a key from new
+   directories. Three designs were prototyped and measured: A, charge what `Base()` cannot see into the reset
+   trigger; B, release each pass's files with `token.FileSet.RemoveFile` and cap the store at 4,096 keys; C2, release
+   the files and key a kept answer by path when the importing directory is outside GOROOT and every GOPATH `src`,
+   keeping only answers GOROOT/src holds as a directory, not under `vendor/`.
+2. *The pass 3 delta review, FIX REQUIRED.* Important: `outsideGopathSrc` was tested with one GOPATH root and a
+   resolved path only, so its symbolic-link legs (`hasSubdir`, `output/importer.go` lines 198 to 209 at pass 3) and
+   its loop over every root (line 182) were unpinned: plants "plain-path result only" and "`break` after the first
+   root" both passed `TestCheckImporterLifetime`. Follow-up: the router decides where a path resolves without the
+   generation's lock, and the source importer resolves it again later (`srcimporter.go` line 71) and caches the
+   package under `bp.ImportPath` (line 82), so a `vendor` copy appearing between the two puts a vendored package
+   into the shared generation. Minor: the `src/` prefix test (line 186 at pass 3) had no plant.
+
+Rulings, owner, verbatim (2026-12-31). On the memory finding: "Option 2, but research this thoroughly. We want the
+most efficient, performant, idiomatic, and robust solution possible. Find 3 solutions, include recommendations." Then,
+choosing among them: "C2: release + path keys (Recommended)". On the per-generation package memo the research also
+found: "Later row, after EH5 (Recommended)". The pass 3 review's fixes ride in this pass.
+
+Decision. Each pass releases its own files with `token.FileSet.RemoveFile` when it ends. A kept answer is keyed by
+path alone when the importing directory is outside GOROOT and every GOPATH `src` and the path is not local; only a
+path GOROOT/src holds as a directory, not starting `vendor/`, is kept. On a shared pass, an import whose package path
+differs from the path asked for ends the pass as an import outside the standard library. This reverses row 19 and
+extends rows 18 and 21 to 23 to GOROOT. MADR row B12 is amended the same day (Scope, Staleness, Memory). Scope added
+to the phase: the tests and plants below, a test that pins the key rule's reading of `go/build` against the installed
+toolchain, and the bench and heap measurements again. Files: pass 3's list; no new file.
+
+**The key rule's proof** (`go/build/build.go`, go1.27.5; kept as comments on `answeredByToolchain` and
+`outsideGopathSrc`). For an import path that is not local, `Context.Import` reads the importing directory `srcDir` in
+four places only: `importGo` returns at once when `srcDir` is below GOROOT/src (lines 1184 to 1186), and before any
+`go list` when GOROOT/src holds the path as a directory (lines 1189 to 1192); the vendor search runs only for a
+`srcDir` below GOROOT/src or below a GOPATH root's `src/` (lines 686 to 723, the `src/` test at line 690); and
+`gorootFirst` reads it only for a path starting `vendor/` (lines 731 to 733). From a directory outside GOROOT and every
+GOPATH `src`, a path that GOROOT/src holds as a directory and that does not start `vendor/` therefore takes the same
+legs from every directory: no `go list`, no vendor search, GOROOT first (lines 735 to 745). Nothing after `Found`
+reads `srcDir` (every use is at lines 614 to 733 and 1137 to 1187). A local path is resolved against `srcDir`
+(lines 612 to 665) and is never keyed by path. Any other GOROOT answer may come from `go list` in the process's
+working directory (lines 1233 to 1238), and is kept for its pass only.
+
+**Rows amended (2026-12-31).** Row 19 is reversed (struck in its table). Rows 18 and 21 to 23 are extended to GOROOT
+in their cells.
+
+**Decided rows added (2026-12-31).**
+
+| # | Condition | Outcome | Pinned by |
+| :--- | :--- | :--- | :--- |
+| 24 | A host-check pass ends: it passed, failed to type-check, failed to parse, or restarted | it removes every file it parsed into the generation's file set (`token.FileSet.RemoveFile`); every error is formatted before, so its text is unchanged; `Base()` is not lowered, so the reset points and the 128 MiB position bound stay as they were | (k); EH5-13; the zero-reset probe of step 4 |
+| 25 | A local import path (`./x`, `../x`) on a shared pass | never kept on the generation, by path or by directory: it names a different package from each directory | (l); EH5-11 |
+| 26 | A GOROOT answer for a path GOROOT/src does not hold as a directory, or one starting `vendor/` | kept for its pass only: `go/build` may have answered it with `go list` in the process's working directory, or from GOPATH's contents | (m), the working-directory probe as a test; EH5-12; `TestNeutralImportAnswers` pins the proof against the toolchain |
+| 27 | On a shared pass, the source importer returns a package whose path differs from the path asked for (a `vendor` copy appeared after the router asked) | the pass ends as at an import outside the standard library: the sentinel, then the private pass; the shared pass never type-checks against it | (n); EH5-14 |
+| 28 | `build.Default.GOPATH` names several roots, the first a decoy, and a root that is a symbolic link to the checked directory's parent tree | every root is compared, each as given and with symbolic links evaluated, as `go/build` compares them | (j); EH5-15 (plain-path comparison only), EH5-16 (`break` after the first root) |
+| 29 | A directory below a GOPATH root but not below its `src`, or exactly its `src` | outside, as `go/build`'s vendor search counts it (line 690): its GOROOT answers are kept by path | (o); EH5-17 |
+| 30 | Follow-up, not built: a per-generation package memo that answers a key kept by path without calling the source importer (about 0.5 ms against 3.5 ms a tiny check; E1 B/op about 6% lower) | a later row, after EH5, by the owner's ruling; it needs row 26 first and changes what the spies of (a) and `TestCheckCancel` count, by design | none in this PLAN |
+
+Row 19, reversed: one path from two neutral directories on one generation is asked once in all, and the second
+directory asks nothing. Pinned by (g)'s two-directory leg, inverted, and EH5-08, re-anchored: key every answer by
+(path, directory), and the leg fails.
+
+Row 18, extended: a directory inside GOROOT keeps its answers for the pass only, as one below a GOPATH `src` does,
+since from there the vendor search of GOROOT/src (line 715) and `gorootFirst` (line 733) read it. Pinned by (l) and
+EH5-10. Rows 21 to 23: `build.Default.GOROOT` is read with GOPATH, once per directory per pass, on lookup as on
+store; a directory anywhere below GOROOT, not only below its `src`, counts as inside, which only costs a question per
+pass.
+
+**Plants re-anchored.** EH5-06 (`s.gen.goroot(gk, keep, dir)` with `false`), EH5-07 (`keep =
+outsideGopathSrc(dir) && outsideGoroot(dir)` without the GOPATH term) and EH5-08 (the path key dropped, so every
+answer is keyed by path and directory) follow the reshaped lines.
+
+**Built.** `output/importer.go`: C2 from the research prototype: `passFiles` (`parse`, `release`, with
+`token.FileSet.RemoveFile`), `outsideGoroot`, `answeredByToolchain`, and `importerSet.goroot` keying a kept answer by
+path from a neutral directory; the proof as comments citing `go/build/build.go` go1.27.5 lines; and the package-path
+check after the source importer returns (row 27). `output/check.go`: every parse of a pass goes through its
+`passFiles` (`checkPackage` and `moduleImporter` take it in place of the file set), released by a `defer` in
+`checkHostGeneration`; `Check`'s doc comment names the release. `output/importer_test.go`: (g)'s two-directory leg
+inverted; (i) through a labelled helper shared with (j); new cases (j) to (o); `TestNeutralImportAnswers`.
+`testdata/plants.json`: EH5-06 to EH5-08 re-anchored (EH5-07's `expect` is now (i)'s spy message: with row 27 a vendored
+copy that reaches the shared generation no longer changes `Check`'s result, so (i)'s and (j)'s spy assertion is what
+catches a wrong keep), EH5-10 to EH5-17 added. `docs/architecture.md`, `CHANGELOG.md`, the MADR (row B12).
+
+**Red first**, on pass 3's code with the new tests in (`go test -count=1 -run '^TestCheckImporterLifetime$' ./output`,
+exit 1): (g) `two directories on one generation: strings from <tmp>/003 was classified 1 times, want 0`; (k) `a passing
+check: the generation's file set still holds 6 of the check's files`, then 8, 10 and 12 after the failing, unparsable
+and second failing checks; (l), in its first form, `strings from a neutral directory was not kept by path`, `an answer
+from inside GOROOT was kept by path` and `a local import ... was kept`; (m) `the generation kept {golang.org/x/net/dns/dnsmessage <tmp>/001}, an answer
+that depends on the working directory`; (n) `check after the vendored strings changed behind the router = <nil>, want
+the type error it causes`; (o) `strings from a GOPATH root outside its src was classified 2 times over four checks, want
+1`. (i) and (j) passed, as pass 3's code is right for them; (j) was seen failing on pass 3's code under the review's two
+plants (scratch copies): plain-path comparison only, and `break` after the first root, each with `check after the
+vendored strings changed = <nil>` and twice `the shared generation imported "strings" as package path
+"x/vendor/strings"`. With C2 and row 27 every case passed. `TestNeutralImportAnswers` passes on the installed toolchain
+(724 of 834 GOROOT directories answered from GOROOT, alike from both directories) and was seen failing on two broken
+inputs on scratch copies: the busy directory moved below a GOPATH `src` (`strings`, `net/http` and `encoding/json`
+answered from its vendor copies), and `answeredByToolchain` accepting `vendor/` paths
+(`answeredByToolchain("vendor/golang.org/x/net/dns/dnsmessage") = true, want false`). (l)'s first form used the
+installed GOROOT for its GOROOT and local legs, and on C2's code, by reading (not run), the GOROOT leg could not fail
+with its rule dropped, since the toolchain rule (row 26) refuses the vendored path's key first, and the local leg's
+verdict depended on whether the host's temporary directory is as deep as GOROOT/src. Both legs now use a GOROOT the test lays out (`go/src/p`, a copy in `go/src/x/vendor/p`, a neutral `n/a`),
+where each rule alone decides; they are seen failing through EH5-10 and EH5-11.
+
+**Clock check.** (j) to (o) and `TestNeutralImportAnswers` are decided by package paths, store keys, call counts, file
+names and `Check`'s results; (n) orders the vendored copy's arrival through the `classifyImport` seam, not by time. No
+wall clock decides any case.
+
+**Plants.** `make plants PHASE=EH5`: 17 plants, 17 caught, 0 failed. The first run caught 16: EH5-17's replacement as
+first written did not compile (`declared and not used: sub`); its replacement was corrected and the phase run again.
+New: EH5-10 on `an answer from inside GOROOT was kept by path`; EH5-11 on `from a deeper directory was answered as
+GOROOT`; EH5-12 on `an answer that depends on the working directory`; EH5-13 on `a passing check: the generation's file
+set still holds`; EH5-14 on `check after the vendored strings changed behind the router = <nil>`; EH5-15 and EH5-16 on
+`below a GOPATH root reached through a link after a decoy root: the shared generation imported`; EH5-17 on `strings from
+a GOPATH root outside its src was classified`. Re-anchored: EH5-06 on `two checks on one generation: strings from`,
+EH5-07 on `below a GOPATH src: the shared generation imported "strings" as package path "x/vendor/strings"`, EH5-08 on
+`two directories on one generation: strings from`. `make plants PHASE=EH4`: 19 plants, 19 caught.
+
+**Measurements**, this macOS machine, each through `run-heavy`, research probes on a scratch copy of this pass's tree:
+
+| | One directory | A new directory each check |
+| :--- | ---: | ---: |
+| Heap growth a check after GC, 3,000 tiny checks (pass 3: 832 B; 1,595 B) | 0.2 B | 0.1 B |
+| Store keys after 3,000 checks (pass 3: 5; 15,005) | 5 | 5 |
+| Time a check, under load (pass 3, research: 3.5 ms; 6.6 ms) | 4.7 ms | 3.8 ms |
+| Allocation a check | 912 KB | 913 KB |
+
+ACP loop, 31 regenerations: heap after GC 13.14 MB after the first and 13.14 MB after the 31st, 185 B a later
+iteration (pass 3: 721 KB, 35.5 MB after 31); one generation; `Base()` 93,653,028 at the end (under 134,217,728); 25
+store keys. This is also step 4's zero-reset probe for this pass.
+
+**Gates**, this macOS machine; logs under the scratch directory `sg-eh5/pass4/`:
+
+* E1, `python3 scripts/bench_runs.py --mode warm --bench BenchmarkRegenerateACP --package
+  internal/parity/cmd/paritygen` through `run-heavy`, load averages from the research's `with_load.py`. First set
+  (`e1.log`): **exit 1**, ns/op median 440,870,729 (bound 436,535,000), spread **33.0%** (max 574,965,500, one run),
+  B/op 251,320,333, 29 iterations; load (1, 5, 15 minutes) 24.86, 23.91, 19.76 before and 24.72, 23.97, 19.88 after,
+  from other sessions' work. The spread was over 10%, so S43's single rerun applied (`e1-rerun.log`): **exit 0**,
+  ns/op median **429,378,951.5** (min 425,984,208, max 433,697,542, spread 1.8%), B/op **251,423,758.5** (bound
+  263,062,374; pass 3 253,657,982.5, so -0.9%), allocs/op 3,411,724, 31 iterations; load 59.67, 59.16, 39.70 before
+  and 60.49, 59.35, 40.11 after.
+* `make test` through `run-heavy` (`make-test.log`): exit 0, 11 packages ok.
+* Race50, `GOMAXPROCS=2 go test -race -count=50 -timeout 7000s ./output` through `run-heavy` (`race50.log`): exit 0,
+  1,600 s.
+* `CGO_ENABLED=0 make lint` for darwin, linux and windows (`lint-*.log`): 0 issues each (the first darwin run found one
+  `nilerr` in `TestNeutralImportAnswers`'s walk; the comparison moved into `compareNeutral`).
+* `make check-records` and `make markdownlint` after this entry (`records.log`, `mdlint.log`): exit 0 each.
+
+**Stopped (2026-12-31), owner: pause all work gracefully as tasks complete.** The race50 run in progress was finished;
+no further heavy run was started. Not run in this pass: `make parity` (920 files against the scratch ACP clone at
+`10a80569eb84`; queued, withdrawn from the queue before it started), `make pre-add-check`. Nothing is committed. To
+resume: run `make parity ACP_CLONE=<the scratch ACP clone>` through `run-heavy`, then `make pre-add-check`; then the
+delta review of this pass. Before EH5's commit, the branch is rebased onto live `main` at `a0508ba`: a three-way merge
+probe of the working files (`git merge-file`, scratch copies) found `testdata/plants.json` and the 0001 PLAN clean, and
+this PLAN conflicting only where both sides append at its end (pass 4's entries and `main`'s new entry); keep both.
+
+*(2026-12-31, resumed)* `make parity` exit 0 (920 files compared, identical; `parity-resume.log`) and `make pre-add-check`
+exit 0 (`pre-add-resume.log`), each through `run-heavy`. The delta review of this pass is next.
+
+**Files.** Pass 3's list: `output/importer.go`, `output/check.go`, `output/importer_test.go`, `testdata/plants.json`,
+`docs/architecture.md`, `CHANGELOG.md`, the MADR (row B12) and this PLAN. Uncommitted in the scratch clone.
+
+### EH5, pass 5 (2026-12-31)
+
+Owner: "Pass 5: add the leg + plant (Recommended)". The pass 4 review found the code correct and one test gap: no
+case saw whether an abandoned shared pass releases its files (row 24, "or restarted"). With `checkHostGeneration`
+releasing only when the pass did not restart, `go test -count=1 ./output` passed.
+
+**Built.** `output/importer_test.go`: (d)'s `replace` fixture is now `replacedModule`, and (k) ends with a check of
+it, which requires that a shared pass imported `bytes` and ended at `nonroot.example/lib`, and that the shared
+generation's file set holds none of the checked module's files. `testdata/plants.json`: EH5-18. The MADR (row B12)
+gives pass 4's own memory figures beside the research ones. No non-test code changes, and no concurrency is touched.
+
+**Red first.** On a scratch copy with that release change, `go test -count=1 ./output` exit 1: (k) `a check whose
+shared pass was abandoned: the generation's file set still holds 2 of the check's files` (`hand.go` and
+`types_gen.go`). On the real tree it exits 0.
+
+**Gates**, this macOS machine, each through `run-heavy`: `go test -count=1 ./output` exit 0; `make plants PHASE=EH5`
+18 plants, 18 caught; `make plants PHASE=EH4` 19 plants, 19 caught; `make pre-add-check`, `make check-records` and
+`make markdownlint` exit 0 each. No race repeat: the new leg is sequential. Nothing is committed.

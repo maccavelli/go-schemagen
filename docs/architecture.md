@@ -176,6 +176,39 @@ whatever the context says. Nothing is rolled back: an atomic multi-file publish 
 Calls on distinct inputs may run at once (row B19); a `Loader` and a `*model.Model` are used by one goroutine at a
 time. Only the ACP command's `main` makes a root context; the engine and the plug-in take the caller's.
 
+## The importer of `Check`
+
+`Check` type-checks in process with a source importer (row B12 of the 0005 MADR, built by phase EH5). Standard-library
+packages come from a shared *generation*: one `token.FileSet` and one source importer over it, used by every `Check`
+in the process, so the standard library is imported from source once. The generation holds standard-library packages
+only, as `build.Default.Import` places them from the importing directory on that call; the module's own packages under
+the root are read from disk on every call, as before.
+
+| Case | What happens |
+| :--- | :--- |
+| A call starts | it takes the current generation once and uses it, and its file set, for every parse and import of its host check, until it returns |
+| A call's host check ends: it passed, failed, did not parse, or restarted | it removes every file it parsed from the generation's file set (`token.FileSet.RemoveFile`), after every error has been formatted, so a generation keeps the standard library's files only. `Base()` is not lowered, so the reset below fires where it did |
+| The generation's file set has reached 128 MiB (`Base()`, the bytes parsed plus one per file) | the next call replaces the whole generation with a fresh one by compare-and-swap; one replacement wins a race. A call in progress keeps its own; the old one is freed when its last call returns. A reset is not an error and changes no result |
+| The host check imports a package outside the standard library and the root's module | that pass stops at the import, which never reaches the shared generation, and the whole host check runs once more on a private generation that serves every import of that call, the standard library included, and is dropped when the call returns. Such a call imports the standard library from source each time |
+| Calls run at once | allowed; imports on one generation take turns under its lock |
+
+Whether a path is in the standard library is decided by the call the source importer itself makes to find it,
+`build.Default.Import` from the importing file's directory, made absolute. A generation keeps an answer that places a
+path in the standard library, by the path alone and for as long as it lives, when the directory is *neutral* (outside
+GOROOT and outside the `src` directory of every `build.Default.GOPATH` root), the path is not local (`./x`, `../x`),
+GOROOT/src holds it as a directory, and it does not start `vendor/`. From a neutral directory `go/build` then answers
+from GOROOT alone and reads the directory nowhere, so one answer serves every such directory and a generation asks once
+for each path (`go/build/build.go` in go1.27.5, cited in `output/importer.go`; `output.TestNeutralImportAnswers` holds
+that reading to the installed toolchain). Every other answer is asked again on the next call: from inside GOROOT or
+below a GOPATH root's `src`, `go/build` looks in each `vendor` directory above the importing one first, so a vendored
+copy can appear and take the path's place; a local path names a different package from each directory; and a path
+GOROOT/src does not hold may have been answered by `go list` in the process's working directory. Such a call, if the
+answer is not the standard library, runs on a private generation. The router asks without the generation's lock and
+the source importer looks again under it, so on a shared pass a package that comes back under a different path (a
+vendored copy that appeared in between) ends the pass too. Once a pass meets an import outside the standard library,
+it answers every later import at once without asking, since that pass is abandoned. The cross-platform compile with
+the go command is not affected. The `enginetest` package keeps its own importer (row B20).
+
 ## Tree
 
 ```text

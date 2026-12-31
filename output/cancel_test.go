@@ -116,10 +116,10 @@ func probeFixture(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
-		"hand.go":       "package widgets\n\nimport _ \"probe/built\"\n\ntype HandError struct{}\n",
-		"hand_test.go":  "package widgets\n\nimport _ \"probe/tested\"\n",
-		"x_test.go":     "package widgets_test\n\nimport _ \"probe/xtest\"\n",
-		"inner/hand.go": "package inner\n\nimport _ \"probe/under\"\n",
+		"hand.go":       "package widgets\n\nimport _ \"" + probeBuilt + "\"\n\ntype HandError struct{}\n",
+		"hand_test.go":  "package widgets\n\nimport _ \"" + probeTested + "\"\n",
+		"x_test.go":     "package widgets_test\n\nimport _ \"" + probeXTest + "\"\n",
+		"inner/hand.go": "package inner\n\nimport _ \"" + probeUnder + "\"\n",
 	})
 	return dir
 }
@@ -129,21 +129,32 @@ type importerFunc func(path string) (*types.Package, error)
 
 func (f importerFunc) Import(path string) (*types.Package, error) { return f(path) }
 
-// recordImports puts in place of the shared importer one that records each path
-// it is asked for and answers it with an empty package; the shared one is
-// restored when the test ends.
+// The probes the four type-checks of probeFixture import, one each. They are
+// standard-library paths, so the router of a shared pass sends them to the
+// shared generation, where recordImports sees them (row B12).
+const (
+	probeBuilt  = "bufio"
+	probeTested = "bytes"
+	probeXTest  = "hash/crc32"
+	probeUnder  = "text/tabwriter"
+)
+
+// recordImports puts in place of the shared generation one whose importer
+// records each path it is asked for and answers it with an empty package; the
+// shared one is restored when the test ends.
 func recordImports(t *testing.T) *[]string {
 	t.Helper()
 	var got []string
-	fake := &lockedImporter{fset: token.NewFileSet(), imp: importerFunc(func(p string) (*types.Package, error) {
+	fset := token.NewFileSet()
+	fake := &lockedImporter{fset: fset, imp: importerFunc(func(p string) (*types.Package, error) {
 		got = append(got, p)
 		pkg := types.NewPackage(p, path.Base(p))
 		pkg.MarkComplete()
 		return pkg, nil
 	})}
-	prev := sharedImporter
-	sharedImporter = func() *lockedImporter { return fake }
-	t.Cleanup(func() { sharedImporter = prev })
+	prev := sharedGeneration.Load()
+	sharedGeneration.Store(&importGeneration{fset: fset, imp: fake})
+	t.Cleanup(func() { sharedGeneration.Store(prev) })
 	return &got
 }
 
@@ -197,7 +208,7 @@ func TestCheckCancel(t *testing.T) {
 	// external tests and the package under it. Each imports a probe of its own,
 	// so the imports made show which of them ran; ends[n] is how many the first
 	// n of them make.
-	imports := []string{"probe/built", "probe/built", "probe/tested", "probe/xtest", "probe/under"}
+	imports := []string{probeBuilt, probeBuilt, probeTested, probeXTest, probeUnder}
 	ends := []int{0, 1, 3, 4, 5}
 	t.Run("control: every package is type-checked", func(t *testing.T) {
 		dir := probeFixture(t)

@@ -17,6 +17,17 @@ which titles the section below `v0.1.0`.
   killed; `Write` stops between publication steps and names the files replaced, pending and not yet removed (rows
   B4 to B6, B14, B18 and B19 of `docs/decisions/0005-MADR-public-engine-fidelity-confinement-and-bounds.md`; see
   `docs/architecture.md`, "Cancellation"). `load.DuplicateKey` keeps its signature and takes no context.
+- `output.Check`'s shared source importer holds standard-library packages only, and is replaced whole once 128 MiB of
+  source has been parsed into it; a call in progress keeps the one it started with. Each call removes the files it
+  parsed from the importer's file set when it ends, so a long-lived process keeps only the standard library: before,
+  every call's files stayed for the life of the process. A call whose host check imports a package outside the
+  standard library and the root's module runs that check on a private importer, the standard library included, so the
+  other package is read afresh on every call instead of being cached for the life of the process; so does a call where
+  a `vendor` copy under a GOPATH `src` tree or in GOROOT takes a standard-library path's place, including one that
+  appears while the call runs, and a call whose standard-library answer came from `go list` in the process's working
+  directory is not remembered for later calls (rows B12 and B19 of
+  `docs/decisions/0005-MADR-public-engine-fidelity-confinement-and-bounds.md`; see `docs/architecture.md`, "The
+  importer of `Check`").
 - `model.Build` refuses the boolean schema `false` at a value-schema position (a definition, property, `items`, or
   `anyOf`, `oneOf` or `allOf` member, at any depth and under `not`), naming the position. It was read as a permissive
   shape, which generated code that accepted values the schema excludes (row F2 of

@@ -4116,8 +4116,8 @@
       "phase": "EH4",
       "row": "B4",
       "file": "output/check.go",
-      "anchor": "\t\tif err := checkCtx(ctx, \"package\"); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif tested, err = checkPackage(",
-      "replacement": "\t\t_ = checkCtx(ctx, \"package\")\n\t\tif tested, err = checkPackage(",
+      "anchor": "\t\tif err := checkCtx(ctx, \"package\"); err != nil {\n\t\t\treturn err\n\t\t}\n\t\ttested, err = checkPackage(",
+      "replacement": "\t\t_ = checkCtx(ctx, \"package\")\n\t\ttested, err = checkPackage(",
       "command": [
         "go",
         "test",
@@ -4195,6 +4195,313 @@
         "./output"
       ],
       "expect": "a connection without the token was accepted"
+    },
+    {
+      "id": "EH5-01-import-rereads-the-generation",
+      "phase": "EH5",
+      "row": "B12",
+      "file": "output/importer.go",
+      "anchor": "\tpkg, err := s.gen.imp.ImportFrom(path, dir, mode)\n",
+      "replacement": "\tpkg, err := acquireGeneration().imp.ImportFrom(path, dir, mode)\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCheckImporterLifetime$",
+        "./output"
+      ],
+      "expect": "Check A made no import on its own generation after the reset"
+    },
+    {
+      "id": "EH5-02-generation-never-reset",
+      "phase": "EH5",
+      "row": "B12",
+      "file": "output/importer.go",
+      "anchor": "\t\tif g != nil && g.fset.Base() < importerLimit {\n",
+      "replacement": "\t\tif g != nil {\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCheckImporterLifetime$",
+        "./output"
+      ],
+      "expect": "a check past the limit kept its generation"
+    },
+    {
+      "id": "EH5-03-router-filter-bypassed",
+      "phase": "EH5",
+      "row": "B12",
+      "file": "output/importer.go",
+      "anchor": "\tif !s.allowExternal && (s.external || !s.goroot(path, dir)) {\n\t\ts.external = true\n\t\treturn nil, errExternalImport\n\t}\n",
+      "replacement": "",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCheckImporterLifetime$",
+        "./output"
+      ],
+      "expect": "first check: the shared generation was asked for nonroot.example/lib 1 times"
+    },
+    {
+      "id": "EH5-04-import-mutex-removed",
+      "phase": "EH5",
+      "row": "B19",
+      "file": "output/importer.go",
+      "anchor": "\tl.mu.Lock()\n\tdefer l.mu.Unlock()\n",
+      "replacement": "",
+      "command": [
+        "go",
+        "test",
+        "-race",
+        "-count=1",
+        "-run",
+        "^TestCheckConcurrently$",
+        "./output"
+      ],
+      "expect": "race detected during execution of test"
+    },
+    {
+      "id": "EH5-05-reset-only-past-the-limit",
+      "phase": "EH5",
+      "row": "B12",
+      "file": "output/importer.go",
+      "anchor": "\t\tif g != nil && g.fset.Base() < importerLimit {\n",
+      "replacement": "\t\tif g != nil && g.fset.Base() <= importerLimit {\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCheckImporterLifetime$",
+        "./output"
+      ],
+      "expect": "a check at the limit kept its generation"
+    },
+    {
+      "id": "EH5-06-goroot-answers-not-kept",
+      "phase": "EH5",
+      "row": "B12",
+      "file": "output/importer.go",
+      "anchor": "\tg := s.gen.goroot(gk, keep, dir)\n",
+      "replacement": "\tg := s.gen.goroot(gk, false, dir)\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCheckImporterLifetime$",
+        "./output"
+      ],
+      "expect": "two checks on one generation: strings from"
+    },
+    {
+      "id": "EH5-07-answers-kept-below-gopath-src",
+      "phase": "EH5",
+      "row": "B12",
+      "file": "output/importer.go",
+      "anchor": "\t\tkeep = outsideGopathSrc(dir) && outsideGoroot(dir)\n",
+      "replacement": "\t\tkeep = outsideGoroot(dir)\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCheckImporterLifetime$",
+        "./output"
+      ],
+      "expect": "below a GOPATH src: the shared generation imported \"strings\" as package path \"x/vendor/strings\""
+    },
+    {
+      "id": "EH5-08-generation-keyed-by-path-alone",
+      "phase": "EH5",
+      "row": "B12",
+      "file": "output/importer.go",
+      "anchor": "\tif keep {\n\t\tgk = importKey{path: path}\n\t}\n",
+      "replacement": "",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCheckImporterLifetime$",
+        "./output"
+      ],
+      "expect": "two directories on one generation: strings from"
+    },
+    {
+      "id": "EH5-09-no-early-exit-after-external",
+      "phase": "EH5",
+      "row": "B12",
+      "file": "output/importer.go",
+      "anchor": "\tif !s.allowExternal && (s.external || !s.goroot(path, dir)) {\n",
+      "replacement": "\tif !s.allowExternal && !s.goroot(path, dir) {\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCheckImporterLifetime$",
+        "./output"
+      ],
+      "expect": "a shared pass classified imports after its first one outside the standard library"
+    },
+    {
+      "id": "EH5-10-goroot-answers-kept-by-path",
+      "phase": "EH5",
+      "row": "B12",
+      "file": "output/importer.go",
+      "anchor": "\t\tkeep = outsideGopathSrc(dir) && outsideGoroot(dir)\n",
+      "replacement": "\t\tkeep = outsideGopathSrc(dir)\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCheckImporterLifetime$",
+        "./output"
+      ],
+      "expect": "an answer from inside GOROOT was kept by path"
+    },
+    {
+      "id": "EH5-11-local-path-kept-by-path",
+      "phase": "EH5",
+      "row": "B12",
+      "file": "output/importer.go",
+      "anchor": "\tkeep = keep && !build.IsLocalImport(path)\n",
+      "replacement": "",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCheckImporterLifetime$",
+        "./output"
+      ],
+      "expect": "from a deeper directory was answered as GOROOT"
+    },
+    {
+      "id": "EH5-12-working-directory-answer-kept",
+      "phase": "EH5",
+      "row": "B12",
+      "file": "output/importer.go",
+      "anchor": "\tif keep && answeredByToolchain(k.path) {\n",
+      "replacement": "\tif keep {\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCheckImporterLifetime$",
+        "./output"
+      ],
+      "expect": "an answer that depends on the working directory"
+    },
+    {
+      "id": "EH5-13-pass-files-not-released",
+      "phase": "EH5",
+      "row": "B12",
+      "file": "output/importer.go",
+      "anchor": "\tfor _, f := range p.files {\n\t\tp.gen.fset.RemoveFile(f)\n\t}\n",
+      "replacement": "",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCheckImporterLifetime$",
+        "./output"
+      ],
+      "expect": "a passing check: the generation's file set still holds"
+    },
+    {
+      "id": "EH5-14-package-path-not-checked",
+      "phase": "EH5",
+      "row": "B12",
+      "file": "output/importer.go",
+      "anchor": "\tif !s.allowExternal && err == nil && pkg.Path() != path {\n\t\ts.external = true\n\t\treturn nil, errExternalImport\n\t}\n",
+      "replacement": "",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCheckImporterLifetime$",
+        "./output"
+      ],
+      "expect": "check after the vendored strings changed behind the router = <nil>, want the type error it causes"
+    },
+    {
+      "id": "EH5-15-gopath-compared-as-given-only",
+      "phase": "EH5",
+      "row": "B12",
+      "file": "output/importer.go",
+      "anchor": "\tif sub, ok := lexicalSubdir(root, dir); ok {\n\t\treturn sub, true\n\t}\n",
+      "replacement": "\tif sub, ok := lexicalSubdir(root, dir); ok || dir != \"\" {\n\t\treturn sub, ok\n\t}\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCheckImporterLifetime$",
+        "./output"
+      ],
+      "expect": "below a GOPATH root reached through a link after a decoy root: the shared generation imported"
+    },
+    {
+      "id": "EH5-16-first-gopath-root-only",
+      "phase": "EH5",
+      "row": "B12",
+      "file": "output/importer.go",
+      "anchor": "\t\tif sub, ok := hasSubdir(root, dir); ok && strings.HasPrefix(sub, \"src/\") {\n\t\t\treturn false\n\t\t}\n",
+      "replacement": "\t\tif sub, ok := hasSubdir(root, dir); ok && strings.HasPrefix(sub, \"src/\") {\n\t\t\treturn false\n\t\t}\n\t\tbreak\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCheckImporterLifetime$",
+        "./output"
+      ],
+      "expect": "below a GOPATH root reached through a link after a decoy root: the shared generation imported"
+    },
+    {
+      "id": "EH5-17-below-any-gopath-dir",
+      "phase": "EH5",
+      "row": "B12",
+      "file": "output/importer.go",
+      "anchor": "ok && strings.HasPrefix(sub, \"src/\") {\n\t\t\treturn false\n",
+      "replacement": "ok && strings.HasPrefix(sub, \"\") {\n\t\t\treturn false\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCheckImporterLifetime$",
+        "./output"
+      ],
+      "expect": "strings from a GOPATH root outside its src was classified"
+    },
+    {
+      "id": "EH5-18-restarted-pass-keeps-files",
+      "phase": "EH5",
+      "row": "B12",
+      "file": "output/check.go",
+      "anchor": "\tdefer pf.release()\n",
+      "replacement": "\tdefer func() {\n\t\tif !imp.external {\n\t\t\tpf.release()\n\t\t}\n\t}()\n",
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "^TestCheckImporterLifetime$",
+        "./output"
+      ],
+      "expect": "a check whose shared pass was abandoned: the generation's file set still holds"
     },
     {
       "id": "FM1-73-in-job-check-removed",

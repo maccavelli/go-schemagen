@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"go/ast"
 	"go/build"
-	"go/importer"
-	"go/parser"
 	"go/token"
 	"go/types"
 	"io/fs"
@@ -19,7 +17,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/maccavelli/go-schemagen/emit"
@@ -39,17 +36,26 @@ const maxReported = 10
 // the go command would build or test in dir for the host, less the generated
 // names; dir must exist (G16). The language version is the go line of the
 // go.mod that holds dir, by FindGoMod, when there is one (0049-MADR, G28).
-// Imports are read from source, by one importer that every call in the
-// process shares; an import of another package of the module under dir, such
-// as the root's of an internal package, is checked from source through
-// moduleImporter
-// (upstream 0052-PLAN, phase 3, the deviation of 2026-11-10).
+// Imports are read from source. Standard-library packages come from a
+// generation, one file set and one source importer over it, that the calls in
+// the process share; when its file set reaches 128 MiB the next call replaces
+// it whole, and a call in progress keeps the generation it started with. A
+// call removes the files it parsed from that file set when it ends. An
+// import of another package of the module under dir, such as the root's of an
+// internal package, is checked from source through moduleImporter on every
+// call (upstream 0052-PLAN, phase 3, the deviation of 2026-11-10). When the
+// host check imports any other package, it is run again from the start on a
+// private generation that serves every import of that call, the standard
+// library included, so such a call imports the standard library from source
+// each time (row B12 of
+// docs/decisions/0005-MADR-public-engine-fidelity-confinement-and-bounds.md).
+// Concurrent calls are safe: imports on one generation take turns.
 //
 // The files of the package under the root, in the layout's first directory
 // other than the root, are then checked with its hand-written files, when
 // its directory exists, through an importer
 // that returns the root package just checked for root, its import path, and
-// the shared importer's for any other path: the root exists only in memory
+// the generation's for any other path: the root exists only in memory
 // until Write (0039-PLAN-five-adopter-additions-on-schema-1-25-0.md, 2f).
 // The hand-written files of that package are checked even when nothing
 // renders into it.
@@ -165,18 +171,35 @@ func checkWith(ctx context.Context, goBin, dir, root string, files []emit.File, 
 }
 
 // checkHost type-checks the package for the host in process, as Check says:
-// as built, as tested, its external tests, and the package under the root.
+// as built, as tested, its external tests, and the package under the root. It
+// runs one pass on the shared generation, which it takes once, and, when that
+// pass reaches an import outside the standard library and the module under
+// the root, runs the whole host check once more on a private generation
+// (row B12).
 func checkHost(ctx context.Context, t tree, sub, root, version string, rootFiles, underFiles []emit.File, l fileLists) error {
-	imp := sharedImporter()
+	err := checkHostGeneration(ctx, acquireGeneration(), false, t, sub, root, version, rootFiles, underFiles, l)
+	if !errors.Is(err, errExternalRestart) {
+		return err
+	}
+	return checkHostGeneration(ctx, newImportGeneration(), true, t, sub, root, version, rootFiles, underFiles, l)
+}
+
+// checkHostGeneration is one host-check pass on gen: every file it parses and
+// every import it makes go into gen alone. With allowExternal false, an import
+// outside the standard library ends the pass with errExternalRestart.
+func checkHostGeneration(ctx context.Context, gen *importGeneration, allowExternal bool, t tree, sub, root, version string, rootFiles, underFiles []emit.File, l fileLists) error {
+	imp := &importerSet{gen: gen, allowExternal: allowExternal, class: map[importKey]bool{}, keep: map[string]bool{}}
+	pf := &passFiles{gen: gen}
+	defer pf.release()
 	// The root imports the module's other packages, never itself: mod serves
 	// none for root.
-	mod := &moduleImporter{t: t, root: root, version: version, next: imp, done: map[string]*types.Package{}}
+	mod := &moduleImporter{t: t, pf: pf, root: root, version: version, next: imp, done: map[string]*types.Package{}}
 	built := slices.DeleteFunc(slices.Clone(rootFiles), func(f emit.File) bool { return strings.HasSuffix(f.Name, "_test.go") })
 	if err := checkCtx(ctx, "package"); err != nil {
 		return err
 	}
-	pkg, err := checkPackage(t, "", version, l.hand, built, mod)
-	if err != nil {
+	pkg, err := checkPackage(t, "", version, l.hand, built, mod, pf)
+	if err := imp.settle(err); err != nil {
 		return err
 	}
 	tested := pkg
@@ -184,7 +207,8 @@ func checkHost(ctx context.Context, t tree, sub, root, version string, rootFiles
 		if err := checkCtx(ctx, "package"); err != nil {
 			return err
 		}
-		if tested, err = checkPackage(t, "", version, slices.Concat(l.hand, l.tests), rootFiles, mod); err != nil {
+		tested, err = checkPackage(t, "", version, slices.Concat(l.hand, l.tests), rootFiles, mod, pf)
+		if err := imp.settle(err); err != nil {
 			return err
 		}
 	}
@@ -192,8 +216,9 @@ func checkHost(ctx context.Context, t tree, sub, root, version string, rootFiles
 		if err := checkCtx(ctx, "package"); err != nil {
 			return err
 		}
-		mi := &moduleImporter{t: t, root: root, version: version, pkg: tested, next: imp, done: map[string]*types.Package{}}
-		if _, err := checkPackage(t, "", version, l.xtests, nil, mi); err != nil {
+		mi := &moduleImporter{t: t, pf: pf, root: root, version: version, pkg: tested, next: imp, done: map[string]*types.Package{}}
+		_, err := checkPackage(t, "", version, l.xtests, nil, mi, pf)
+		if err := imp.settle(err); err != nil {
 			return err
 		}
 	}
@@ -203,8 +228,8 @@ func checkHost(ctx context.Context, t tree, sub, root, version string, rootFiles
 	if err := checkCtx(ctx, "package"); err != nil {
 		return err
 	}
-	_, err = checkPackage(t, sub, version, l.uhand, underFiles, servingImporter{path: root, pkg: pkg, next: imp})
-	return err
+	_, err = checkPackage(t, sub, version, l.uhand, underFiles, servingImporter{path: root, pkg: pkg, next: imp}, pf)
+	return imp.settle(err)
 }
 
 // platform is a GOOS and GOARCH; the zero platform is the host.
@@ -376,9 +401,10 @@ func checkCtx(ctx context.Context, name string) error {
 // refused (upstream 0052-PLAN, phase 3, the deviation of 2026-11-10). It is used by one check at a time.
 type moduleImporter struct {
 	t             tree
+	pf            *passFiles
 	root, version string
 	pkg           *types.Package
-	next          *lockedImporter
+	next          types.ImporterFrom
 	done          map[string]*types.Package
 }
 
@@ -408,14 +434,14 @@ func (m *moduleImporter) ImportFrom(path, dir string, mode types.ImportMode) (*t
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	fset := sharedImporter().fset
+	fset := m.pf.gen.fset
 	parsed := make([]*ast.File, 0, len(bp.GoFiles))
 	for _, name := range bp.GoFiles {
 		src, err := m.t.read(rel + "/" + name)
 		if err != nil {
 			return nil, err
 		}
-		f, err := parser.ParseFile(fset, m.t.display(rel+"/"+name), src, parser.SkipObjectResolution)
+		f, err := m.pf.parse(m.t.display(rel+"/"+name), src)
 		if err != nil {
 			return nil, err
 		}
@@ -455,7 +481,7 @@ func staleIn(stale []string, d string) map[string]bool {
 type servingImporter struct {
 	path string
 	pkg  *types.Package
-	next *lockedImporter
+	next types.ImporterFrom
 }
 
 func (s servingImporter) Import(path string) (*types.Package, error) {
@@ -470,10 +496,11 @@ func (s servingImporter) ImportFrom(path, dir string, mode types.ImportMode) (*t
 }
 
 // checkPackage type-checks the hand-written files named hand, in the package
-// directory rel of the tree, with the generated files, importing through imp,
-// and returns the package.
-func checkPackage(t tree, rel, version string, hand []string, files []emit.File, imp types.ImporterFrom) (*types.Package, error) {
-	fset := sharedImporter().fset
+// directory rel of the tree, with the generated files, importing through imp
+// and parsing through pf into the file set of imp's generation, and returns
+// the package. Its error is formatted before pf releases the files.
+func checkPackage(t tree, rel, version string, hand []string, files []emit.File, imp types.ImporterFrom, pf *passFiles) (*types.Package, error) {
+	fset := pf.gen.fset
 	parsed := make([]*ast.File, 0, len(hand)+len(files))
 	for _, name := range hand {
 		p := join(rel, name)
@@ -481,7 +508,7 @@ func checkPackage(t tree, rel, version string, hand []string, files []emit.File,
 		if err != nil {
 			return nil, err
 		}
-		f, err := parser.ParseFile(fset, t.display(p), src, parser.SkipObjectResolution)
+		f, err := pf.parse(t.display(p), src)
 		if err != nil {
 			return nil, err
 		}
@@ -494,7 +521,7 @@ func checkPackage(t tree, rel, version string, hand []string, files []emit.File,
 		pkg = parsed[0].Name.Name
 	}
 	for _, gf := range files {
-		f, err := parser.ParseFile(fset, t.display(join(rel, gf.Name)), gf.Src, parser.SkipObjectResolution)
+		f, err := pf.parse(t.display(join(rel, gf.Name)), gf.Src)
 		if err != nil {
 			return nil, err
 		}
@@ -523,36 +550,6 @@ func checkPackage(t tree, rel, version string, hand []string, files []emit.File,
 		generated[t.display(join(rel, gf.Name))] = true
 	}
 	return nil, report(t.display(rel), fset, errs, generated)
-}
-
-// sharedImporter is the source importer every Check uses. It keeps what it
-// has imported, the standard library above all, so a process that checks
-// many outputs, as the engine tests do, imports it once
-// (0011-MADR-harden-code-generator-engine.md, phase 6 amendment). It is not
-// safe for concurrent use, so every import holds mu; the files of every
-// check are parsed into its file set.
-var sharedImporter = sync.OnceValue(func() *lockedImporter {
-	fset := token.NewFileSet()
-	return &lockedImporter{fset: fset, imp: importer.ForCompiler(fset, "source", nil)}
-})
-
-type lockedImporter struct {
-	mu   sync.Mutex
-	fset *token.FileSet
-	imp  types.Importer
-}
-
-func (l *lockedImporter) Import(path string) (*types.Package, error) {
-	return l.ImportFrom(path, "", 0)
-}
-
-func (l *lockedImporter) ImportFrom(path, dir string, mode types.ImportMode) (*types.Package, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if from, ok := l.imp.(types.ImporterFrom); ok {
-		return from.ImportFrom(path, dir, mode)
-	}
-	return l.imp.Import(path)
 }
 
 // handWritten returns the names of the Go files the go command would build in
