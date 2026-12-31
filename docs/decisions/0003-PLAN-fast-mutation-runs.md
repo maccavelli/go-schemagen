@@ -1491,7 +1491,8 @@ suspended thread taken for all), for the pre-push run; run alone on this macOS m
 per phase before a push, not at every pass. A phase can take many passes to clear review that is when we need to run
 full host runs not every pass." This pass gates on this macOS machine and one Windows laptop. The second Windows
 laptop's runs, the Linux machine's `make test-scripts` and `plants.py --phase FM1` wait for the one pre-push host run
-after review. A plain run on the second Windows laptop had already started when the rule arrived; it passed.
+after review. *Added 2026-12-31 (pass 4):* that pre-push run also runs `make PYTHON=python plants-windows` (the
+Windows-only plants of `testdata/plants-windows.json`) on a Windows laptop, native. A plain run on the second Windows laptop had already started when the rule arrived; it passed.
 
 | Gate | Host | Result |
 | :--- | :--- | :--- |
@@ -1534,8 +1535,8 @@ killed at any point has changed nothing, and a running wrapper's stale marker is
 | A running wrapper with a stale marker (every thread reads 0) | the marker removed, the process untouched, no thread suspended | `test_a_resumed_process_is_left_running`, `test_a_running_wrappers_stale_marker_is_removed_and_the_wrapper_left_alone`, `test_a_marker_that_cannot_be_removed_does_not_fail_the_launch` (its next sweep); on Windows `test_a_running_process_is_left_running` |
 | Some threads at 0, some at 1 or more | left alone, the marker removed | `test_one_running_thread_leaves_the_process_alone` |
 | The creation time differs (a reused PID) | left alone: no thread read, the right to end never asked for; the marker removed | `test_a_reused_pid_is_not_touched`; on Windows `test_a_process_created_at_another_time_is_not_touched` |
-| A thread id that now names another process's thread | that thread skipped (its handle closed); the decision rests on the process's own threads | `test_a_reused_thread_id_is_skipped` |
-| No thread of the process found | undecided: the marker kept, reported | `test_no_thread_of_the_process_is_undecided` |
+| A thread id that now names another process's thread | ~~that thread skipped (its handle closed); the decision rests on the process's own threads~~ *Amended 2026-12-31 (pass 4), owner ruling verbatim: "Treat reused ID like gone (Recommended)":* this process's thread with that id has exited, so the process has run: its handle closed, no count read, the process left alone, the marker removed, as for a thread gone before its open | ~~`test_a_reused_thread_id_is_skipped`~~ `test_a_reused_thread_id_leaves_the_process_alone`, `test_a_reused_thread_id_removes_the_marker_and_leaves_the_process_alone` |
+| No thread of the process found | undecided: the marker kept, reported. *Amended 2026-12-31 (pass 4):* a snapshot that lists none; one whose only listed id now names another process's thread is the reused-id row above | `test_no_thread_of_the_process_is_undecided` |
 | A refused open, creation-time read, snapshot, thread open, owner read or count query | nothing changed; the marker kept, reported | `test_a_refused_step_changes_nothing_and_raises`, `test_a_refused_query_keeps_the_marker_and_is_reported` |
 | The open for ending, or the end itself, refused after the match | not ended; the marker kept, reported | `test_a_refused_step_changes_nothing_and_raises`, `test_a_refused_terminate_after_the_match_keeps_the_marker_and_is_reported` |
 | Every path above | no handle left open, no thread suspended, every thread opened for the limited query only | `EndSuspendedTest.end`, asserted on every case |
@@ -1570,3 +1571,236 @@ Windows-only).
 
 The full `plants.py --phase FM1` run and the other hosts' runs wait for the one pre-push host run after review; the six
 F48 plants already ran alone on this macOS machine (above).
+
+### Deviation, 2026-12-30 (pass 3 of the suspended-process sweep: the later-thread cleanup, the two Windows tests' own reads limited to the main thread, the Windows plants)
+
+*Heading corrected 2026-12-31 (pass 4): it read "two deterministic Windows tests", which the sweep's own reads of every
+thread made untrue until pass 4; see the correction at the end of this entry.*
+
+Owner ruling, verbatim: "Pass 3: test + flake + plant (Recommended)". The review of pass 2 (002b8e6) found the code
+correct and returned FIX REQUIRED on one decided path with no test. The code does not change in this pass.
+
+**What the review found** (lines at 002b8e6): (a) `scripts/mutate_run_shard.py` lines 282 to 285, the closing of the
+thread handles `owned_threads` has already kept when a later thread's open or owner read fails, is untested: the
+stand-in fails a step on its first call, so the `open_thread` and `owner` cases (counts `[1, 1]`) fail on thread 0 and
+the loop runs on an empty list; with the loop replaced by a bare `raise`, every test passed. (b) The Windows tests
+`test_the_suspend_count_is_read_without_changing_it` and `test_a_running_process_is_left_running` read the counts of
+every thread of a Python process that has just started: a loader thread that exits between the snapshot and
+`OpenThread` raises `OSError`, and a thread caught mid-creation can read 1, so either test could fail by chance. (c)
+The Windows-only plants lived only in a scratch file, so they could not be rerun from the repository.
+
+**Design.** (a) `StandInProcesses` takes `fail="<step>@<n>"`, which refuses only the call of that step numbered `n`
+(from 0); a bare `fail="<step>"` refuses every call, as before. It records each closed handle. (b) The assertion is
+limited to the child's main thread, identified deterministically: the child prints `threading.get_native_id()` from its
+main thread, the test waits on that line, opens that thread id for the limited query, checks its owner is the child
+and reads its suspend count. The main thread cannot exit while the child blocks on its stdin, and no other thread is
+read, so no loader thread's start or exit can change what the test reads; the line is also the readiness signal, so
+the sweep in the second test runs on a started child. The assertion is not loosened: the main thread must read exactly
+0, after a resume and after the sweep, and the counts of the suspended process (one thread) are still read twice and
+must be `[1]` both times. Chosen over a readiness line alone (loader threads can still start or exit after it) and over
+tolerating vanished threads (a thread mid-creation could still read 1). A sweep that suspends a thread still fails the
+second test: the main thread then reads 1 (plant FM1-83w). (c) The Windows-only plants move into
+`testdata/plants-windows.json`, run on Windows with `plants.py --all --plants testdata/plants-windows.json`; they are
+kept out of `testdata/plants.json` because the real tests skip off Windows, where the plants would not be caught.
+
+**Cases.**
+
+| Case | Outcome | Test |
+| :--- | :--- | :--- |
+| A thread open refused on thread 1 of `[1, 1]`, thread 0 already kept | thread 0's handle closed, nothing changed, `OSError` raised | `test_a_step_refused_on_a_later_thread_closes_every_handle_already_opened` |
+| An owner read refused on thread 1 of `[1, 1]`, thread 0 already kept | thread 1's and thread 0's handles closed, nothing changed, `OSError` raised | `test_a_step_refused_on_a_later_thread_closes_every_handle_already_opened` |
+| The count query after a resume (Windows) | the child's main thread, named by the id it prints, reads 0 | `test_the_suspend_count_is_read_without_changing_it` |
+| A running process after the sweep (Windows) | not ended; the child's main thread reads 0; the marker removed | `test_a_running_process_is_left_running` |
+
+**Plants.** FM1-84 in `testdata/plants.json` (the cleanup loop replaced by a bare `raise`), caught by
+`test_a_step_refused_on_a_later_thread_closes_every_handle_already_opened` on every OS. `testdata/plants-windows.json`
+holds the scratch file's four plants with a `w` suffix on each id (FM1-78w, FM1-79w, FM1-80w, FM1-83w), each against
+`SweepSchedulerTest`, ~~and FM1-84w (FM1-84's break, run on Windows)~~ (FM1-84w removed in pass 4: FM1-84 already
+runs on every OS, Windows included).
+
+**Red first.** (a) On a scratch copy of the work tree, never the tree itself, with the new test in place:
+`EndSuspendedTest` unplanted ran 11 tests, OK; with the cleanup loop replaced by a bare `raise` it failed on the new
+test alone, once per subtest (`failed='open_thread@1'` and `failed='owner@1'`), each `AssertionError: 1 != 0 : a
+handle was left open`, every other test still passing. (b) On the first Windows laptop, FM1-83w (the sweep reopens
+the threads with `THREAD_SUSPEND_RESUME` and calls `SuspendThread`) failed `test_a_running_process_is_left_running`,
+whose main thread then reads 1, and FM1-80w failed it too.
+
+**Gates for this pass** (owner rule of 2026-12-30: one host per pass, plus one Windows run because the change is
+Windows-only).
+
+| Gate | Host | Result |
+| :--- | :--- | :--- |
+| `make pre-add-check` (with `test-scripts`, records and markdownlint) | this macOS machine | exit 0 (257 tests, 24 skipped) |
+| `plants.py --all` (every plant in `testdata/plants.json`) | this macOS machine | exit 1: 256 plants, 251 caught, the seven F48 plants (FM1-78 to FM1-84) among them; 5 stale anchors in Go files this pass does not touch (P2-12, P2-15, EH3-02, EH3-05, EH3-06), stale since 3a5c67c |
+| `plants.py --all --plants testdata/plants-windows.json` | the first Windows laptop, native | 5 plants, 5 caught |
+| the two tests of case (b), 50 runs, each in a new interpreter | the same laptop | 50 of 50 passed, none skipped |
+| `make PYTHON=python test-scripts`, plain | the same laptop | exit 0 (257 tests, 2 skipped) |
+| the same inside `no_breakaway_job.py` | the same laptop | exit 0 (257 tests, 2 skipped, no straggler) |
+| leftovers check, after a self-test that plants a marker file and a suspended process | the same laptop | self-test reported both; then 0 leftovers |
+
+The other hosts' runs wait for the one pre-push host run after review.
+
+**2026-12-31:** the branch was rebased onto a0508ba (the five stale anchors re-anchored), and `plants.py --all` on
+this macOS machine then exited 0: 256 plants, 256 caught.
+
+**Out of scope** (follow-ups, owner brief): the untested snapshot close in `thread_ids`; skipping instead of keeping
+the marker when `OpenThread` is refused on a thread that has exited; the reused-PID marker.
+
+*Corrected 2026-12-31 (pass 4, below):* the heading's "two deterministic Windows tests" overclaimed. The two tests' own
+reads are limited to the child's main thread, but the sweep that `test_a_running_process_is_left_running` runs reads
+every thread of the child, so a thread that exited between the snapshot and `OpenThread` still kept the marker and
+failed the test. Pass 4 closes that path. FM1-84w duplicated FM1-84, which `testdata/plants.json` already runs on every
+OS, Windows included; pass 4 removes it.
+
+### Deviation, 2026-12-31 (pass 4 of the suspended-process sweep: a thread gone before its open; the Windows plants wired)
+
+Owner ruling, verbatim: "Pass 4: wire + fix the race (Recommended)". The review of pass 3 returned FIX REQUIRED on one
+important item and three follow-ups.
+
+**What the review found** (lines of `scripts/mutate_run_shard.py` before this pass): (1) `testdata/plants-windows.json`
+is run by no make target and no pre-push gate (`Makefile` line 82 runs `plants.py` on `testdata/plants.json` only; the
+pre-push list in "Gates for this pass" of the first sweep deviation names only `plants.py --phase FM1`), so it would go
+stale unnoticed. (2) `test_a_running_process_is_left_running` still races inside the sweep: `sweep_stale` →
+`end_suspended` → `suspend_counts` (line 442) reads every thread of the child; a thread that exits between the snapshot
+and `OpenThread` (lines 384 to 386) raises `OSError`, `reap_marker` (line 694) keeps the marker, and the test's
+`assertEqual(self.files(), [])` fails. Two record lines overclaim because of it: the pass 3 heading's "two
+deterministic Windows tests" and the MADR F48 pass 3 amendment's "so no loader thread decides them". (3) FM1-84w
+duplicates FM1-84.
+
+**What a thread gone before its open proves** (the safety invariant: the sweep never ends a process that might be
+running). The snapshot listed the thread as this process's, and the process handle held since before the snapshot
+keeps the PID from being reused, so the thread was this process's and has exited since. A thread of a process created
+suspended and never resumed cannot run to its own exit: its exit means the process has run, or something outside is
+ending its threads or the process. Three outcomes were weighed:
+
+- *Skip the thread and decide on the rest* (the ruling's word "skipped" read literally). Unsafe: a running process
+  whose only thread at 0 exits while another thread sits at 1 or more (a thread the program suspended itself) would read
+  all 1 or more and be ended. Rejected.
+- *Keep the marker* (before this pass). Safe for the process, but a running wrapper keeps its marker until a sweep reads
+  every thread without one exiting, and the Windows test fails by chance. Rejected by the ruling.
+- *The process has run: left alone, the marker removed*, as for any thread at 0. Safe: nothing is ended. The cost is
+  one case: a process never resumed whose extra thread (one injected from outside) has exited keeps running suspended,
+  unswept, until logoff, as every such process did before row F48. Chosen.
+
+The ruling's "skipped rather than keeping the marker" is met in its effect (the marker is removed) but not in its
+literal reading (the thread is not skipped while the remaining threads decide): that reading breaks the invariant.
+Owner ruling on this reading, verbatim (2026-12-31): "Accept (Recommended)".
+
+Only "no thread has this id" decides it. A read-only probe on the first Windows laptop (2026-12-31, Python 3.14):
+`OpenThread` on the id of a thread that had just exited failed with `ERROR_INVALID_PARAMETER` (87) in 176 of 200 rounds
+and opened that same exited thread, owned by the probing process, in the other 24 (the thread object outlives its
+exit briefly); ids 0, `0x7FFFFFFC` and `0xFFFFFFFC` failed with 87; a handle held while its thread exited read the owner
+unchanged and a suspend count of 0 in 50 of 50 rounds, so a thread that exits after its open reads 0 and leaves the
+process alone already. Every other refusal (access denied, any other error) stays undecided: the marker is kept and
+the refusal reported.
+
+**Design.** `ProcessApi.open_thread` raises `ThreadGone`, a subclass of `OSError`, when `OpenThread` fails with
+`ERROR_INVALID_PARAMETER`; any other failure raises `OSError` as before. `owned_threads` closes the handles already
+kept and lets it propagate, as for any failed step. `end_suspended` catches `ThreadGone` from `suspend_counts` and
+returns before asking for the right to end, so `reap_marker` removes the marker. `resume_process` is unchanged: a gone
+thread there is a failed resume, and the start is given up as before. `StandInProcesses` takes `error="gone"`, which
+makes the step `fail` names raise `ThreadGone`. The Windows plants run from `make plants-windows`.
+
+**Cases.**
+
+| Case | Outcome | Test |
+| :--- | :--- | :--- |
+| A thread the snapshot listed is gone before its open (`OpenThread` fails with `ERROR_INVALID_PARAMETER`), on the first or a later thread, whatever the other threads read | the process has run: left alone, no further thread read, the right to end never asked for, every handle already opened closed, nothing raised; the marker removed, nothing reported | `test_a_thread_gone_before_its_open_leaves_the_process_alone`, `test_a_gone_thread_removes_the_marker_and_a_refused_one_keeps_it`; on Windows `test_a_running_process_is_left_running` (the sweep over a running child whose loader threads come and go) |
+| `OpenThread` refused for any other reason (access denied included) | undecided: nothing changed, the marker kept, the refusal reported | `test_a_gone_thread_removes_the_marker_and_a_refused_one_keeps_it`, `test_a_refused_step_changes_nothing_and_raises`, `test_a_step_refused_on_a_later_thread_closes_every_handle_already_opened` |
+| An id that names no thread, opened by the real `ProcessApi` (Windows) | `ThreadGone` | on Windows `test_an_id_that_names_no_thread_is_gone` |
+| A thread that exits after its open | its count reads 0 (probe above): left alone, the marker removed, as for any thread at 0 | `test_a_resumed_process_is_left_running`; on Windows `test_a_running_process_is_left_running` |
+| *(Follow-up, owner ruling 2026-12-31 verbatim: "Treat reused ID like gone (Recommended)".)* A thread id from the snapshot that now names another process's thread, on any thread, the only one included | this process's thread with that id has exited: its handle closed, no count read, the process left alone, every handle closed, the marker removed, nothing reported; `resume_process` still skips it (`skip_reused=True`) | `test_a_reused_thread_id_leaves_the_process_alone`, `test_a_reused_thread_id_removes_the_marker_and_leaves_the_process_alone` |
+| No thread of the process listed | undecided, as before: the marker kept, reported | `test_no_thread_of_the_process_is_undecided` (its single-reused-id case moved to the row above) |
+
+**Plants.** FM1-85 in `testdata/plants.json` (the `except ThreadGone` in `end_suspended` catches nothing), caught by
+`test_a_thread_gone_before_its_open_leaves_the_process_alone` on every OS. FM1-86w in `testdata/plants-windows.json`
+(`open_thread` no longer maps `ERROR_INVALID_PARAMETER` to `ThreadGone`), caught by `test_an_id_that_names_no_thread_is_gone`.
+FM1-84w removed from `testdata/plants-windows.json`. Follow-up: FM1-87 in `testdata/plants.json` (the skip of a reused
+id restored: `if not skip_reused:` made `if False:`), caught by `test_a_reused_thread_id_leaves_the_process_alone`;
+FM1-82 (the owner check removed) now expects that renamed test, which its case `[1, 1]` with owners `[4321, 999]` fails.
+
+**Wiring.** `make plants-windows` runs `plants.py --all --plants testdata/plants-windows.json` (on Windows:
+`make PYTHON=python plants-windows`). The pre-push host run for this phase runs it on a Windows laptop, beside
+`make plants` (or `plants.py --phase FM1`) on this macOS machine and the Linux machine's `make test-scripts`.
+
+**Red first.** On a scratch copy of the work tree, never the tree itself, with the new tests in place and the seam
+present but doing nothing (`ThreadGone` defined and raised by `open_thread` on `ERROR_INVALID_PARAMETER`, no catch in
+`end_suspended`): `EndSuspendedTest` and `SuspendedMarkerTest` ran 26 tests and failed 5, each on an assertion and on
+the two new tests alone: `test_a_thread_gone_before_its_open_leaves_the_process_alone` once per subtest (`AssertionError:
+a thread gone before its open was taken for a refusal: ThreadGone(...)`), and
+`test_a_gone_thread_removes_the_marker_and_a_refused_one_keeps_it` with the marker and owner file kept and the refusal
+reported, which is the review's finding reproduced through the stand-in. FM1-85 and FM1-86w are the same breaks as
+plants, caught in the gates below.
+
+**Gates for this pass** (owner rule of 2026-12-30: one host per pass, plus one Windows run because the change is
+Windows-only).
+
+| Gate | Host | Result |
+| :--- | :--- | :--- |
+| `make pre-add-check` (with `test-scripts`, records and markdownlint) through `run-heavy` | this macOS machine | exit 0 (260 tests, 25 skipped) |
+| `make plants` through `run-heavy` | this macOS machine | exit 0: 257 plants, 257 caught (FM1-84 and the new FM1-85 among them) |
+| `make PYTHON=python plants-windows` | the first Windows laptop, native | exit 0: 5 plants, 5 caught (FM1-78w, FM1-79w, FM1-80w, FM1-83w, FM1-86w) |
+| `make PYTHON=python test-scripts`, plain | the same laptop | exit 0 (260 tests, 2 skipped) |
+| the same inside `no_breakaway_job.py` | the same laptop | exit 0 (260 tests, 2 skipped, no straggler) |
+| `test_the_suspend_count_is_read_without_changing_it`, `test_a_running_process_is_left_running` and `test_an_id_that_names_no_thread_is_gone`, 50 runs, each in a new interpreter | the same laptop | 50 of 50 passed, none skipped |
+| leftovers check, after a self-test that plants a marker file and a suspended process | the same laptop | self-test reported both; then 0 leftovers |
+
+The other hosts' runs wait for the one pre-push host run after review.
+
+~~**Out of scope** (follow-up, flagged to the owner): row "A thread id that now names another process's thread" of the
+pass 2 table skips that thread and decides on the rest. The id was this process's thread in the snapshot, so its new
+owner means that thread has exited: the same evidence as a gone thread, with the skip's hazard above. Changing that
+decided row needs the owner's word.~~ Ruled in, below.
+
+#### Follow-up in pass 4, 2026-12-31 (a reused thread id is a gone thread)
+
+Owner ruling, verbatim: "Treat reused ID like gone (Recommended)". A thread id that now names another process's thread
+means this process's thread with that id has exited, so the process has run: it is left alone and the marker removed,
+as for a thread gone before its open. The pass 2 row is amended in place.
+
+**Design.** `owned_threads` takes `skip_reused` (default `False`): a thread whose owner is another process is closed,
+then skipped with `skip_reused=True`, or else raises `ThreadGone`, which `end_suspended` already catches.
+`suspend_counts` keeps the default; `resume_process` passes `skip_reused=True`, so the resume is unchanged.
+
+**Red first.** With the tests changed and the code as pass 4 left it (the skip in place), `EndSuspendedTest`,
+`SuspendedMarkerTest` and `ResumeProcessTest` ran 29 tests and failed 6, each on an assertion: the renamed test once per
+subtest (`[1, 0]` with owners `[4321, 999]`, and `[1, 1]` and `[0, 1]`, each `(True, ...) != (False, ...)`: the process
+ended; `[1, 0]` with owners `[999, 4321]` read a count after the reused id; `[1]` with owner `[999]` raised "no thread
+to examine"), and `test_a_reused_thread_id_removes_the_marker_and_leaves_the_process_alone` (`(True, [], '') !=
+(False, [], '')`: the process ended).
+
+**Gates for the follow-up** (one host, plus one Windows run).
+
+| Gate | Host | Result |
+| :--- | :--- | :--- |
+| `make pre-add-check` through `run-heavy` | this macOS machine | exit 0 (261 tests, 25 skipped) |
+| `make plants` through `run-heavy` | this macOS machine | exit 0: 258 plants, 258 caught (FM1-82, FM1-85 and FM1-87 among them) |
+| `make PYTHON=python test-scripts`, plain | the first Windows laptop, native | exit 0 (261 tests, 2 skipped) |
+
+#### Pass 5, 2026-12-31 (the resume's skip of a reused thread id is pinned)
+
+Owner ruling, verbatim: "Pass 5: seam + test + plant (Recommended)". The review of pass 4 found that no test checked
+that `resume_process` still skips a reused thread id: with `skip_reused=True` changed to `False` there, the suite
+passed.
+
+**Design.** `resume_process` takes `api=None` (default: `ProcessApi()`, as before) and `ProcessApi` gains
+`resume(thread)`, the `ResumeThread` call and its failure check moved unchanged. `ResumeStandInTest` gives it owners
+`[999, 4321]`: the reused id is skipped, the process's own thread is resumed, nothing is raised. Plant FM1-88 flips
+the argument.
+
+**Follow-up (recorded, not fixed).** A possible Windows flake, older than this pass and not reproduced:
+`test_a_process_that_is_not_suspended_is_an_error` calls `resume_process` on a freshly started running child, so a
+loader thread that exits between the snapshot and its open could raise "thread N is gone" instead of the expected
+"no suspended thread".
+
+**Gates for pass 5** (one host, plus one Windows run).
+
+| Gate | Host | Result |
+| :--- | :--- | :--- |
+| `make pre-add-check` through `run-heavy` | this macOS machine | exit 0 |
+| `make plants` through `run-heavy` | this macOS machine | exit 0: 259 plants, 259 caught (FM1-88 among them) |
+| `make PYTHON=python test-scripts`, plain | the first Windows laptop, native | exit 0 (262 tests, 2 skipped) |
+
+**Where this stopped (2026-12-31, owner's pause of all work).** Passes 3 to 5 are committed as one commit on branch
+`suspended-sweep`; nothing is pushed. Not done: a review of pass 5, and the pre-push run described above. Next step:
+review pass 5's change.

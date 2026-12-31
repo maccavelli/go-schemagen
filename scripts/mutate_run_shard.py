@@ -262,10 +262,17 @@ def process_in_job(pid: int) -> bool:
         k.CloseHandle(handle)
 
 
-def owned_threads(api, pid: int, access: int) -> list:
+class ThreadGone(OSError):
+    """A thread the snapshot listed has exited since: `OpenThread` finds no thread with its id
+    (`ERROR_INVALID_PARAMETER`), or the id now names another process's thread. Any other refusal of the open is a
+    plain OSError."""
+
+
+def owned_threads(api, pid: int, access: int, skip_reused: bool = False) -> list:
     """A handle with access on each thread the snapshot lists for the process. A thread id is reused once its thread
-    exits, so a thread whose owner (`GetProcessIdOfThread`) is now another process is closed and skipped. The caller
-    closes the handles returned; a failed step closes those opened and raises OSError."""
+    exits, so a thread whose owner (`GetProcessIdOfThread`) is now another process is closed, and then skipped with
+    skip_reused, or else raises ThreadGone: this process's thread with that id has exited. The caller closes the
+    handles returned; a failed step closes those opened and raises OSError."""
     threads = []
     try:
         for tid in api.thread_ids(pid):
@@ -277,8 +284,10 @@ def owned_threads(api, pid: int, access: int) -> list:
                 raise
             if mine:
                 threads.append(thread)
-            else:
-                api.close(thread)
+                continue
+            api.close(thread)
+            if not skip_reused:
+                raise ThreadGone(f"thread {tid} now names another process's thread")
     except BaseException:
         for thread in threads:
             api.close(thread)
@@ -286,18 +295,16 @@ def owned_threads(api, pid: int, access: int) -> list:
     return threads
 
 
-def resume_process(pid: int) -> None:
+def resume_process(pid: int, api=None) -> None:
     """Windows: resume the suspended thread of a process started with CREATE_SUSPENDED. `subprocess` closes the
     thread's handle, so it is found again. OSError when a step fails or no thread of the process was suspended."""
-    api = ProcessApi()
-    threads = owned_threads(api, pid, THREAD_SUSPEND_RESUME)
+    if api is None:
+        api = ProcessApi()
+    threads = owned_threads(api, pid, THREAD_SUSPEND_RESUME, skip_reused=True)
     resumed = 0
     try:
         for thread in threads:
-            previous = api.k.ResumeThread(thread)
-            if previous == THREAD_FAILED:
-                raise api.error()
-            resumed += previous > 0
+            resumed += api.resume(thread) > 0
     finally:
         for thread in threads:
             api.close(thread)
@@ -380,10 +387,14 @@ class ProcessApi:
         return ids
 
     def open_thread(self, tid: int, access: int):
-        """A handle on the thread with access, and the limited query its owner check needs."""
+        """A handle on the thread with access, and the limited query its owner check needs. ThreadGone when no
+        thread has the id; OSError on any other refusal."""
         thread = self.k.OpenThread(access | THREAD_QUERY_LIMITED_INFORMATION, False, tid)
         if not thread:
-            raise self.error()
+            code = self.ctypes.get_last_error()
+            if code == ERROR_INVALID_PARAMETER:
+                raise ThreadGone(f"thread {tid} is gone")
+            raise self.ctypes.WinError(code)
         return thread
 
     def owner(self, thread) -> int:
@@ -400,6 +411,13 @@ class ProcessApi:
         if status != 0:
             raise OSError(f"the suspend count query returned NTSTATUS {status & 0xFFFFFFFF:#010x}")
         return value.value
+
+    def resume(self, thread) -> int:
+        """Resume the thread once; the suspend count it had before. Only resume_process calls it."""
+        previous = self.k.ResumeThread(thread)
+        if previous == THREAD_FAILED:
+            raise self.error()
+        return previous
 
     def terminate(self, handle) -> None:
         """End the process and wait until it has exited, so its handles and working directory are free."""
@@ -426,9 +444,10 @@ def process_created(pid: int) -> int:
 
 def end_suspended(pid: int, created: int, api=None) -> None:
     """End the process a killed launcher left suspended: the one with this pid and creation time, and only when every
-    thread's suspend count reads 1 or more, so it was never resumed. A process with a running thread is left alone.
-    Nothing is suspended or resumed here: counts are only read, so a sweep killed at any point changes nothing.
-    OSError when that cannot be decided. Nothing on POSIX."""
+    thread's suspend count reads 1 or more, so it was never resumed. A process with a running thread is left alone,
+    and so is one with a thread gone before its open (row F48, amended 2026-12-31). Nothing is suspended or resumed
+    here: counts are only read, so a sweep killed at any point changes nothing. OSError when that cannot be decided.
+    Nothing on POSIX."""
     if api is None:
         if os.name != "nt":
             return
@@ -439,7 +458,14 @@ def end_suspended(pid: int, created: int, api=None) -> None:
     try:
         if api.created(handle) != created:
             return
-        counts = suspend_counts(api, pid)
+        try:
+            counts = suspend_counts(api, pid)
+        except ThreadGone:
+            # A thread the snapshot listed has exited (gone before its open, or its id now another process's), which a
+            # thread of a process never resumed cannot do by itself:
+            # the process has run, or is being ended from outside. It is left alone; the rest must not decide, or a
+            # running process whose only thread at 0 exited would be ended.
+            return
         if not counts:
             raise OSError(f"process {pid}: no thread to examine")
         if min(counts) == 0:

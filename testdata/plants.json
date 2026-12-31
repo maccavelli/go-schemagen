@@ -4384,7 +4384,7 @@
         "-p",
         "test_mutate_run_shard.py"
       ],
-      "expect": "FAIL: test_a_reused_thread_id_is_skipped ("
+      "expect": "FAIL: test_a_reused_thread_id_leaves_the_process_alone ("
     },
     {
       "id": "FM1-83-suspend-reintroduced",
@@ -4404,6 +4404,82 @@
         "test_mutate_run_shard.py"
       ],
       "expect": "FAIL: test_a_running_wrappers_stale_marker_is_removed_and_the_wrapper_left_alone ("
+    },
+    {
+      "id": "FM1-84-later-thread-handles-left-open",
+      "phase": "FM1",
+      "row": "F48",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "    except BaseException:\n        for thread in threads:\n            api.close(thread)\n        raise\n",
+      "replacement": "    except BaseException:\n        raise\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_a_step_refused_on_a_later_thread_closes_every_handle_already_opened ("
+    },
+    {
+      "id": "FM1-85-gone-thread-keeps-the-marker",
+      "phase": "FM1",
+      "row": "F48",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "        except ThreadGone:\n",
+      "replacement": "        except ():\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_a_thread_gone_before_its_open_leaves_the_process_alone ("
+    },
+    {
+      "id": "FM1-87-reused-thread-id-skipped",
+      "phase": "FM1",
+      "row": "F48",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "            if not skip_reused:\n",
+      "replacement": "            if False:\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_a_reused_thread_id_leaves_the_process_alone ("
+    },
+    {
+      "id": "FM1-88-resume-fails-on-a-reused-thread-id",
+      "phase": "FM1",
+      "row": "F48",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "    threads = owned_threads(api, pid, THREAD_SUSPEND_RESUME, skip_reused=True)\n",
+      "replacement": "    threads = owned_threads(api, pid, THREAD_SUSPEND_RESUME, skip_reused=False)\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py"
+      ],
+      "expect": "FAIL: test_a_reused_thread_id_is_skipped_by_the_resume ("
     }
   ]
 }

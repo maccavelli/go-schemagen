@@ -24,7 +24,7 @@ GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.9.0
 PHASE ?=
 
 .PHONY: check-records markdownlint test race vet fmt-check tidy-check lint module-check vuln \
-	test-scripts ci-steps-check plants parity bench-gate ci-local pre-add-check cross-check
+	test-scripts ci-steps-check plants plants-windows parity bench-gate ci-local pre-add-check cross-check
 
 check-records:
 	$(PYTHON) scripts/check_records.py --check-all
@@ -80,6 +80,12 @@ ci-steps-check:
 
 plants:
 	$(PYTHON) scripts/plants.py $(if $(PHASE),--phase $(PHASE),--all)
+
+# The plants caught only on Windows, where their tests run against real
+# processes (they skip elsewhere). Run on a Windows host: make PYTHON=python
+# plants-windows (0003-PLAN-fast-mutation-runs.md, pass 4 of the sweep).
+plants-windows:
+	$(PYTHON) scripts/plants.py --all --plants testdata/plants-windows.json
 
 # G-parity: regenerate a scratch clone of acp-go-sdk2 at the commit
 # testdata/sources.json records through the split engine, and require it

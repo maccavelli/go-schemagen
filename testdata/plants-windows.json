@@ -1,0 +1,110 @@
+{
+  "comment": "Plants caught only on Windows, where SweepSchedulerTest runs against real processes (it skips elsewhere, so testdata/plants.json cannot hold them). Run on Windows: make PYTHON=python plants-windows, which runs python scripts/plants.py --all --plants testdata/plants-windows.json. docs/decisions/0003-PLAN-fast-mutation-runs.md, deviations 'pass 3 of the suspended-process sweep' and 'pass 4 of the suspended-process sweep', maps them to row F48.",
+  "plants": [
+    {
+      "id": "FM1-78w-marker-not-written",
+      "phase": "FM1",
+      "row": "F48",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "            marker.write(child.pid, (created or process_created)(child.pid))\n",
+      "replacement": "            pass\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py",
+        "-k",
+        "SweepSchedulerTest"
+      ],
+      "expect": "FAIL: test_a_killed_launchers_suspended_process_is_ended ("
+    },
+    {
+      "id": "FM1-79w-creation-time-not-checked",
+      "phase": "FM1",
+      "row": "F48",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "        if api.created(handle) != created:\n",
+      "replacement": "        if False:\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py",
+        "-k",
+        "SweepSchedulerTest"
+      ],
+      "expect": "FAIL: test_a_process_created_at_another_time_is_not_touched ("
+    },
+    {
+      "id": "FM1-80w-running-process-ended",
+      "phase": "FM1",
+      "row": "F48",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "        if min(counts) == 0:\n",
+      "replacement": "        if min(counts) < 0:\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py",
+        "-k",
+        "SweepSchedulerTest"
+      ],
+      "expect": "FAIL: test_a_running_process_is_left_running ("
+    },
+    {
+      "id": "FM1-83w-suspend-reintroduced",
+      "phase": "FM1",
+      "row": "F48",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "    threads = owned_threads(api, pid, THREAD_QUERY_LIMITED_INFORMATION)\n    try:\n        return [api.suspend_count(thread) for thread in threads]\n",
+      "replacement": "    threads = owned_threads(api, pid, THREAD_SUSPEND_RESUME)\n    try:\n        return [api.k.SuspendThread(thread) for thread in threads]\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py",
+        "-k",
+        "SweepSchedulerTest"
+      ],
+      "expect": "FAIL: test_a_running_process_is_left_running ("
+    },
+    {
+      "id": "FM1-86w-gone-thread-taken-for-a-refusal",
+      "phase": "FM1",
+      "row": "F48",
+      "file": "scripts/mutate_run_shard.py",
+      "anchor": "            if code == ERROR_INVALID_PARAMETER:\n                raise ThreadGone(f\"thread {tid} is gone\")\n",
+      "replacement": "            if False:\n                raise ThreadGone(f\"thread {tid} is gone\")\n",
+      "command": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_mutate_run_shard.py",
+        "-k",
+        "SweepSchedulerTest"
+      ],
+      "expect": "FAIL: test_an_id_that_names_no_thread_is_gone ("
+    }
+  ]
+}
